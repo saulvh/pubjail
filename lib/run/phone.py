@@ -54,7 +54,7 @@ def sign(app,bundle,udid):
         inner=sorted((os.path.join(p,n) for p,ds,fs in os.walk(app) for n in ds+fs if n.endswith(('.framework','.dylib','.bundle'))),key=lambda x:-x.count('/'))
         for p in inner:
             if p.endswith('.bundle') and not os.path.exists(os.path.join(p,'Info.plist')): continue
-            r=run('/usr/bin/codesign','--force','--sign',key,'--timestamp=none','--generate-entitlement-der','--identifier',bundle+'.'+re.sub('[^A-Za-z0-9]+','-',os.path.basename(p)),p,text=True)
+            r=run('/usr/bin/codesign','--force','--sign',key,'--timestamp=none','--generate-entitlement-der',*(['--identifier',bundle+'.'+re.sub('[^A-Za-z0-9]+','-',os.path.basename(p))] if p.endswith('.dylib') else []),p,text=True)
             if r.returncode and not p.endswith('.bundle'): fail('could not sign the app: '+r.stderr.strip().split('\n')[-1][-200:])
         r=run('/usr/bin/codesign','--force','--sign',key,'--timestamp=none','--generate-entitlement-der','--entitlements',rights,app,text=True)
         if r.returncode: fail('could not sign the app: '+r.stderr.strip().split('\n')[-1][-200:])
