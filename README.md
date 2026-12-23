@@ -9,13 +9,22 @@
 
 ## Quick start
 
+With Homebrew:
+
+```sh
+brew tap saulvh/pubjail https://github.com/saulvh/pubjail
+brew install saulvh/pubjail/pubjail
+```
+
+Or from a clone:
+
 ```sh
 git clone https://github.com/saulvh/pubjail.git
 cd pubjail
 make install
 ```
 
-This links `pubjail` into `~/.local/bin`. Go to your Flutter project and check that your Mac has what a build needs:
+The clone links `pubjail` into `~/.local/bin`. Go to your Flutter project and check that your Mac has what a build needs:
 
 ```sh
 pubjail doctor
@@ -141,6 +150,7 @@ The two Zulip builds ran at the same time, which slowed both. The iPhone builds 
 | [`lib/run`](lib/run) | installs and starts the app for `flutter run` |
 | [`lib/doctor.zsh`](lib/doctor.zsh) | the setup check |
 | [`lib/changes.py`](lib/changes.py) | lists changed project files |
+| [`Formula`](Formula) | the Homebrew formula |
 | [`test`](test), [`example`](example) | the checks and the demo |
 
 Changes are listed in the [changelog](CHANGELOG.md).
