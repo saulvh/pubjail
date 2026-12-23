@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-23)
 
 - Builds now run in a private copy of the project and can't write to the project itself. This closes the way out through an open editor's Dart analyzer that 0.1.0 had.
 - Checks the finished app before copying it back.
+- `pubspec.lock` and `ios/Podfile.lock` no longer update in your project during a build. Run `flutter pub get` yourself.
 - Hot reload copies your latest edits first.
 - Reuses Gradle and Android downloads between projects, through a store that builds can't write to.
 - `flutter run` supports `--flavor`, `-t`, `--dart-define` and `--dart-define-from-file`.
