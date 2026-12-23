@@ -12,6 +12,7 @@ pubjail runs `flutter build` inside the macOS sandbox, so code from third-party 
 - It can read those, plus system files, developer tools, Homebrew and the Android SDK. Reading the contents of other files, such as `~/.ssh`, is blocked.
 - Its only way online is a local proxy that allows HTTPS to the sites in `allow.txt`. Everything else is refused.
 - For Android builds, `android/gradlew` is replaced during the build and put back afterwards.
+- Before each build, it clears Flutter's build cache in your project, because the cache points to files the sandbox blocks. Flutter recreates it.
 
 ## How to run it
 
@@ -30,7 +31,7 @@ The first run in each project copies your Flutter and downloads packages again. 
 
 ## Known limits
 
-- An earlier prototype built real iPhone and Android apps. This packaged version has only been tested with a stand-in Flutter script so far.
+- An earlier prototype built real iPhone and Android apps. This packaged version has built one small Android test app. It hasn't built an iPhone app yet.
 - Package code can upload anything it can read to an allowed site such as `github.com`. That includes keys or `.env` files inside your project.
 - Package code can change other project files, such as build scripts, that may run later outside the sandbox.
 - iPhone builds can fail when sandboxed and normal builds run close together, because they share an Xcode helper.

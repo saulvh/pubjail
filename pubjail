@@ -103,5 +103,6 @@ if [[ ${3:-} = (apk|appbundle|aar) && -d android ]]; then
   jail /bin/sh -c 'rm -f android/gradlew && cat > android/gradlew && chmod 755 android/gradlew' < $ROOT/gradlew-inproc || die "could not set up android/gradlew"
 fi
 
+jail /bin/sh -c 'rm -rf .dart_tool/flutter_build && { [ ! -d build ] || find build -type f -name flutter_build.d -delete; }' || die "could not clear the Flutter build cache"
 jail "$@"
 exit $?
