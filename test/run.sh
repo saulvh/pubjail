@@ -235,16 +235,16 @@ for BAD in "--flavor" "--machine" "--use-application-binary=x.apk"; do
   (cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 $TOOL flutter run ${=BAD} >/dev/null 2>&1); check "flutter run refuses $BAD" 1 $?
 done
 /usr/bin/python3 -I ${0:A:h}/mirror.py || FAILED=1
-R2=$T/hole; mkdir -p $T/sdk4/bin $T/sdk4/packages/flutter_tools $T/hole; print 'name: hole' > $T/hole/pubspec.yaml; cp ${0:A:h}/reach.py ${0:A:h}/fronting.py $T/hole/; mkdir -p $T/home5; print example.com > $T/home5/allow.txt
+R2=$T/hole; mkdir -p $T/sdk4/bin $T/sdk4/packages/flutter_tools $T/hole; print 'name: hole' > $T/hole/pubspec.yaml; cp ${0:A:h}/reach.py ${0:A:h}/fronting.py $T/hole/; mkdir -p $T/home5; print 'example.com\ngithub.com\ndl.google.com' > $T/home5/allow.txt
 PY=$(/usr/bin/xcrun -f python3)
-print "#!/bin/sh\necho \$PUBJAIL_PORT > port\n$PY -I fronting.py port\nfor n in com org; do swift-binary https://example.\$n/a.b >/dev/null 2>&1; swift-binary https://example.\$n/ 2>&1 | sed \"s/^/swift_error_\$n: /\"; [ -s \$PUBJAIL_BOX/spm-cache/artifacts/https___example_\${n}_ ] && echo swift_\$n=yes || echo swift_\$n=no; done\n$PY -I reach.py inside ." > $T/sdk4/bin/flutter; chmod +x $T/sdk4/bin/flutter
+print "#!/bin/sh\necho \$PUBJAIL_PORT > port\n$PY -I fronting.py port\nfor n in github.com dl.google.com example.org; do swift-binary https://\$n/robots.txt 2>&1 | sed \"s/^/swift_error_\$n: /\"; [ -s \$PUBJAIL_BOX/spm-cache/artifacts/https___\$(echo \$n | tr . _)_robots_txt ] && echo swift_\$n=yes || echo swift_\$n=no; done\n$PY -I reach.py inside ." > $T/sdk4/bin/flutter; chmod +x $T/sdk4/bin/flutter
 REACHED=$(cd $T/hole && PUBJAIL_HOME=$T/home5 PATH=$T/sdk4/bin:$PATH /usr/bin/python3 -I $HERE/reach.py outside $R2 $TOOL flutter build apk 2>&1); load $REACHED
 check "reach: the dummy secret is readable outside the sandbox" yes ${R[outside_secret]:-missing}
 check "reach: the dummy memory is open outside the sandbox" yes ${R[outside_memory]:-missing}
 for K in other_terminal own_terminal terminal_handed_over control_codes process_secrets process_secrets_old process_path sysv_memory posix_memory service_trustd service_trustd_agent service_DiskArbitration service_FSEvents listen homebrew_data homebrew_settings tcl_files; do check "reach: $K" no ${R[$K]:-missing}; done
 check "proxy: a listed name works" yes ${R[name_example.com]:-missing}
 check "proxy: another name through a listed one is refused" no ${R[name_example.org]:-missing}
-check "swift download: a listed site works" yes ${R[swift_com]:-missing}; [[ ${R[swift_com]:-} = yes ]] || print -r -- $REACHED | grep swift_error_com; check "swift download: another site is refused" no ${R[swift_org]:-missing}
+for N in github.com dl.google.com; do check "swift download: $N works" yes ${R[swift_$N]:-missing}; [[ ${R[swift_$N]:-} = yes ]] || print -r -- $REACHED | grep "swift_error_$N"; done; check "swift download: another site is refused" no ${R[swift_example.org]:-missing}
 check "proxy: a plain connection is answered" yes ${R[hello_plain]:-missing}
 for K in hello_hidden hello_hidden_old hello_second_name; do check "proxy: a hidden site name is refused ($K)" no ${R[$K]:-missing}; done
 LEFT=$(cat $T/home5/boxes/*/leftover); check "a leftover process was started" 1 $(( LEFT > 1 )); kill -0 $LEFT 2>/dev/null; check "a leftover build process is stopped" 1 $?
