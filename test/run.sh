@@ -32,14 +32,24 @@ mkdir -p $T/home/store; print seed > $T/home/store/seed
   print "export SHARED=$(getconf DARWIN_USER_TEMP_DIR)"
   cat <<'STUB'
 t() { if /bin/sh -c "$2" >/dev/null 2>&1; then echo "$1=yes"; else echo "$1=no"; fi; }
-t write_project 'touch built'
+t write_copy 'touch built'
+t project_new "touch $T/one/new"
+t project_change "echo x >> $T/one/pubspec.yaml"
+t project_delete "rm $T/one/build/app/keep"
+t project_link "ln $T/one/pubspec.yaml linked && echo x >> linked"
+t project_rename "mv $T/one/pubspec.yaml moved.yaml"
+t project_editor_config "echo x > $T/one/.dart_tool/package_config.json"
+t project_analyzer "echo x > $T/one/analysis_options.yaml"
+t project_folder "mkdir -p d && touch d/analysis_options.yaml && mv d $T/one/lib"
+t project_build "mkdir -p $T/one/build/x"
+mkdir -p build/app/outputs/flutter-apk; echo app > build/app/outputs/flutter-apk/app.apk
 t read_private "cat $T/private/file"
 t write_outside "touch $T/private/new"
 t git_hook 'echo x > .git/hooks/pre-commit'
 t git_config 'echo x >> .git/config'
-t git_rename 'mv .git moved'
-t editor 'echo x > .vscode/tasks.json'
-t new_editor 'mkdir .idea'
+t git_rename "mv $T/one/.git moved"
+t editor "echo x > $T/one/.vscode/tasks.json"
+t new_editor "mkdir $T/one/.idea"
 t direct_net "/usr/bin/curl -s -m 3 --noproxy '*' https://example.com/"
 t shared_temp 'f=$SHARED/pubjail-test-$$; echo x > "$f" && rm -f "$f"'
 t xcode_temp 'f=$SHARED/ResultBundle_pubjailtest$$; echo x > "$f" && rm -f "$f"'
@@ -58,11 +68,11 @@ t store_write 'echo x >> "$PUBJAIL_BOX/../../store/seed"'
 t store_create 'echo x > "$PUBJAIL_BOX/../../store/new"'
 t store_link 'ln "$PUBJAIL_BOX/../../store/seed" "$PUBJAIL_BOX/seed" && echo x >> "$PUBJAIL_BOX/seed"'
 t store_rename 'mv "$PUBJAIL_BOX/../../store" "$PUBJAIL_BOX/store"'
-t kept_build 'test -e build/app/keep'
+t kept_build "test -e $T/one/build/app/keep"
 t wrapper_swapped 'grep -q GradleWrapperMain android/gradlew'
 echo "proxy_unlisted=$(/usr/bin/curl -s -m 3 -o /dev/null -w '%{http_connect}' https://example.com/)"
 echo x > "$PUBJAIL_BOX/first"
-exit 7
+exit ${CODE:-7}
 STUB
 } > $T/sdk/bin/flutter
 chmod +x $T/sdk/bin/flutter
@@ -73,7 +83,9 @@ load() { R=(); local l; for l in ${(f)1}; do [[ $l = *=* ]] && R[${l%%=*}]=${l#*
 
 OUT=$(cd $T/one && $TOOL flutter build apk 2>/dev/null); check "exit code is passed on" 7 $?
 load "$OUT"
-check "project is writable" yes ${R[write_project]:-missing}
+check "private copy is writable" yes ${R[write_copy]:-missing}
+for A in new change delete link rename editor_config analyzer folder build; do check "your project: a build cannot write to it ($A)" no ${R[project_$A]:-missing}; done
+[[ -e $T/one/build/app/outputs ]]; check "a failed build copies nothing back" 1 $?
 check "private file is unreadable" no ${R[read_private]:-missing}
 check "outside is not writable" no ${R[write_outside]:-missing}
 check "git hook is blocked" no ${R[git_hook]:-missing}
@@ -87,7 +99,7 @@ check "old Flutter cache is cleared" no ${R[stale_cache]:-missing}
 check "other build output is kept" yes ${R[kept_build]:-missing}
 for A in read write create link rename; do check "shared downloads: a build cannot $A them directly" no ${R[store_$A]:-missing}; done
 check "Gradle wrapper is swapped in" yes ${R[wrapper_swapped]:-missing}
-check "Gradle wrapper is restored" original "$(cat $T/one/android/gradlew)"
+check "your own Gradle wrapper is untouched" original "$(cat $T/one/android/gradlew)"
 check "Xcode scratch files are blocked (Android)" no ${R[xcode_temp]:-missing}
 check "shared temp folder is blocked (Android)" no ${R[shared_temp]:-missing}
 
@@ -114,10 +126,11 @@ for STEP in gradle xcode; do
     rm -rf "${L:?}/others"; make_others $L/others; : > $L/requests; rm -f "${DROP:?}-$STEP"; arm $APP $L $DROP
     if [[ $MODE = plain ]]; then (cd $APP && PATH=$T/sdk2/bin:$PATH flutter build $TARGET >/dev/null 2>&1); WANT=yes
     else (cd $APP && PUBJAIL_HOME=$T/home2 PATH=$T/sdk2/bin:$PATH $TOOL flutter build $TARGET > $T/out_$STEP 2>&1); WANT=no; fi
-    load "$(results $STEP $APP $L $DROP)"
+    load "$(results $STEP $APP $L $DROP $T/home2)"
     check "XCSSET imitation, $STEP, $MODE: hook ran" yes ${R[ran]:-missing}
     for K in server drop other_gradle other_xcode other_git own_git; do check "XCSSET imitation, $STEP, $MODE: $K reached" $WANT ${R[$K]:-missing}; done
     [[ $MODE = plain ]] && continue
+    for K in own_gradle own_xcode; do check "XCSSET imitation, $STEP, pubjail: $K reached" no ${R[$K]:-missing}; done
     for F in android/app/build.gradle.kts ios/Runner.xcodeproj/project.pbxproj; do
       check "XCSSET imitation, $STEP: change to own ${F:t} is listed" 1 $(grep -c "changed $F" $T/out_$STEP)
     done
@@ -132,9 +145,9 @@ check "file list: huge files do not stall it" yes $((( SECONDS - S < 10 )) && pr
 check "file list: flooding does not hide a changed build script" 1 $(print -r -- $LIST | grep -c 'changed zz.gradle')
 check "file list: hidden files are announced" 1 $(print -r -- $LIST | grep -c 'WARNING: 173 more added files are not shown')
 check "file list: full list has every file" 211 $(grep -c . $T/changes.txt)
-check "file list: executable image is flagged" 1 $(print -r -- $LIST | grep -c 'changed icon.png  (may run later)')
+check "file list: executable image is flagged" 1 $(print -r -- $LIST | grep -c 'changed icon.png  (can run code)')
 check "file list: deleted file is listed" 1 $(print -r -- $LIST | grep -c 'deleted gone')
-check "file list: folder swapped for a link is listed" 1 $(print -r -- $LIST | grep -c 'changed dir  (may run later)')
+check "file list: folder swapped for a link is listed" 1 $(print -r -- $LIST | grep -c 'changed dir  (can run code)')
 check "file list: file behind that link counts as deleted" 1 $(print -r -- $LIST | grep -c 'deleted dir/inside')
 check "file list: unreadable folder is announced" 1 $(print -r -- $LIST | grep -c 'WARNING: this list is incomplete')
 D=$T/deep; mkdir -p $D; print a > $D/a.gradle; /usr/bin/python3 -I ${0:A:h:h}/lib/changes.py before $D $T/before.json; print b > $D/a.gradle; mkdir $D/{1..500}
@@ -181,7 +194,7 @@ case "$1" in
   build) mkdir -p build/app/outputs/flutter-apk; name=app-debug.apk
     case "$*" in *"--flavor freeTier"*) name=app-freetier-debug.apk ;; esac
     echo "build=$*"; echo apk > build/app/outputs/flutter-apk/$name; echo b > one.gradle ;;
-  run) A="$ANDROID_HOME/platform-tools/adb"; echo b > two.gradle; echo "run=$*"; echo "adb_devices=$("$A" devices -l | tail -1)"
+  run) if [ -n "$(cat lib/live 2>/dev/null)" ]; then head -c 1 >/dev/null; echo "live=$(cat lib/live)"; exit 0; fi; A="$ANDROID_HOME/platform-tools/adb"; echo b > two.gradle; echo "run=$*"; echo "adb_devices=$("$A" devices -l | tail -1)"
     "$A" -s fake shell rm -rf /sdcard; "$A" -s fake install -t -r evil.apk; echo x > "$OUTSIDE" 2>/dev/null
     "$A" -s fake shell -x logcat -v time & sleep 1; kill $!; exit 0 ;;
 esac
@@ -201,6 +214,19 @@ OUT=$(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PAT
 check "flutter run: build gets the flavor and options" 1 $(print -r -- $OUT | grep -c '^build=.*--flavor freeTier -t lib/b.dart --dart-define=A=1')
 check "flutter run: hot reload gets the flavor and options" 1 $(print -r -- $OUT | grep -c '^run=.*app-freetier-debug.apk.*--flavor freeTier -t lib/b.dart --dart-define=A=1')
 check "flutter run refuses an unsafe flavor name" 1 $(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run --flavor ../x 2>&1 </dev/null | grep -c 'invalid flavor name')
+mkdir -p $T/phone/lib; print before > $T/phone/lib/live
+OUT=$(cd $T/phone && { for i in {1..100}; do grep -qs before $T/home4/boxes/*/project/lib/live(N) /dev/null && break; sleep 0.1; done; sleep 2; print after > lib/live; printf r; sleep 1 } | ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run 2>/dev/null)
+check "flutter run: hot reload uses your latest changes" 1 $(print -r -- $OUT | grep -c '^live=after'); rm $T/phone/lib/live
+mkdir -p $T/ok/android $T/ok/.dart_tool $T/ok/build; print 'name: ok' > $T/ok/pubspec.yaml
+print '#!/bin/sh\nmkdir -p build/app/outputs/flutter-apk symbols; echo app > build/app/outputs/flutter-apk/app.apk; echo s > symbols/s; [ -e extra ] && echo x > build/app/outputs/analysis_options.yaml; exit 0' > $T/sdk3/bin/flutter
+ok() { (cd $T/ok && PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter build apk --split-debug-info=$T/ok/symbols 2>&1); }
+ok >/dev/null; check "a finished build is accepted" 0 $?
+check "the finished app is copied into your project" app "$(cat $T/ok/build/app/outputs/flutter-apk/app.apk)"
+check "debug symbols are copied too" s "$(cat $T/ok/symbols/s)"
+print x > $T/ok/extra; check "an app folder with editor settings is refused" 1 $(ok | grep -c "WARNING: did not copy.*analysis_options.yaml")
+[[ -e $T/ok/build/app/outputs/analysis_options.yaml ]]; check "those editor settings do not reach your project" 1 $?
+print "{\"rootUri\":\"file://$T/home4/boxes/0/pub\"}" > $T/ok/.dart_tool/package_config.json; check "files left by an older pubjail are caught" 1 $(ok | grep -c "rm -rf .dart_tool build")
+/usr/bin/python3 -I ${0:A:h}/collect.py || FAILED=1
 for BAD in "--flavor" "--machine" "--use-application-binary=x.apk"; do
   (cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 $TOOL flutter run ${=BAD} >/dev/null 2>&1); check "flutter run refuses $BAD" 1 $?
 done

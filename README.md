@@ -61,7 +61,8 @@ $ pubjail flutter build apk
 - **Android only.** An app in the iPhone simulator can read and change files on your Mac, so running it there would undo the sandbox. Real iPhones need signing, which is untested.
 - **Flavors work:** `pubjail flutter run --flavor paid -t lib/main_paid.dart`. `--dart-define` and `--dart-define-from-file` work too.
 - **Debug builds only.** DevTools and other options are not supported yet.
-- **IDE run buttons** still start a normal, unprotected `flutter run`. VS Code can be pointed at another command, but its Dart analyzer would still run outside pubjail and can load code named by files that a build can change. So pubjail doesn't offer a VS Code setup. Close the project in your editor before you use pubjail; see [known limits](#known-limits).
+- **Your editor can stay open.** Edits reach the app when you hot reload, and builds can't change the files your editor reads.
+- **IDE run buttons** still start a normal, unprotected `flutter run`. pubjail builds in a private copy of your project, which VS Code's debugger isn't set up for, so use the terminal.
 - If the app is already installed from a normal `flutter run`, Android refuses the new copy, because pubjail signs with its own debug key. pubjail tells you how to remove the old one.
 
 ## Tested against an imitation of XCSSET
@@ -76,7 +77,7 @@ pubjail was tested with a harmless imitation of those steps, written from public
 | drop a file in `/tmp` | worked | **blocked** |
 | add hooks to other Gradle, Xcode and git projects | worked | **blocked** |
 | add a git hook to this project | worked | **blocked** |
-| change this project's own Gradle and Xcode files | worked | **worked, but listed after the build** |
+| change this project's own Gradle and Xcode files | worked | **blocked** |
 
 The results were the same in real Android and iPhone builds. To repeat them, run `test/imitation-real.sh`, which needs Flutter, Android Studio and Xcode.
 
@@ -87,9 +88,10 @@ The results were the same in real Android and iPhone builds. To repeat them, run
 | read private files outside the project, such as `~/.ssh` | yes | **blocked** |
 | change files in your other projects | yes | **blocked** |
 | add a git hook or edit your editor settings in this project | yes | **blocked** |
+| change this project's source code or build scripts | yes | **blocked** |
 | connect straight to any server | yes | **blocked** |
 | reach the sites in [`allow.txt`](allow.txt) over HTTPS | yes | yes |
-| read and change the rest of this project | yes | yes |
+| read this project, including keys and `.env` files in it | yes | yes |
 
 ## How it works
 
@@ -97,15 +99,17 @@ The results were the same in real Android and iPhone builds. To repeat them, run
   <img src="assets/how-it-works.svg" alt="The build can use your project, its own build folder and a local proxy to listed sites. Private files, other projects and direct internet are blocked." width="100%">
 </p>
 
-- **Files:** the build can write to your project and to its own build folder in `~/.pubjail/boxes`. It can also read system files, developer tools, Homebrew and the Android SDK.
+- **A private copy:** pubjail copies your project into its own build folder and builds there. The build can read your project but can't write to it.
+- **The finished app:** after a successful build, pubjail copies the app back to the usual place, such as `build/app/outputs`. It refuses anything that contains Dart code, editor settings or links that point elsewhere. Folders you name with `--split-debug-info` or `--output` are copied too.
+- **Files:** the build can write only to its own build folder in `~/.pubjail/boxes`. It can also read system files, developer tools, Homebrew and the Android SDK.
 - **Network:** the only way out is a local proxy that accepts HTTPS to the sites in `allow.txt`.
 - **Your own sites:** if a package needs another site, add its name to `~/.pubjail/allow.txt`, one per line. Builds can't edit that file.
 - **Separate projects:** each project gets its own copy of Flutter and its own package caches.
 - **Shared downloads:** Gradle and Android libraries are downloaded once and reused by your other pubjail projects. Only the proxy, outside the sandbox, can write to that store. It fetches each file itself over HTTPS from the listed site, so a build can ask for a file but can't change what another project gets. Your normal builds don't use the store.
 - **Temporary files:** Android builds can't use the shared macOS temporary folder. iPhone builds get a private folder inside it. They can list the rest, but can only open files that match a few of Xcode's own naming patterns.
 - **Shared Xcode files:** two ways out of the sandbox through files that Xcode shares between builds were found during testing. pubjail blocks both.
-- **Changed files:** after each build, pubjail lists the project files that were added, changed or deleted, with changes to existing files first. Everything except plain media files is marked as something that may run later. The full list is in `~/.pubjail/state/changes.txt`.
-- **Your project:** `android/gradlew` is swapped during Android builds and put back afterwards. Flutter's build cache is cleared before each build, because it can point to files the sandbox blocks.
+- **Changed files:** after each build, pubjail lists the project files that the build added, changed or deleted in its copy, as a sign of what package code tried. The full list is in `~/.pubjail/state/changes.txt`.
+- **Your project stays as it was:** files that Flutter normally updates, such as `pubspec.lock` and `ios/Podfile.lock`, change only in the copy. Run `flutter pub get` yourself when you change dependencies.
 
 ## Commands
 
@@ -138,7 +142,7 @@ The two Zulip builds ran at the same time, which slowed both. The iPhone builds 
 
 `pubjail flutter run` was tested on one Android emulator with a new app, using unmodified Flutter. Install, app logs, hot reload, hot restart and quit worked, also for an app with two flavors. A dummy build hook that ran during hot reload was blocked from reading or writing outside the project. A physical phone is untested.
 
-`make test` runs 133 checks of the rules and commands in a few seconds, using a stand-in Flutter script.
+`make test` runs 175 checks of the rules and commands in a few seconds, using a stand-in Flutter script.
 
 ## Project layout
 
@@ -152,7 +156,9 @@ The two Zulip builds ran at the same time, which slowed both. The iPhone builds 
 | [`allow.txt`](allow.txt) | the sites a build can reach |
 | [`lib/run`](lib/run) | installs and starts the app for `flutter run` |
 | [`lib/doctor.zsh`](lib/doctor.zsh) | the setup check |
-| [`lib/changes.py`](lib/changes.py) | lists changed project files |
+| [`lib/run/sync.py`](lib/run/sync.py) | copies your project into the build folder, also on hot reload |
+| [`lib/collect.py`](lib/collect.py) | checks the finished app and copies it back |
+| [`lib/changes.py`](lib/changes.py) | lists the files a build changed |
 | [`Formula`](Formula) | the Homebrew formula |
 | [`test`](test), [`example`](example) | the checks and the demo |
 
@@ -162,22 +168,24 @@ Changes are listed in the [changelog](CHANGELOG.md).
 
 **What a bad package can still do**
 
-- Get out through an open editor. The Dart analyzer in VS Code and other editors runs outside pubjail and can load code named by project files that a build can change. A dummy plugin got out this way, and the changed-file list didn't show it. Close the project in your editor before you build or run with pubjail. Before you open it again, check the changed-file list and delete the project's `.dart_tool` folder.
+- Run through your editor, without any build. The Dart analyzer in VS Code and other editors runs outside pubjail. It loads the lint packages and plugins named in your `analysis_options.yaml`, so a bad package named there can run code as soon as the project is open. In a test, a dependency that wasn't named there was not loaded.
 - Upload anything it can read to an allowed site such as `github.com`. That includes signing keys and `.env` files inside your project.
-- Change other files in your project, such as source code and build scripts, that may run later outside the sandbox. Check the list after each build, before you run a normal one. It can also add new subfolders with their own `.git` or editor settings.
+- Hide code in the finished app. pubjail doesn't check what the app does when you open it.
 - During iPhone builds, open or change other programs' temporary files that match those Xcode naming patterns. If a normal Xcode build runs at the same time, that includes its temporary scripts, so don't run both at once.
 - With `flutter run`, the app itself runs on your phone or emulator, outside pubjail. In an emulator it can reach services running on your Mac.
 
 **What the changed-file list misses**
 
-- It can't tell package code from Flutter, which changes some of the same files itself, mostly on the first build.
-- It skips `build`, `.dart_tool`, `ios/Pods`, `ios/.symlinks` and Android's build caches. Code left there can also run in a later normal build.
+- It can't tell package code from Flutter, which changes some of the same files itself.
+- With `flutter run`, it also shows your own edits that were copied for a hot reload.
+- It skips `build`, `.dart_tool`, `ios/Pods`, `ios/.symlinks` and Android's build caches.
 - It shows at most 30 added files and says how many it left out. If the search for added files takes over a minute, it stops and warns you.
 - Files over 64 MB are compared by size and time, not content.
-- A process still running after the build can change files after the list is made.
 
 **What isn't settled or tested**
 
+- The open-editor test used the real Dart analyzer that VS Code starts, but not VS Code itself. Android Studio is untested. Opening the `android` folder there runs Gradle, and with it package code, outside pubjail.
+- Builds started by pubjail 0.1.0 wrote into your project. pubjail stops once and tells you what to delete if it finds those files.
 - A file stays in the shared downloads (up to 10 GB) even if its site later removes it. `pubjail clean --all` empties them. A build can also tell from the speed of a download whether another project already fetched it.
 - The XCSSET test copies the steps above, not the whole malware. Its password theft and other parts were not tested.
 - Two escapes through shared Xcode files were found and closed. Other ways out may exist, and nobody else has reviewed the rules yet.

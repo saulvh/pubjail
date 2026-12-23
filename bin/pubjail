@@ -40,7 +40,7 @@ if [[ $1 = doctor ]]; then . $ROOT/lib/doctor.zsh; fi
 mkdir -p $BASE/state || die "cannot create $BASE"
 BASE=${BASE:A}; STATE=$BASE/state
 KEY=$(print -rn -- $W | /usr/bin/shasum -a 256) || die "could not name the build folder"
-X=$BASE/boxes/${KEY[1,16]}
+X=$BASE/boxes/${KEY[1,16]}; P=$X/project
 UT=$X/tmp; ST=$X/tmp
 if [[ ${3:-} = (ios|ipa|ios-framework) ]]; then ST=$(getconf DARWIN_USER_TEMP_DIR); ST=${ST%/}; ST=${ST:A}; UT=$ST/pubjail-${KEY[1,16]}; fi
 
@@ -68,30 +68,19 @@ if [[ $1 = clean ]]; then
   exit 0
 fi
 
-PROXY_PID=; SWAPPED=; LISTED=; APP_PORT=
+PROXY_PID=; LISTED=; APP_PORT=
 [[ $COMMAND = run ]] && . $ROOT/lib/run/run.zsh
 start_listing() {
-  /usr/bin/python3 -I $ROOT/lib/changes.py before $W $STATE/before.json || die "could not list the project files"
+  /usr/bin/python3 -I $ROOT/lib/changes.py before $P $STATE/before.json || die "could not list the project files"
   LISTED=1
 }
 list_changes() {
-  /usr/bin/python3 -I $ROOT/lib/changes.py after $W $STATE/before.json $STATE/changes.txt >&2 || print -u2 -r -- "pubjail: could not list the changed project files"
+  /usr/bin/python3 -I $ROOT/lib/changes.py after $P $STATE/before.json $STATE/changes.txt >&2 || print -u2 -r -- "pubjail: could not list the changed project files"
   LISTED=
-}
-restore_gradlew() {
-  if [[ -n $SWAPPED ]]; then
-    if [[ -f $STATE/swap/gradlew ]]; then
-      jail /bin/sh -c 'rm -f android/gradlew && cat > android/gradlew && chmod "$1" android/gradlew' sh "$(cat $STATE/swap/mode)" < $STATE/swap/gradlew
-    else
-      jail /bin/rm -f android/gradlew
-    fi && rm -rf $STATE/swap || print -u2 -r -- "pubjail: could not restore android/gradlew; see $STATE/swap"
-    SWAPPED=
-  fi
 }
 cleanup() {
   trap '' INT TERM HUP
   [[ $COMMAND = run ]] && run_cleanup
-  restore_gradlew
   [[ -n $PROXY_PID ]] && kill $PROXY_PID 2>/dev/null
   [[ -n $LISTED ]] && list_changes
   rm -rf $STATE/lock
@@ -105,8 +94,14 @@ trap 'exit 129' HUP
 
 [[ -e $STATE/swap ]] && die "a previous run did not restore android/gradlew in $(cat $STATE/swap/project); the original, if there was one, is in $STATE/swap. Put it back, then delete that folder"
 
+PYTHON=$(/usr/bin/xcrun -f python3 2>/dev/null) || die "python3 not found; run pubjail doctor"
+if /usr/bin/grep -qsF "$BASE/boxes/" .dart_tool/package_config.json; then
+  die "this project was built with an older pubjail, which left files here that an editor could load. Run this once, then try again: rm -rf .dart_tool build && flutter pub get"
+fi
+
 [[ -L $X ]] && die "$X is a symlink; delete it"
 mkdir -p $X
+[[ -L $P ]] && die "$P is a symlink; delete it"
 [[ -L $X/flutter ]] && die "$X/flutter is a symlink; delete it"
 if [[ ! -e $X/flutter ]]; then
   FLUTTER=$(whence -p flutter) || die "flutter is not on PATH"
@@ -156,17 +151,21 @@ org.gradle.jvmargs=--add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.
 PROPS
 jail /bin/sh -c 'rm -rf "$1" && mkdir -p "$1" && cat > "$1/pubjail.gradle"' sh $X/gradle/init.d < $ROOT/lib/mirror.gradle || die "could not write Gradle settings"
 
-start_listing
+jail $PYTHON -I $ROOT/lib/run/sync.py $W $P $X/copied.json || die "could not copy the project"
+cd $P || die "could not open the project copy"
 if [[ ( $2 = run || ${3:-} = (apk|appbundle|aar) ) && -d android ]]; then
-  mkdir $STATE/swap; print -r -- $W > $STATE/swap/project
-  if [[ -e android/gradlew ]]; then
-    stat -f %Lp android/gradlew > $STATE/swap/mode
-    jail /bin/cat android/gradlew > $STATE/swap/gradlew || { rm -rf $STATE/swap; die "could not back up android/gradlew"; }
-  fi
-  SWAPPED=1
   jail /bin/sh -c 'rm -f android/gradlew && cat > android/gradlew && chmod 755 android/gradlew' < $ROOT/lib/gradlew || die "could not set up android/gradlew"
 fi
+start_listing
 
-jail /bin/sh -c 'rm -rf .dart_tool/flutter_build .dart_tool/package_config.json .dart_tool/package_graph.json && { [ ! -d build ] || find build -type f -name flutter_build.d -delete; }' || die "could not clear the Flutter build cache"
-if [[ $2 = run ]]; then run_app; else jail "$@"; fi
-exit $?
+if [[ $2 = run ]]; then run_app; exit $?; fi
+jail "${@//$W/$P}" || exit $?
+OUTPUTS=(build/app/outputs build/host/outputs 'build/ios/iphoneos/*.app' build/ios/archive build/ios/ipa build/ios/framework build/web)
+while (( $# )); do
+  case $1 in
+    --split-debug-info|--output|--output-dir|-o) OUTPUTS+=(${${2:-}#$W/}) ;;
+    --split-debug-info=*|--output=*|--output-dir=*) OUTPUTS+=(${${1#*=}#$W/}) ;;
+  esac
+  shift
+done
+/usr/bin/python3 -I $ROOT/lib/collect.py $BASE ${KEY[1,16]} $W $OUTPUTS

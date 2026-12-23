@@ -46,8 +46,7 @@ run_app() {
     armeabi-v7a) platform=android-arm ;;
     *) die "unsupported device type $abi" ;;
   esac
-  jail flutter build apk --debug --target-platform $platform "${OPTIONS[@]}" </dev/null || return $?
-  restore_gradlew
+  jail flutter build apk --debug --target-platform $platform "${OPTIONS[@]//$W/$P}" </dev/null || return $?
   cp $STATE/before.json $STATE/before.build.json || die "could not keep the file list"
   list_changes
   mv $STATE/before.build.json $STATE/before.json || die "could not keep the file list"
@@ -92,7 +91,7 @@ run_app() {
   LOG_PID=$!
   APP_PORT=$HOST_PORT
   local -a command
-  command=(/usr/bin/env ANDROID_HOME=$X/run/sdk NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 flutter run -d $DEVICE --use-application-binary=$apk --no-dds --no-devtools "${OPTIONS[@]}")
+  command=(/usr/bin/env ANDROID_HOME=$X/run/sdk NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 flutter run -d $DEVICE --use-application-binary=$apk --no-dds --no-devtools "${OPTIONS[@]//$W/$P}")
   if [[ -t 0 ]]; then TTY=$(stty -g <&0); stty -icanon -echo min 1 time 0 <&0; fi
-  jail $command
+  jail $PYTHON -I $ROOT/lib/run/sync.py $W $P $X/copied.json $command
 }

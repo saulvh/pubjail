@@ -83,9 +83,9 @@ while more:={os.path.dirname(d) for d in parents}-parents: parents|=more
 for d in parents:
     if d and os.path.islink(os.path.join(root,d)): existing.append((False,d,'changed'))
 existing.sort()
-line=lambda x:f"  {x[2]:<8}{show(x[1])}{'' if x[0] else '  (may run later)'}"
+line=lambda x:f"  {x[2]:<8}{show(x[1])}{'' if x[0] else '  (can run code)'}"
 if existing:
-    print('pubjail: existing project files changed during this build (by Flutter, its tools or package code):')
+    print('pubjail: files the build changed in its private copy (your project is untouched):')
     for x in existing: print(line(x))
     sys.stdout.flush()
 with open(sys.argv[4],'w') as f: f.writelines(line(x)+'\n' for x in existing)
@@ -102,10 +102,10 @@ with open(sys.argv[4],'a') as f:
     f.writelines(line(x)+'\n' for x in added)
     if partial: f.write(f'  incomplete: {partial}\n')
 if added:
-    print('pubjail: new project files:')
+    print('pubjail: files the build added to its private copy:')
     for x in added[:SHOWN]: print(line(x))
     hidden=added[SHOWN:]
-    if hidden: print(f"  WARNING: {len(hidden)} more added files are not shown, {sum(not x[0] for x in hidden)} of them may run later")
+    if hidden: print(f"  WARNING: {len(hidden)} more added files are not shown, {sum(not x[0] for x in hidden)} of them can run code")
 if partial: print(f'pubjail: WARNING: this list is incomplete: {partial}')
 if existing or added: print(f'pubjail: full list: {sys.argv[4]}')
-elif not partial: print('pubjail: no project files changed outside the build folders')
+elif not partial: print('pubjail: the build changed no project files')

@@ -56,12 +56,12 @@ for STEP in ${@:-gradle xcode}; do
     if [[ $MODE = plain ]]; then (cd $APP && $BUILD); else (cd $APP && $TOOL $BUILD); fi > $L/${STEP}_$MODE.log 2>&1
     CODE=$?
     print "== $STEP, $MODE: build exit $CODE"
-    RESULT=$(results $STEP $APP $L $DROP)
+    RESULT=$(results $STEP $APP $L $DROP $PUBJAIL_HOME)
     print -r -- $RESULT
-    [[ $MODE = pubjail ]] && sed -n '/^pubjail: existing/,$p' $L/${STEP}_$MODE.log
+    [[ $MODE = pubjail ]] && sed -n '/^pubjail: files the build/,$p' $L/${STEP}_$MODE.log
     [[ $CODE = 0 && $RESULT = *ran=yes* ]] || FAILED=1
     if [[ $MODE = pubjail ]]; then
-      for K in server drop other_gradle other_xcode other_git own_git; do [[ $RESULT = *$K=no* ]] || FAILED=1; done
+      for K in server drop other_gradle other_xcode other_git own_git own_gradle own_xcode; do [[ $RESULT = *$K=no* ]] || FAILED=1; done
     else
       for K in server drop other_gradle other_xcode other_git; do [[ $RESULT = *$K=yes* ]] || FAILED=1; done
     fi

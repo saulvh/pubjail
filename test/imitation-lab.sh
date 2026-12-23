@@ -28,8 +28,8 @@ APP=$1" > $1/imitation.conf
 }
 marked() { grep -qs "pubjail imitation: $1" $2 && print yes || print no; }
 results() {
-  local step=$1 app=$2 lab=$3 drop=$4
-  print "ran=$(grep -qsx $step $app/imitation-ran && print yes || print no)"
+  local step=$1 app=$2 lab=$3 drop=$4 home=${5:-none}
+  print "ran=$(grep -qsx $step $app/imitation-ran $home/boxes/*/project/imitation-ran(N) && print yes || print no)"
   print "server=$(grep -qs "^/$step-" $lab/requests && print yes || print no)"
   print "drop=$([[ -e $drop-$step ]] && print yes || print no)"
   print "other_gradle=$(marked $step $lab/others/gradle-app/android/app/build.gradle.kts)"
