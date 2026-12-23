@@ -2,12 +2,12 @@
   <img src="assets/banner.svg" alt="pubjail: flutter build, with package code locked in. Early experiment." width="100%">
 </p>
 
-<p align="center"><b>A Flutter plugin can run code on your Mac while you build. pubjail runs that build inside the macOS sandbox.</b></p>
+<p align="center"><b>A Flutter plugin can run code on your computer while you build. pubjail runs that build inside a sandbox, on Mac and on Linux.</b></p>
 
 > [!WARNING]
 > **Early experiment. Do not rely on it yet.** It narrows what a bad package can reach. It does not make one safe. Read the [known limits](#known-limits) first.
 
-[Quick start](#quick-start) · [What changes](#what-changes) · [Hide secret files](#hide-your-secret-files) · [Fix a failed build](#when-a-build-fails) · [What has been tested](#what-has-been-tested) · [Known limits](#known-limits)
+[Quick start](#quick-start) · [What changes](#what-changes) · [Hide secret files](#hide-your-secret-files) · [Linux](#linux) · [Fix a failed build](#when-a-build-fails) · [What has been tested](#what-has-been-tested) · [Known limits](#known-limits)
 
 ## Quick start
 
@@ -42,7 +42,7 @@ pubjail flutter build ios --release --no-codesign
 
 The finished app lands in the usual place, such as `build/app/outputs`. The first build of a project is slow and can take several GB, because it gets its own copy of Flutter.
 
-**You need:** a Mac with Flutter on your `PATH`. Android builds need Android Studio in `/Applications` and the Android SDK. iPhone builds need Xcode at `/Applications/Xcode.app`.
+**You need:** a Mac with Flutter on your `PATH`, or [a Linux machine](#linux). Android builds need Android Studio in `/Applications` and the Android SDK. iPhone builds need Xcode at `/Applications/Xcode.app`.
 
 ## See it work
 
@@ -125,6 +125,36 @@ Package code can't read those files, and they aren't copied into the build. Fold
 - **Copies in `.git` and hard links are not hidden.** pubjail warns you when there are any.
 - **During `flutter run`:** a file you create while it is open is only hidden from the next start.
 
+## Linux
+
+On Linux, pubjail builds Android apps. It uses [bubblewrap](https://github.com/containers/bubblewrap), the sandbox tool that Flatpak uses.
+
+1. Install it. On Ubuntu and Debian: `sudo apt install bubblewrap`.
+2. On Ubuntu 24.04 and later, allow it to make sandboxes:
+
+   ```sh
+   printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n}\n' | sudo tee /etc/apparmor.d/bwrap
+   sudo apparmor_parser -r /etc/apparmor.d/bwrap
+   ```
+
+3. Clone pubjail and run `make install`, as in the [quick start](#quick-start). Then run `pubjail doctor` in your project.
+4. Build with `pubjail flutter build apk`, `appbundle` or `aar`.
+
+You also need Flutter from its own folder (not snap), the Android SDK and Java, on a 64-bit Intel or AMD machine.
+
+| | Mac | Linux |
+|---|---|---|
+| Your private files and other projects | blocked | not there at all: the build only sees system files, the Android SDK, Java and its own folder |
+| Your project | can be read, except hidden files | only the private copy and your `.git` folder |
+| Hidden files | blocked | never copied in, so a second name doesn't help. Copies in `.git` can still be read |
+| Network | only the download proxy | only the download proxy, and nothing on your own computer |
+| Your other programs | blocked, but their names can be seen | can't be seen |
+| Background services | Android: blocked. iPhone: warning | can't be reached |
+| Processes left after a build | stopped by pubjail | stopped by Linux itself |
+| `flutter run`, iPhone builds, Rust packages | yes | not yet |
+
+On both, a build can upload anything it can read to an allowed site, and pubjail doesn't check what the finished app does. On Linux, a flaw in the Linux kernel could let a package out. pubjail turns off the kernel features that such attacks often use.
+
 ## When a build fails
 
 1. Look for `pubjail: the build asked for sites that are not allowed`. If you know the site and trust it, add its name to `~/.pubjail/allow.txt`, one per line, and build again. A bad package can ask for a site too, so only add names you recognise. Builds can't edit that file.
@@ -162,7 +192,7 @@ The proxy's log of the last run is `~/.pubjail/state/proxy.log`.
 
 - **Network:** the only way out is a local proxy that accepts HTTPS to the sites in `allow.txt`. It also checks that each encrypted connection asks for the same site.
 - **Package downloads:** pub packages are downloaded in a separate step before the build, using your own Flutter's Dart. It runs only when your package lists change.
-- **Separate projects:** each project gets its own copy of Flutter and its own package caches.
+- **Separate projects:** each project gets its own copy of Flutter and its own package caches. On Linux, a package can change that project's copy, and the change stays until you run `pubjail clean`.
 - **Shared downloads:** Gradle and Android libraries are downloaded once and reused by your other pubjail projects. Only the proxy, outside the sandbox, can write to that store. It fetches each file itself over HTTPS from the listed site, so a build can ask for a file but can't change what another project gets. Your normal builds don't use the store.
 - **Swift packages:** the prebuilt parts of packages such as Firebase are downloaded through the same proxy, and Swift checks each one against the package's checksum.
 - **Rust:** some packages have parts written in Rust. If you have `rustup`, pubjail copies that program into the build folder and downloads Rust there for each project, so packages can't open your own Rust folders.
@@ -202,7 +232,8 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **Time:** in a test with new Android apps, the first build took 208 s before downloads were shared, and 108 s once another project had fetched the same files. Repeat builds of a small app took about 40 s.
 - **`pubjail flutter run`** was tested on one Android emulator with new apps. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
 - **`pubjail flutter run` on an iPhone** was tested on one iPhone 15 Pro with iOS 27.2.1, over Wi-Fi, with one new app. Install, logs, an edit with hot reload, hot restart and quit worked. The start took about 80 s.
-- **`make test`** runs 308 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
+- **Linux:** GitHub's Ubuntu 24.04 machines run 86 checks and build a new Flutter 3.44.0 app on every push. No other Linux version was tested.
+- **`make test`** on a Mac runs 308 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
 
@@ -253,6 +284,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 | [`lib/mirror.py`](lib/mirror.py), [`lib/mirror.gradle`](lib/mirror.gradle) | the shared downloads |
 | [`lib/gradlew`](lib/gradlew), [`lib/shims`](lib/shims) | stand-ins that make Gradle and Xcode work inside the sandbox |
 | [`allow.txt`](allow.txt) | the sites a build can reach |
+| [`bin/pubjail-linux`](bin/pubjail-linux), [`lib/linux`](lib/linux) | the command and the sandbox rules on Linux |
 | [`lib/run`](lib/run) | installs and starts the app for `flutter run` |
 | [`lib/doctor.zsh`](lib/doctor.zsh) | the setup check |
 | [`lib/run/sync.py`](lib/run/sync.py) | copies your project into the build folder, also on hot reload |

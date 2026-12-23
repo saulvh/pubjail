@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-import fcntl,glob,hashlib,json,os,platform,pwd,re,shutil,signal,subprocess,sys,tempfile,time
+import fcntl,glob,hashlib,json,os,platform,pwd,re,select,shutil,signal,subprocess,sys,tempfile,time
 ROOT=os.path.dirname(os.path.dirname(os.path.realpath(__file__))); sys.dont_write_bytecode=True; sys.path.insert(0,ROOT+'/lib/linux')
 from calls import rules
 VERSION=re.search(r'^VERSION=(\S+)',open(ROOT+'/bin/pubjail').read(),re.M)[1]
@@ -42,7 +42,9 @@ def outside(p,parents): return not any(p==q or p.startswith(q.rstrip('/')+'/') f
 class Box:
     def __init__(self,project):
         self.w=project; self.key=hashlib.sha256(project.encode()).hexdigest()[:16]; self.x=f'{BASE}/boxes/{self.key}'; self.p=self.x+'/project'; self.proxy=None
-    def command(self,*c,whole=False):
+    def command(self,*c,whole=False,trusted=False):
+        for n in (f'{BASE}/boxes',self.x):
+            if os.path.islink(n) or not os.path.isdir(n): die(f'{n} is not a normal folder; delete it')
         x=self.x; user=pwd.getpwuid(os.getuid()).pw_name
         a=['/usr/bin/bwrap','--unshare-all','--die-with-parent','--new-session','--hostname','pubjail','--cap-drop','ALL','--clearenv','--proc','/proc','--dev','/dev','--ro-bind','/usr','/usr']
         if '--disable-userns' in subprocess.run(['/usr/bin/bwrap','--help'],capture_output=True,text=True).stdout: a+=['--unshare-user','--disable-userns']
@@ -51,27 +53,46 @@ class Box:
             elif os.path.isdir(n): a+=['--ro-bind',n,n]
         for n in ('ssl','pki','ca-certificates','ca-certificates.conf','crypto-policies','alternatives','ld.so.cache','ld.so.conf','ld.so.conf.d','localtime',*(os.path.basename(p) for p in glob.glob('/etc/java*'))): a+=['--ro-bind-try','/etc/'+n,'/etc/'+n]
         for n,t in (('passwd',f'{user}:x:{os.getuid()}:{os.getgid()}::{x}/home:/bin/sh\n'),('group',f'{user}:x:{os.getgid()}:\n'),('hosts','127.0.0.1 localhost pubjail\n::1 localhost\n'),('nsswitch.conf','passwd: files\ngroup: files\nhosts: files\n')): a+=['--ro-bind-data',str(self.text(t)),'/etc/'+n]
-        a+=['--bind',x,x,'--bind',x+'/tmp','/tmp','--ro-bind',ROOT+'/lib','/run/pubjail/lib','--ro-bind',f'{BASE}/state/proxy','/run/pubjail/proxy']
+        a+=['--bind',x,x,'--symlink',x+'/tmp','/tmp','--ro-bind',ROOT+'/lib','/run/pubjail/lib','--ro-bind',f'{BASE}/state/proxy','/run/pubjail/proxy']
         for p in (self.sdk,self.java):
             if outside(p,['/usr']): a+=['--ro-bind',p,p]
         if whole: a+=['--ro-bind',self.w,self.w]
         elif os.path.isdir(self.w+'/.git') and not os.path.islink(self.w+'/.git'): a+=['--ro-bind',self.w+'/.git',self.w+'/.git']
         proxy='http://127.0.0.1:3128'; options=f'-Djava.net.preferIPv4Stack=true -Duser.home={x}/home -Djava.io.tmpdir={x}/tmp -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=3128 -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=3128'
-        e=dict(PATH=f'{x}/flutter/bin:/usr/bin:/bin:/usr/sbin:/sbin',LANG='C.UTF-8',USER=user,LOGNAME=user,TERM='dumb',SHELL='/bin/sh',HOME=x+'/home',TMPDIR=x+'/tmp',XDG_CONFIG_HOME=x+'/config',JAVA_HOME=self.java,ANDROID_HOME=self.sdk,ANDROID_USER_HOME=x+'/android',JAVA_TOOL_OPTIONS=options,GRADLE_USER_HOME=x+'/gradle',PUB_CACHE=x+'/pub',FLUTTER_SUPPRESS_ANALYTICS='true',GIT_CONFIG_GLOBAL='/dev/null',GIT_TERMINAL_PROMPT='0',GIT_ALLOW_PROTOCOL='https:file')
+        e=dict(PATH=('' if trusted else x+'/flutter/bin:')+'/usr/bin:/bin:/usr/sbin:/sbin',LANG='C.UTF-8',USER=user,LOGNAME=user,TERM='dumb',SHELL='/bin/sh',HOME=x+'/home',TMPDIR=x+'/tmp',XDG_CONFIG_HOME=x+'/config',JAVA_HOME=self.java,ANDROID_HOME=self.sdk,ANDROID_USER_HOME=x+'/android',JAVA_TOOL_OPTIONS=options,GRADLE_USER_HOME=x+'/gradle',PUB_CACHE=x+'/pub',FLUTTER_SUPPRESS_ANALYTICS='true',GIT_CONFIG_GLOBAL='/dev/null',GIT_TERMINAL_PROMPT='0',GIT_ALLOW_PROTOCOL='https:file')
         e.update({n:proxy for n in ('https_proxy','http_proxy','HTTPS_PROXY','HTTP_PROXY')}); e.update(NO_PROXY='',no_proxy='')
         for k,v in e.items(): a+=['--setenv',k,v]
         return a+['--seccomp',str(self.text(rules())),'--remount-ro','/','--chdir',self.p if os.path.isdir(self.p) and not whole else x,'--','/usr/bin/python3','-I','/run/pubjail/lib/linux/inside.py',*c]
     def text(self,t):
         f=os.memfd_create('pubjail'); os.write(f,t if isinstance(t,bytes) else t.encode()); os.lseek(f,0,0); os.set_inheritable(f,True); self.files.append(f); return f
-    def run(self,*c,whole=False,quiet=False,data=None):
-        self.files=[]
+    def run(self,*c,whole=False,trusted=False):
+        self.files=[]; ready,told=os.pipe(); os.set_inheritable(told,True)
         try:
-            a=self.command(*c,whole=whole)
-            if data is None and not quiet: a=['/usr/bin/python3','-I',ROOT+'/lib/screen.py','none',*a]
-            k=dict(input=data) if data is not None else dict(stdin=subprocess.DEVNULL)
-            return subprocess.run(a,pass_fds=self.files,**k).returncode
+            a=self.command(*c,whole=whole,trusted=trusted); a[1:1]=['--info-fd',str(told)]
+            a=['/usr/bin/python3','-I',ROOT+'/lib/screen.py','none',*a]
+            p=subprocess.Popen(a,pass_fds=[*self.files,told],stdin=subprocess.DEVNULL,env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'}); os.close(told); told=-1; inside=-1
+            try:
+                text=b''
+                while inside<0:
+                    part=os.read(ready,4096); text+=part
+                    if not part: break
+                    try: inside=os.pidfd_open(json.loads(text)['child-pid'])
+                    except (ValueError,KeyError): continue
+                    except OSError: break
+                return p.wait()
+            finally:
+                if p.poll() is None:
+                    p.terminate()
+                    try: p.wait(15)
+                    except subprocess.TimeoutExpired: p.kill(); p.wait()
+                if inside>=0:
+                    try: signal.pidfd_send_signal(inside,signal.SIGKILL)
+                    except ProcessLookupError: pass
+                    gone=select.select([inside],[],[],30)[0]; os.close(inside)
+                    if not gone: die('a build process is still running, so nothing was copied')
         finally:
-            for f in self.files: os.close(f)
+            for f in (*self.files,ready,told):
+                if f>=0: os.close(f)
     def start_proxy(self):
         path=f'{BASE}/state/proxy'
         if os.path.lexists(path): os.remove(path)
@@ -82,7 +103,9 @@ class Box:
         die('the download proxy did not start')
     def erase(self,path):
         if not os.path.lexists(path): return False
-        for d,ds,_ in os.walk(path): 
+        if os.path.islink(path) or not os.path.isdir(path): os.remove(path); return True
+        os.chmod(path,0o700)
+        for d,ds,_ in os.walk(path):
             for n in ds:
                 p=os.path.join(d,n)
                 if not os.path.islink(p): os.chmod(p,0o700)
@@ -120,13 +143,13 @@ def build(args):
     b.start_proxy(); code=1; listed=False
     try:
         props='android.builder.sdkDownload=false\n'+''.join(f'systemProp.{s}.proxyHost=127.0.0.1\nsystemProp.{s}.proxyPort=3128\n' for s in ('http','https'))+'systemProp.http.nonProxyHosts=\norg.gradle.daemon=false\nkotlin.compiler.execution.strategy=in-process\n'
-        if b.run('/bin/sh','-c','cd "$1" && rm -rf gradle/init.d gradle/gradle.properties && mkdir -p home tmp config android gradle/init.d pub && cat > gradle/gradle.properties && cp /run/pubjail/lib/mirror.gradle gradle/init.d/pubjail.gradle','sh',b.x,data=props.encode()): die('could not write Gradle settings')
-        if b.run('/usr/bin/python3','-I','/run/pubjail/lib/run/sync.py',b.w,b.p,b.x+'/copied.json',json.dumps(names),whole=True): die('could not copy the project')
+        if b.run('/bin/sh','-c','cd "$1" && for d in home tmp config android gradle pub; do [ -d "$d" ] && [ ! -L "$d" ] || rm -rf "$d"; done && rm -rf copied.json gradle/init.d gradle/gradle.properties && mkdir -p home tmp config android gradle/init.d pub && printf %s "$2" > gradle/gradle.properties && cp /run/pubjail/lib/mirror.gradle gradle/init.d/pubjail.gradle','sh',b.x,props,trusted=True): die('could not write Gradle settings')
+        if b.run('/usr/bin/python3','-I','/run/pubjail/lib/run/sync.py',b.w,b.p,b.x+'/copied.json',json.dumps(names),whole=True,trusted=True): die('could not copy the project')
         if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/changes.py','before',b.p,state+'/before.json']).returncode: die('could not list the project files')
         listed=True; code=b.run(*[a.replace(b.w,b.p) for a in args])
     finally:
         b.proxy.kill(); b.proxy.wait()
-        if listed: subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/changes.py','after',b.p,state+'/before.json',state+'/changes.txt'],stdout=sys.stderr)
+        if listed and subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/changes.py','after',b.p,state+'/before.json',state+'/changes.txt'],stdout=sys.stderr).returncode: say('could not list the changed project files')
     if code: refused(); return code
     outputs=['build/app/outputs','build/host/outputs']; rest=args[3:]
     for i,a in enumerate(rest):

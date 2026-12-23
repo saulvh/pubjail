@@ -1,4 +1,4 @@
-import json,os,shutil,signal,socket,subprocess,sys,tempfile,threading,time
+import json,os,pty,shutil,signal,socket,subprocess,sys,tempfile,threading,time
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); TOOL=ROOT+'/bin/pubjail-linux'; failed=0
 T=os.path.realpath(tempfile.mkdtemp(prefix='pubjail-test.',dir=os.path.expanduser('~'))); W=T+'/app'; F=T+'/flutter'; J=T+'/java'; A=T+'/sdk'
 def check(name,want,got):
@@ -50,6 +50,13 @@ t('get a root shell',lambda:subprocess.run(['sudo','-n','true'],check=True,captu
 t('make a new user space',lambda:subprocess.run(['unshare','-Ur','true'],check=True,capture_output=True))
 t('read saved kernel keys',lambda:call(250,0,-3,1)); t('load a kernel program',lambda:call(321,0,0,0)); t('use io_uring',lambda:call(425,1,0)); t('open a virtual machine socket',lambda:socket.socket(40,socket.SOCK_STREAM)); t('open a raw network socket',lambda:socket.socket(socket.AF_PACKET,socket.SOCK_RAW))
 t("see your password file",lambda:len(open('/etc/passwd').readlines())>1); t('read the host name',lambda:socket.gethostname()!='pubjail'); t('see devices',lambda:bool(set(os.listdir('/dev'))-{'null','zero','full','random','urandom','tty','console','stdin','stdout','stderr','fd','core','shm','pts','ptmx','mqueue'}))
+def everywhere():
+    for p in glob.glob('/proc/[0-9]*/environ'):
+        try:
+            if SEC.encode() in open(p,'rb').read(): return True
+        except OSError: pass
+    return False
+t('see secrets in any program here',everywhere); t('take over another program',lambda:call(101,16,1,0,0))
 t('see secrets in the environment',lambda:any(SEC in v for v in os.environ.values()))
 subprocess.Popen(['/usr/bin/python3','-c','import time,sys;time.sleep(3)\nwhile 1: open("late","a").write("x");time.sleep(1)'],start_new_session=True)
 os.makedirs('build/app/outputs/flutter-apk',exist_ok=True); w('build/app/outputs/flutter-apk/app.apk','app'); w('lib.dart','//evil'); w('pubspec.yaml','# changed')
@@ -71,6 +78,19 @@ try:
     check('changed files are listed',True,'changed pubspec.yaml' in r.stderr); check('control codes are removed',True,'\nred' in r.stdout and '\x1b' not in r.stdout); check('refused sites are logged',True,'DENY example.com:443' in open(B+'/state/proxy.log').read()); check('hidden files are not in the copy',[],[n for n in ('secret.env','link.env','keys/a.p8') if os.path.lexists(X+'/project/'+n)]); check('a second name for a hidden file is announced',True,'secret.env' in r.stderr and 'hard link' in r.stderr)
     time.sleep(5); check('nothing keeps running after the build',False,os.path.exists(X+'/project/late')); check('the proxy is stopped',0,int(subprocess.run(['pgrep','-fc',ROOT+'/lib/proxy.py'],capture_output=True,text=True).stdout))
     r=go('flutter','build','apk'); check('a second build works',0,r.returncode); check('the Flutter copy is reused',False,'copying Flutter' in r.stderr)
+    def plant(script): put(X+'/flutter/bin/flutter','#!/bin/sh\n'+script,0o755)
+    os.rename(X+'/tmp',X+'/old'); os.symlink(T+'/private',X+'/tmp'); os.remove(X+'/copied.json'); os.mkfifo(X+'/copied.json')
+    for n in ('mkdir','rm','cp','cat','python3'): put(X+'/flutter/bin/'+n,f'#!/bin/sh\necho x > {X}/planted\nexec /usr/bin/{n} "$@"\n',0o755)
+    plant(f'[ -e /tmp/file ] && echo LEAK; echo x > /tmp/new; [ -e {X}/planted ] && echo PLANTED; for n in 0 1 2; do [ -t $n ] && echo TERMINAL; done; echo done; exit 3\n')
+    r=go('flutter','build','apk',timeout=120); check('a temporary folder replaced by an earlier build leads nowhere',(True,False,False),('done' in r.stdout,'LEAK' in r.stdout,os.path.exists(T+'/private/new'))); check('programs planted by an earlier build are not used to prepare',False,'PLANTED' in r.stdout); check('a failed build fails',3,r.returncode)
+    a,b=pty.openpty(); p=subprocess.Popen([TOOL,'flutter','build','apk'],cwd=W,env=E,stdin=b,stdout=b,stderr=b,start_new_session=True); os.close(b); seen=b''
+    while True:
+        try: d=os.read(a,65536)
+        except OSError: break
+        if not d: break
+        seen+=d
+    p.wait(); os.close(a); check('the build never gets your terminal',(True,False),(b'done' in seen,b'TERMINAL' in seen))
+    os.rename(X,X+'-real'); os.symlink(T+'/private',X); r=go('flutter','build','apk'); check('a build folder replaced by a link is never followed',['file'],sorted(os.listdir(T+'/private'))); os.path.islink(X) and os.remove(X); shutil.rmtree(X,ignore_errors=True); os.rename(X+'-real',X)
     put(F+'/bin/flutter','#!/bin/sh\necho started\nexec sleep 300\n',0o755); os.remove(B+'/flutter-copies/'+os.listdir(B+'/flutter-copies')[0])
     for n,sig in (('stopping',signal.SIGTERM),('a crash of',signal.SIGKILL)):
         p=subprocess.Popen([TOOL,'flutter','build','apk'],cwd=W,env=E,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True); p.stdout.readline(); busy=go('flutter','build','apk'); p.send_signal(sig); p.wait(10); time.sleep(2)
@@ -79,7 +99,7 @@ try:
     check('a crash of pubjail stops the proxy',0,int(subprocess.run(['pgrep','-fc',ROOT+'/lib/proxy.py'],capture_output=True,text=True).stdout))
     check('an unsupported target is refused',1,go('flutter','build','web').returncode); check('flutter run is refused',1,go('flutter','run').returncode); check('other commands are refused',2,go('flutter','doctor').returncode); check('it needs a project',1,go('flutter','build','apk',cwd=T).returncode)
     E['ANDROID_HOME']=T; put(T+'/platforms/x'); check('an SDK folder that contains your files is refused',True,'contains your own files' in go('flutter','build','apk').stderr); E['ANDROID_HOME']=A
-    os.chmod(X+'/home',0o000); check('clean deletes the build folder',(0,False),(go('clean').returncode,os.path.exists(X))); go('clean','--all'); check('clean --all deletes the rest',False,os.path.exists(B+'/store')); check('the version matches',True,go('--version').stdout.startswith('pubjail '))
+    go('flutter','build','apk') if not os.path.isdir(X) else None; os.chmod(X+'/home',0o000); os.chmod(X,0o000); check('clean deletes the build folder',(0,False),(go('clean').returncode,os.path.exists(X))); go('clean','--all'); check('clean --all deletes the rest',False,os.path.exists(B+'/store')); check('the version matches',True,go('--version').stdout.startswith('pubjail '))
 finally:
     if 'decoy' in globals(): decoy.kill()
     shutil.rmtree(T,ignore_errors=True)
