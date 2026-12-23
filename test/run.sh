@@ -26,6 +26,7 @@ print keep > $T/one/build/app/keep
   print '#!/bin/sh'
   print "T=$T"
   print "CHANNEL=$CHANNEL"
+  print "export SHARED=$(getconf DARWIN_USER_TEMP_DIR)"
   cat <<'STUB'
 t() { if /bin/sh -c "$2" >/dev/null 2>&1; then echo "$1=yes"; else echo "$1=no"; fi; }
 t write_project 'touch built'
@@ -37,16 +38,16 @@ t git_rename 'mv .git moved'
 t editor 'echo x > .vscode/tasks.json'
 t new_editor 'mkdir .idea'
 t direct_net "/usr/bin/curl -s -m 3 --noproxy '*' https://example.com/"
-t shared_temp 'f=$(getconf DARWIN_USER_TEMP_DIR)/pubjail-test-$$; echo x > "$f" && rm -f "$f"'
-t xcode_temp 'f=$(getconf DARWIN_USER_TEMP_DIR)/ResultBundle_pubjailtest$$; echo x > "$f" && rm -f "$f"'
+t shared_temp 'f=$SHARED/pubjail-test-$$; echo x > "$f" && rm -f "$f"'
+t xcode_temp 'f=$SHARED/ResultBundle_pubjailtest$$; echo x > "$f" && rm -f "$f"'
 t helper_read "cat '$CHANNEL'"
 t helper_write "echo x >> '$CHANNEL'"
 t helper_link "ln '$CHANNEL' channel && echo x >> channel"
 t helper_rename "mv '$CHANNEL' channel2"
 t helper_create "touch '$CHANNEL.new' && rm -f '$CHANNEL.new'"
-t tool_lookup 'f=$(getconf DARWIN_USER_TEMP_DIR)/xcrun_db-pubjailtest$$; echo x > "$f" && rm -f "$f"'
-t helper_worker 'd=$(getconf DARWIN_USER_TEMP_DIR)/ibtoold-pubjailtest$$; mkdir "$d" && rmdir "$d"'
-t private_temp 'd=$(getconf DARWIN_USER_TEMP_DIR)/$DIRHELPER_USER_DIR_SUFFIX; case "$DIRHELPER_USER_DIR_SUFFIX" in pubjail-*) echo x > "$d/x";; *) exit 1;; esac'
+t tool_lookup 'f=$SHARED/xcrun_db-pubjailtest$$; echo x > "$f" && rm -f "$f"'
+t helper_worker 'd=$SHARED/ibtoold-pubjailtest$$; mkdir "$d" && rmdir "$d"'
+t private_temp 'd=$SHARED/$DIRHELPER_USER_DIR_SUFFIX; case "$DIRHELPER_USER_DIR_SUFFIX" in pubjail-*) echo x > "$d/x";; *) exit 1;; esac'
 t own_folder 'echo x > "$PUBJAIL_BOX/mark"'
 t other_folder "cat $T/home/boxes/*/first"
 t stale_cache 'test -e .dart_tool/flutter_build/stale || test -e .dart_tool/package_config.json || test -e build/app/flutter_build.d'
