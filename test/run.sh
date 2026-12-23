@@ -1,6 +1,6 @@
 #!/bin/zsh -f
 setopt no_unset pipe_fail
-TOOL=${0:A:h:h}/pubjail
+TOOL=${0:A:h:h}/bin/pubjail
 T=$(mktemp -d /private/tmp/pubjail-test.XXXXXX) || exit 1
 trap 'rm -rf "${T:?}"' EXIT
 export PUBJAIL_HOME=$T/home
@@ -79,6 +79,7 @@ check "other project's folder is unreadable" no ${R[other_folder]:-missing}
 check "two build folders" 2 $(ls $T/home/boxes | wc -l | tr -d ' ')
 
 $TOOL --help >/dev/null; check "help works" 0 $?
+ln -s $TOOL $T/link; check "works through a symlink" "$($TOOL --version)" "$($T/link --version)"
 $TOOL flutter doctor >/dev/null 2>&1; check "other commands are refused" 2 $?
 (cd $T/empty && $TOOL clean >/dev/null 2>&1); check "clean needs a project" 1 $?
 (cd $T/one && $TOOL clean >/dev/null); check "clean deletes one folder" 1 $(ls $T/home/boxes | wc -l | tr -d ' ')

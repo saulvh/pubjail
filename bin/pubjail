@@ -1,7 +1,8 @@
 #!/bin/zsh -f
 setopt no_unset pipe_fail
 
-ROOT=${0:A:h}
+VERSION=0.1.0
+ROOT=${0:A:h:h}
 die() { print -u2 -r -- "pubjail: $1"; exit 1; }
 
 usage() {
@@ -12,6 +13,7 @@ Usage:
   pubjail clean                              delete this project's build folder
   pubjail clean --all                        delete every project's build folder
   pubjail --help                             show this help
+  pubjail --version                          show the version
 
 Build folders: ${PUBJAIL_HOME:-$HOME/.pubjail}/boxes
 Allowed sites: $ROOT/allow.txt"
@@ -19,6 +21,7 @@ Allowed sites: $ROOT/allow.txt"
 
 case "$*" in
   -h|--help|help) usage; exit 0 ;;
+  --version) print -r -- "pubjail $VERSION"; exit 0 ;;
   clean|"clean --all") ;;
   "flutter build "*) ;;
   *) usage >&2; exit 2 ;;
@@ -87,14 +90,14 @@ if [[ ! -e $X/flutter ]]; then
 fi
 
 rm -f $STATE/port
-/usr/bin/python3 -I $ROOT/proxy.py $ROOT/allow.txt $STATE/proxy.log $STATE/port </dev/null &
+/usr/bin/python3 -I $ROOT/lib/proxy.py $ROOT/allow.txt $STATE/proxy.log $STATE/port </dev/null &
 PROXY_PID=$!
 for i in {1..100}; do [[ -s $STATE/port ]] && break; sleep 0.1; done
 [[ -s $STATE/port ]] || die "the download proxy did not start"
 PORT=$(cat $STATE/port); PROXY=http://127.0.0.1:$PORT
 
 E=(
-  PATH=$ROOT/shims:$X/flutter/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
+  PATH=$ROOT/lib/shims:$X/flutter/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
   LANG=en_US.UTF-8 USER=$USER LOGNAME=$USER TERM=dumb SHELL=/bin/zsh
   HOME=$X/home CFFIXED_USER_HOME=$X/home TMPDIR=$X/tmp/ XDG_CONFIG_HOME=$X/config
   PUBJAIL_BOX=$X PUBJAIL_PORT=$PORT
@@ -108,7 +111,7 @@ E=(
   https_proxy=$PROXY http_proxy=$PROXY HTTPS_PROXY=$PROXY HTTP_PROXY=$PROXY NO_PROXY=
 )
 jail() {
-  /usr/bin/env -i "${E[@]}" /usr/bin/sandbox-exec -D W=$W -D X=$X -D SDK=$SDK -D SHIM=$ROOT/shims -D UT=$UT -D PROXY=$PORT -f $ROOT/strict.sb "$@"
+  /usr/bin/env -i "${E[@]}" /usr/bin/sandbox-exec -D W=$W -D X=$X -D SDK=$SDK -D SHIM=$ROOT/lib/shims -D UT=$UT -D PROXY=$PORT -f $ROOT/lib/sandbox.sb "$@"
 }
 
 jail /bin/sh -c 'cd "$1" && mkdir -p home tmp config android gradle pub pods-home pods-cache modcache spm-cache dd' sh $X || die "could not prepare $X"
@@ -131,7 +134,7 @@ if [[ ${3:-} = (apk|appbundle|aar) && -d android ]]; then
     jail /bin/cat android/gradlew > $STATE/swap/gradlew || { rm -rf $STATE/swap; die "could not back up android/gradlew"; }
   fi
   SWAPPED=1
-  jail /bin/sh -c 'rm -f android/gradlew && cat > android/gradlew && chmod 755 android/gradlew' < $ROOT/gradlew-inproc || die "could not set up android/gradlew"
+  jail /bin/sh -c 'rm -f android/gradlew && cat > android/gradlew && chmod 755 android/gradlew' < $ROOT/lib/gradlew || die "could not set up android/gradlew"
 fi
 
 jail /bin/sh -c 'rm -rf .dart_tool/flutter_build && { [ ! -d build ] || find build -type f -name flutter_build.d -delete; }' || die "could not clear the Flutter build cache"
