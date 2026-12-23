@@ -105,7 +105,7 @@ android/key.properties
 .env.production
 ```
 
-Package code can't read those files, and they aren't copied into the build. Folders work too. Before each build, pubjail names the secret files that package code can still read. If the build itself needs a file, such as an `.env` that your app loads or the key that signs a release, it can't be hidden for that build. Copies in your `.git` folder are not hidden, and pubjail warns you when there are any. When you hide another file, the next build starts from a new build folder, which removes copies from earlier builds. The one exception: during an iPhone build, a bad package could have left a copy among Xcode's own temporary files, which pubjail doesn't delete. A file you create while `flutter run` is open is only hidden from the next start.
+Package code can't read those files, and they aren't copied into the build. Folders work too. Before each build, pubjail names the secret files that package code can still read. If the build itself needs a file, such as an `.env` that your app loads or the key that signs a release, it can't be hidden for that build. Copies in your `.git` folder are not hidden, and pubjail warns you when there are any. pubjail also blocks the whole `build`, `.dart_tool`, `android/.gradle`, `android/app/.cxx` and `ios/Pods` folders of your real project when you hide anything, because they can hold copies. When you hide another file, the next build starts from a new build folder, which removes copies from earlier builds. The one exception: during an iPhone build, a bad package could have left a copy among Xcode's own temporary files, which pubjail doesn't delete. A file you create while `flutter run` is open is only hidden from the next start.
 
 ## How it works
 
@@ -116,13 +116,14 @@ Package code can't read those files, and they aren't copied into the build. Fold
 - **A private copy:** pubjail copies your project into its own build folder and builds there. The build can read your project but can't write to it.
 - **The finished app:** after a successful build, pubjail copies the app back to the usual place, such as `build/app/outputs`. It refuses anything that contains Dart code, editor settings, instruction files for AI assistants, git folders or links that point elsewhere. Folders you name with `--split-debug-info` or `--output` are copied too.
 - **Files:** the build can write only to its own build folder in `~/.pubjail/boxes`. It can also read system files, developer tools, the Homebrew programs and the Android SDK.
-- **Network:** the only way out is a local proxy that accepts HTTPS to the sites in `allow.txt`. It also checks that the encrypted connection asks for the same site.
+- **Network:** the only way out is a local proxy that accepts HTTPS to the sites in `allow.txt`. It also checks that each encrypted connection asks for the same site.
 - **Your terminal:** package code never gets the terminal itself. pubjail passes the build's text on without control codes, and passes your keys on only during `flutter run`.
 - **When a build ends:** pubjail stops every process the build left running before it copies the app or installs it on your phone. `pubjail clean` deletes from inside its own sandbox, so it can only delete build folders.
 - **Package downloads:** pub packages are downloaded in a separate step before the build, using your own Flutter's Dart. It runs only when your package lists change.
 - **Clean start:** every build starts from your real project files and a Flutter copy that builds can't change.
 - **Swift packages:** the prebuilt parts of packages such as Firebase are downloaded through the same proxy, and Swift checks each one against the package's checksum.
-- **Your own sites:** if a package needs another site, add its name to `~/.pubjail/allow.txt`, one per line. Builds can't edit that file.
+- **Rust:** some packages have parts written in Rust. If you have `rustup`, pubjail copies that program into the build folder and downloads Rust there for each project, so packages can't open your own Rust folders.
+- **Your own sites:** if a package needs another site, add its name to `~/.pubjail/allow.txt`, one per line. Builds can't edit that file. When a build fails, pubjail names the sites it refused. A bad package can ask for a site too, so only add names you recognise.
 - **Separate projects:** each project gets its own copy of Flutter and its own package caches.
 - **Shared downloads:** Gradle and Android libraries are downloaded once and reused by your other pubjail projects. Only the proxy, outside the sandbox, can write to that store. It fetches each file itself over HTTPS from the listed site, so a build can ask for a file but can't change what another project gets. Your normal builds don't use the store.
 - **Temporary files:** Android builds can't use the shared macOS temporary folder. iPhone builds get a private folder inside it. They can list the rest, but can only open files that match a few of Xcode's own naming patterns.
@@ -162,7 +163,7 @@ The two Zulip builds ran at the same time, which slowed both. The iPhone builds 
 
 `pubjail flutter run` was tested on one Android emulator with a new app, using unmodified Flutter. Install, app logs, hot reload, hot restart and quit worked, also for an app with two flavors. A dummy build hook that ran during hot reload was blocked from reading or writing outside the project. A physical phone is untested.
 
-`make test` runs 244 checks of the rules and commands in about a minute, using a stand-in Flutter script.
+`make test` runs 284 checks of the rules and commands in about a minute, using a stand-in Flutter script.
 
 ## Project layout
 
@@ -180,6 +181,7 @@ The two Zulip builds ran at the same time, which slowed both. The iPhone builds 
 | [`lib/collect.py`](lib/collect.py) | checks the finished app and copies it back |
 | [`lib/changes.py`](lib/changes.py) | lists the files a build changed |
 | [`lib/notice.py`](lib/notice.py) | finds secret files and editor plugins, and reads `.pubjailhide` |
+| [`lib/cutoff.py`](lib/cutoff.py), [`lib/services.py`](lib/services.py) | cut Android builds off from background services, and watch those services during iPhone builds |
 | [`lib/screen.py`](lib/screen.py) | keeps the build away from your terminal |
 | [`lib/stop.py`](lib/stop.py), [`lib/clean.sb`](lib/clean.sb) | stop leftover processes and delete build folders safely |
 | [`Formula`](Formula) | the Homebrew formula |
@@ -191,9 +193,10 @@ Changes are listed in the [changelog](CHANGELOG.md).
 
 **What a bad package can still do**
 
-- Run through your editor, without any build. The Dart analyzer in VS Code and other editors runs outside pubjail. It loads the plugins named in your `analysis_options.yaml`, so a bad package named there can run code as soon as the project is open. pubjail warns you before each build when it finds one. In a test, a dependency that wasn't named there was not loaded.
+- Run through your editor, without any build. The Dart analyzer in VS Code and other editors runs outside pubjail. It loads the plugins named in your `analysis_options.yaml`, so a bad package named there can run code as soon as the project is open. pubjail warns you before each build, and in `pubjail doctor`, when it finds one. In a test, a dependency that wasn't named there was not loaded.
 - Upload anything it can read to an allowed site such as `github.com`. That includes signing keys and `.env` files inside your project, unless you hide them.
 - Hide code in the finished app. pubjail doesn't check what the app does when you open it.
+- During iPhone builds, affect some of your Mac's background services. pubjail warns you when one was switched on or off during the build. Android builds are cut off from them.
 - See the names, sizes and dates of files outside your project, but not what is in them. It can also see which programs are running.
 - During Android builds, receive local network messages (UDP) meant for another program on your Mac that uses the same port.
 - Stay in the build folder's caches after you remove it from your project. Run `pubjail clean` when you remove a package you don't trust.

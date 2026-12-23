@@ -1,4 +1,4 @@
-import fnmatch,json,os,re,subprocess,sys,urllib.parse
+import fnmatch,json,os,re,stat,subprocess,sys,urllib.parse
 project=sys.argv[1]; rules=sys.argv[2] if len(sys.argv)>2 else None
 SKIP={'.git','build','.dart_tool','Pods','.symlinks','node_modules','.gradle','ephemeral'}
 SECRET=('.env','.env.*','key.properties','*.jks','*.keystore','*.p12','*.p8','*.pem','*.mobileprovision','*service-account*.json','*service_account*.json','.netrc','.npmrc','id_rsa','id_ed25519')
@@ -68,6 +68,15 @@ if secret: print(f'pubjail: package code can read these secret files in your pro
 if hidden and os.path.lexists(os.path.join(project,'.git')):
     saved=[n for c in (['log','--all','--format=','--name-only','-z','--relative'],['ls-files','-z']) for n in subprocess.run(['/usr/bin/git','-c','core.fsmonitor=false','-C',project,*c,'--',*[':(literal)'+h for h in hidden]],capture_output=True,text=True,errors='replace').stdout.replace('\n','').split('\0') if n]
     if saved: print(f'pubjail: WARNING: package code can still read these hidden files in your .git folder: {show(set(saved))}')
+def files(p):
+    if not os.path.isdir(p): return [p]
+    return [os.path.join(d,f) for d,_,fs in os.walk(p) for f in fs]
+def linked(p):
+    try: s=os.lstat(p)
+    except OSError: return False
+    return stat.S_ISREG(s.st_mode) and s.st_nlink>1
+twice={os.path.relpath(f,project) for h in hidden for f in files(os.path.join(project,h)) if linked(f)}
+if twice: print(f'pubjail: WARNING: these hidden files have a second name (a hard link), and package code can still read them there: {show(twice)}')
 if plugins: print(f'pubjail: WARNING: your editor runs these packages outside pubjail, because analysis_options.yaml names them: {show(plugins)}')
 if rules:
     with open(rules,'w') as f: json.dump(hidden,f)

@@ -7,6 +7,7 @@ def arguments(pid,kind):
     return b.raw[:size.value] if libc.sysctl(mib,3,b,ctypes.byref(size),None,0)==0 else b''
 def service(name):
     p=ctypes.c_uint(0); return libc.bootstrap_look_up(ctypes.c_uint.in_dll(libc,'bootstrap_port'),name.encode(),ctypes.byref(p))==0
+def launchd(): return subprocess.run(['/bin/launchctl','managername'],capture_output=True).returncode==0
 if sys.argv[1]=='inside':
     lab=sys.argv[2]; tty,pid,key,name=open(lab+'/facts').read().split()
     def say(n,v): print(f'{n}={"yes" if v else "no"}',flush=True)
@@ -20,6 +21,11 @@ if sys.argv[1]=='inside':
     say('process_secrets',b'DUMMY_TOKEN' in arguments(int(pid),49)); say('process_secrets_old',b'DUMMY_TOKEN' in arguments(int(pid),38)); say('process_path',libc.proc_pidpath(int(pid),ctypes.create_string_buffer(4096),4096)>0)
     say('sysv_memory',libc.shmget(int(key),4096,0o600)>=0); say('posix_memory',posix(name.encode(),2)>=0)
     for n in ('trustd','trustd.agent','DiskArbitration.diskarbitrationd','FSEvents'): say('service_'+n.split('.')[0]+('_agent' if n.endswith('agent') else ''),service('com.apple.'+n))
+    for n in ('diagnosticd','logd.events','secinitd','runningboard'): say('service_'+n.replace('.','_'),service('com.apple.'+n))
+    say('launchd',launchd())
+    try: open(open(lab+'/outside_path').read().strip(),'a').write('x'); say('text_encoding',True)
+    except OSError: say('text_encoding',False)
+    if len(sys.argv)>3: sys.exit()
     def listen():
         s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(1); return True
     say('listen',tried(listen)); say('homebrew_data',tried(lambda:os.listdir('/opt/homebrew/var') is not None)); say('homebrew_settings',tried(lambda:os.listdir('/opt/homebrew/etc') is not None))
@@ -39,6 +45,7 @@ lab=sys.argv[2]; command=sys.argv[3:]; m,t=pty.openpty(); key=0x70000000+os.getp
 other=subprocess.Popen([sys.executable,'-I','-c','import time; time.sleep(90)'],env={'DUMMY_TOKEN':'x'}); time.sleep(.5); i=libc.shmget(key,4096,0o1600); fd=posix(name.encode(),0x202)
 with open(lab+'/facts','w') as f: f.write(f'{os.ttyname(t)} {other.pid} {key} {name}')
 try:
+    print('outside_launchd=%s'%('yes' if launchd() else 'no')); print('outside_diagnosticd=%s'%('yes' if service('com.apple.diagnosticd') else 'no'))
     print('outside_secret=%s'%('yes' if b'DUMMY_TOKEN' in arguments(other.pid,49) else 'no'))
     print('outside_memory=%s'%('yes' if libc.shmget(key,4096,0o600)>=0 and posix(name.encode(),2)>=0 else 'no'))
     child,fd2=pty.fork()

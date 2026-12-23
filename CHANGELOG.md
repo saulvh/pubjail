@@ -1,12 +1,36 @@
 # Changelog
 
+## 0.3.0 (2026-12-23)
+
+Security update. Upgrade from every earlier version.
+
+**Security**
+
+- Package code can't read what your other programs write to the system log. The 0.2.1 notes said this was already blocked. It wasn't.
+- Android builds are cut off from your Mac's background services. iPhone builds aren't yet: pubjail warns you when a background service was switched on or off during one.
+- Hidden files can no longer be read from copies in your project's own `build`, `.dart_tool`, `android/.gradle`, `android/app/.cxx` and `ios/Pods` folders.
+- Warns when a hidden file has a second name (a hard link).
+- Builds can't change a small text settings file of macOS outside the build folder.
+- The proxy checks every plain request to start encryption, not only the first one in a connection.
+- Copies nothing when a build replaced its private copy of your project.
+- `clean` can delete folders that a build locked.
+
+**Building**
+
+- Fixes Android builds of apps that use `integration_test`, which 0.2.0 and 0.2.1 could not build.
+- Android projects that ask Gradle for their own Java version now build with Android Studio's Java.
+- Packages with parts written in Rust now build, if you have `rustup`.
+- iPhone apps with a layered `AppIcon.icon` now build.
+- When a build fails, pubjail names the sites it refused.
+- `pubjail doctor` names the packages that your editor runs outside pubjail.
+
 ## 0.2.1 (2026-12-23)
 
 Security update. Upgrade from 0.1.0 and 0.2.0: in both, a bad package could run code outside the sandbox.
 
 - Package code can no longer start helper services, which macOS runs outside the sandbox.
 - `flutter run` stops leftover build processes before it installs the app.
-- Package code can't read your Mac's global settings, such as text replacements, or system logs.
+- Package code can't read your Mac's global settings, such as text replacements, or saved system log files.
 - iPhone builds can't open local network ports.
 - Hiding another file starts a new build folder, without the copies that earlier builds kept there.
 - Warns when a hidden file is only staged in git.

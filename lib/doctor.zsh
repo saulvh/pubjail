@@ -30,6 +30,10 @@ if [[ -f $BASE/allow.txt ]]; then
   if [[ -n $WRONG ]]; then bad "these lines in $BASE/allow.txt are not site names: $WRONG" "Use one lowercase name per line, such as example.com, without https:// or a path"
   else good "your own allowed sites: $(grep -cE '^[[:space:]]*[a-z0-9]' $BASE/allow.txt)"; fi
 fi
+if [[ -f pubspec.yaml ]]; then
+  PLUGINS=$(/usr/bin/python3 -I $ROOT/lib/notice.py $W 2>/dev/null | sed -n 's/^pubjail: WARNING: your editor runs these packages outside pubjail.*: //p')
+  [[ -z $PLUGINS ]] || note "your editor runs these packages outside pubjail, because analysis_options.yaml names them: $PLUGINS"
+fi
 (( BAD )) || BASICS=1
 
 BAD=0

@@ -1,7 +1,7 @@
 #!/bin/zsh -f
 setopt no_unset pipe_fail
 
-VERSION=0.2.1
+VERSION=0.3.0
 ROOT=${0:A:h:h}
 die() { print -u2 -r -- "pubjail: $1"; exit 1; }
 
@@ -52,7 +52,7 @@ fi
 print $$ > $STATE/lock/pid
 
 stop_leftovers() { /usr/bin/python3 -I $ROOT/lib/stop.py "$@"; }
-erase() { /usr/bin/sandbox-exec -D TARGET=$1 -f $ROOT/lib/clean.sb /bin/sh -c '/bin/rm -rf "$1" 2>/dev/null || { /usr/bin/chflags -R nouchg "$1"; /bin/chmod -R u+rwx "$1"; /bin/rm -rf "$1"; }' sh "${1:?}"; }
+erase() { /usr/bin/sandbox-exec -D TARGET=$1 -f $ROOT/lib/clean.sb /bin/sh -c 'for i in 1 2 3 4 5 6 7 8 9 10; do /bin/rm -rf "$1" 2>/dev/null && exit; /usr/bin/chflags -R nouchg "$1" 2>/dev/null; /bin/chmod -R u+rwx "$1" 2>/dev/null; done; /bin/rm -rf "$1"' sh "${1:?}"; }
 
 if [[ $1 = clean ]]; then
   trap 'rm -rf "${STATE:?}/lock"' EXIT
@@ -73,15 +73,20 @@ if [[ $1 = clean ]]; then
   exit 0
 fi
 
-PROXY_PID=; KEYS=none; LISTED=; APP_PORT=
+PROXY_PID=; KEYS=none; LISTED=; APP_PORT=; WATCHED=
 [[ $COMMAND = run ]] && . $ROOT/lib/run/run.zsh
 start_listing() {
   /usr/bin/python3 -I $ROOT/lib/changes.py before $P $STATE/before.json || die "could not list the project files"
   LISTED=1
+  [[ -z $IPHONE ]] || { /usr/bin/python3 -I $ROOT/lib/services.py before $STATE/services.json && WATCHED=1; }
 }
 list_changes() {
   /usr/bin/python3 -I $ROOT/lib/changes.py after $P $STATE/before.json $STATE/changes.txt >&2 || print -u2 -r -- "pubjail: could not list the changed project files"
   LISTED=
+}
+refused() {
+  local sites=(${(f)"$(sed -nE 's/^DENY ([a-z0-9-]+(\.[a-z0-9-]+)+):443$/\1/p' $STATE/proxy.log 2>/dev/null | sort -u | head -5)"})
+  (( $#sites )) && print -u2 -r -- "pubjail: the build asked for sites that are not allowed: ${(j:, :)sites}. If it needs one and you trust it, add its name to $BASE/allow.txt"
 }
 cleanup() {
   trap '' INT TERM HUP
@@ -89,6 +94,7 @@ cleanup() {
   [[ -d $X ]] && stop_leftovers $X
   [[ -n $PROXY_PID ]] && kill $PROXY_PID 2>/dev/null
   [[ -n $LISTED ]] && list_changes
+  [[ -n $WATCHED ]] && /usr/bin/python3 -I $ROOT/lib/services.py after $STATE/services.json >&2
   rm -rf $STATE/lock
 }
 trap cleanup EXIT
@@ -126,7 +132,7 @@ NOTE=$BASE/flutter-copies/${KEY[1,16]}; mkdir -p ${NOTE:h}
 /usr/bin/python3 -I -c 'import json,os,sys
 rules,hidden,project=sys.argv[1:]
 q=lambda p:chr(34)+p.replace(chr(92),chr(92)*2).replace(chr(34),chr(92)+chr(34))+chr(34)
-print(open(rules).read()+"".join(f"(deny file-read* (subpath {q(os.path.join(project,n))}))"+chr(10) for n in json.load(open(hidden))))' $ROOT/lib/sandbox.sb $STATE/hidden.json $W > $STATE/sandbox.sb || die "could not write the sandbox rules"
+print(open(rules).read()+"".join(f"(deny file-read* (subpath {q(os.path.join(project,n))}))"+chr(10) for n in json.load(open(hidden)))+("".join(f"(deny file-read-data (subpath {q(os.path.join(project,n))}))"+chr(10) for n in ("build",".dart_tool","android/.gradle","android/app/.cxx","ios/Pods")) if json.load(open(hidden)) else ""))' $ROOT/lib/sandbox.sb $STATE/hidden.json $W > $STATE/sandbox.sb || die "could not write the sandbox rules"
 HID=$BASE/hidden/${KEY[1,16]}; mkdir -p ${HID:h}
 if /usr/bin/python3 -I -c 'import json,sys
 def read(p):
@@ -155,7 +161,7 @@ for i in {1..100}; do [[ -s $STATE/port ]] && break; sleep 0.1; done
 PORT=$(cat $STATE/port); PROXY=http://127.0.0.1:$PORT
 
 E=(
-  PATH=$ROOT/lib/shims:$X/flutter/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
+  PATH=$ROOT/lib/shims:$X/flutter/bin:$X/home/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
   LANG=en_US.UTF-8 USER=$USER LOGNAME=$USER TERM=dumb SHELL=/bin/zsh
   HOME=$X/home CFFIXED_USER_HOME=$X/home TMPDIR=$X/tmp/ XDG_CONFIG_HOME=$X/config
   PUBJAIL_BOX=$X PUBJAIL_PORT=$PORT DIRHELPER_USER_DIR_SUFFIX=pubjail-${KEY[1,16]}
@@ -165,24 +171,27 @@ E=(
   CP_HOME_DIR=$X/pods-home CP_CACHE_DIR=$X/pods-cache COCOAPODS_DISABLE_STATS=1
   SWIFTPM_MODULECACHE_OVERRIDE=$X/modcache CLANG_MODULE_CACHE_PATH=$X/modcache
   SWIFTPM_DISABLE_SANDBOX=1 SWIFT_BUILD_USE_SANDBOX=0
-  FLUTTER_SUPPRESS_ANALYTICS=true GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_SSL_CAINFO=/etc/ssl/cert.pem CURL_CA_BUNDLE=/etc/ssl/cert.pem GIT_ALLOW_PROTOCOL=https:file xcrun_nocache=1
+  FLUTTER_SUPPRESS_ANALYTICS=true GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 RUSTUP_USE_CURL=1 RUSTUP_AUTO_SELF_UPDATE=disable CARGO_HTTP_CAINFO=/etc/ssl/cert.pem GIT_SSL_CAINFO=/etc/ssl/cert.pem CURL_CA_BUNDLE=/etc/ssl/cert.pem GIT_ALLOW_PROTOCOL=https:file xcrun_nocache=1
   https_proxy=$PROXY http_proxy=$PROXY HTTPS_PROXY=$PROXY HTTP_PROXY=$PROXY NO_PROXY=
 )
+CUT=(); [[ -n $IPHONE ]] || CUT=($PYTHON -I $ROOT/lib/cutoff.py)
 sandbox() {
-  SANDBOX=(/usr/bin/env -i "${E[@]}" "$@" /usr/bin/sandbox-exec -D W=$W -D X=$X -D SDK=$SDK -D SHIM=$ROOT/lib/shims -D DEV=$DEV -D UT=$UT -D ST=$ST -D RUN=$ROOT/lib/run ${IPHONE:+-D} ${IPHONE:+IPHONE=1} ${APP_PORT:+-D} ${APP_PORT:+APP=$APP_PORT} -D PROXY=$PORT -f $STATE/sandbox.sb)
+  SANDBOX=(/usr/bin/env -i "${E[@]}" "$@" $CUT /usr/bin/sandbox-exec -D W=$W -D X=$X -D SDK=$SDK -D SHIM=$ROOT/lib/shims -D DEV=$DEV -D UT=$UT -D ST=$ST -D RUN=$ROOT/lib/run ${IPHONE:+-D} ${IPHONE:+IPHONE=1} ${APP_PORT:+-D} ${APP_PORT:+APP=$APP_PORT} -D PROXY=$PORT -f $STATE/sandbox.sb)
 }
 jail() { sandbox PATH=/usr/bin:/bin; ${SANDBOX[@]} "$@"; }
 fetch() {
+  local -a CUT; CUT=()
   sandbox PATH=${GIT:h}:/usr/bin:/bin FLUTTER_ROOT=$X/flutter
   /usr/bin/python3 -I $ROOT/lib/screen.py none ${SANDBOX[1,-3]} -D TRUST=1 -D FETCH=1 -D DART=$DART ${SANDBOX[-2,-1]} "$@"
 }
 prepare() {
+  local -a CUT; CUT=()
   sandbox
   /usr/bin/python3 -I $ROOT/lib/screen.py none ${SANDBOX[1,-3]} -D TRUST=1 -D OPEN=1 ${SANDBOX[-2,-1]} "$@"
 }
 package() { sandbox; /usr/bin/python3 -I $ROOT/lib/screen.py $KEYS $SANDBOX "$@"; }
 
-jail /bin/sh -c 'cd "$1" && mkdir -p home tmp config android gradle pub pods-home pods-cache modcache spm-cache dd && mkdir -p "$2" && chmod 700 "$2" && rm -rf flutter/packages/flutter_tools/gradle/.gradle flutter/packages/flutter_tools/gradle/.kotlin flutter/packages/flutter_tools/gradle/build' sh $X $UT || die "could not prepare $X"
+jail /bin/sh -c 'cd "$1" && mkdir -p home tmp config android gradle pub pods-home pods-cache modcache spm-cache dd && mkdir -p "$2" && chmod 700 "$2" && for d in flutter_tools/gradle integration_test/android; do rm -rf flutter/packages/$d/.gradle flutter/packages/$d/.kotlin flutter/packages/$d/build || exit 1; done' sh $X $UT || die "could not prepare $X"
 jail /bin/sh -c 'rm -f "$1" && cat > "$1"' sh $X/gradle/gradle.properties <<PROPS || die "could not write Gradle settings"
 android.builder.sdkDownload=false
 systemProp.https.proxyHost=127.0.0.1
@@ -196,10 +205,14 @@ org.gradle.jvmargs=--add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.
 PROPS
 jail /bin/sh -c 'rm -rf "$1" && mkdir -p "$1" && cat > "$1/pubjail.gradle"' sh $X/gradle/init.d < $ROOT/lib/mirror.gradle || die "could not write Gradle settings"
 
+RUSTUP=$(whence -p rustup) || RUSTUP=$HOME/.cargo/bin/rustup
+if [[ -f $RUSTUP ]]; then
+  jail /bin/sh -c 'mkdir -p "$1" && cd "$1" && rm -f rustup cargo rustc && cat > rustup && chmod 755 rustup && ln -s rustup cargo && ln -s rustup rustc' sh $X/home/.cargo/bin < $RUSTUP || die "could not set up rustup"
+fi
 jail $PYTHON -I $ROOT/lib/run/sync.py $W $P $X/copied.json "$(cat $STATE/hidden.json)" || die "could not copy the project"
 cd $P || die "could not open the project copy"
 if [[ ( $2 = run || ${3:-} = (apk|appbundle|aar) ) && -d android ]]; then
-  jail /bin/sh -c 'rm -f android/gradlew && cat > android/gradlew && chmod 755 android/gradlew' < $ROOT/lib/gradlew || die "could not set up android/gradlew"
+  jail /bin/sh -c 'rm -f android/gradlew android/gradle/gradle-daemon-jvm.properties && cat > android/gradlew && chmod 755 android/gradlew' < $ROOT/lib/gradlew || die "could not set up android/gradlew"
 fi
 if [[ -x $DART/bin/dart ]]; then
   if [[ -n $PREPARE ]]; then
@@ -222,7 +235,7 @@ $SOURCE" > $NOTE
 start_listing
 
 if [[ $2 = run ]]; then run_app; exit $?; fi
-package "${@//$W/$P}" || exit $?
+package "${@//$W/$P}" || { CODE=$?; refused; exit $CODE; }
 stop_leftovers $X || die "a build process is still running, so the app was not copied"
 OUTPUTS=(build/app/outputs build/host/outputs 'build/ios/iphoneos/*.app' build/ios/archive build/ios/ipa build/ios/framework build/web)
 while (( $# )); do

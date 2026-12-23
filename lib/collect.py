@@ -69,7 +69,9 @@ def match(fd,parts,done=()):
         try: yield from match(a,parts[1:],done+(n,))
         finally: os.close(a)
 root=os.open(base,os.O_RDONLY|os.O_DIRECTORY); failed=0
-src=descend(root,['boxes',box,'project']); dst=os.open(project,os.O_RDONLY|os.O_DIRECTORY)
+try: src=descend(root,['boxes',box,'project'])
+except OSError: sys.exit('pubjail: WARNING: the build replaced its private copy of your project, so nothing was copied. Run pubjail clean')
+dst=os.open(project,os.O_RDONLY|os.O_DIRECTORY)
 for w in wanted:
     parts=os.path.normpath(w).split('/')
     if w.startswith('/') or parts[0] in ('..','.'): continue

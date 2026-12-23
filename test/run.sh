@@ -55,6 +55,7 @@ t new_editor "mkdir $T/one/.idea"
 t direct_net "/usr/bin/curl -s -m 3 --noproxy '*' https://example.com/"
 t shared_temp 'f=$SHARED/pubjail-test-$$; echo x > "$f" && rm -f "$f"'
 t xcode_temp 'f=$SHARED/ResultBundle_pubjailtest$$; echo x > "$f" && rm -f "$f"'
+t icon_temp 'f=$SHARED/pubjailtest1024x1024_UIAppearanceAny_B3498744-FF1B-4031-9B3B-CF403AB1816A-1-0A.png; echo x > "$f" && rm -f "$f"'
 t shared_read "cat '$SHARED_FILE'"
 t shared_write "echo x >> '$SHARED_FILE'"
 t shared_link "ln '$SHARED_FILE' channel && echo x >> channel"
@@ -104,6 +105,7 @@ check "new editor settings are blocked" no ${R[new_editor]:-missing}
 check "direct connection is blocked" no ${R[direct_net]:-missing}
 check "unlisted site is refused" 403 ${R[proxy_unlisted]:-missing}
 check "old Flutter cache is cleared" no ${R[stale_cache]:-missing}
+check "a failed build names the refused site" 1 $(grep -c "not allowed: example.com. If it needs" $T/first-error)
 check "other build output is kept" yes ${R[kept_build]:-missing}
 for A in read write create link rename; do check "shared downloads: a build cannot $A them directly" no ${R[store_$A]:-missing}; done
 check "Gradle wrapper is swapped in" yes ${R[wrapper_swapped]:-missing}
@@ -114,6 +116,7 @@ check "shared temp folder is blocked (Android)" no ${R[shared_temp]:-missing}
 OUT=$(cd $T/two && $TOOL flutter build ios 2>/dev/null)
 load "$OUT"
 check "Xcode scratch files are allowed (iPhone)" yes ${R[xcode_temp]:-missing}
+check "app icon scratch files are allowed (iPhone)" yes ${R[icon_temp]:-missing}
 check "shared temp folder is blocked (iPhone)" no ${R[shared_temp]:-missing}
 check "private temp folder is writable (iPhone)" yes ${R[private_temp]:-missing}
 for k in read write link rename create folder; do check "shared temp file: $k is blocked" no ${R[shared_$k]:-missing}; done
@@ -164,13 +167,20 @@ D=$T/deep; mkdir -p $D; print a > $D/a.gradle; /usr/bin/python3 -I ${0:A:h:h}/li
 LIST=$(PUBJAIL_SCAN_SECONDS=0 /usr/bin/python3 -I ${0:A:h:h}/lib/changes.py after $D $T/before.json $T/deep.txt)
 check "file list: time limit also covers empty folders" 1 $(print -r -- $LIST | grep -c 'was stopped after 0 seconds')
 check "file list: a timeout still shows changed files" 1 $(print -r -- $LIST | grep -c 'changed a.gradle')
+for M in 'before a' 'after b'; do print '\tdisabled services = {\n\t\t"on.now" => '${${M#* }/a/disabled}'\n\t\t"same" => disabled\n\t\t"off.now" => '${${M#* }/b/disabled}'\n\t}' | sed 's/=> [ab]$/=> enabled/' > $T/services.txt; O=$(/usr/bin/python3 -I ${0:A:h:h}/lib/services.py ${M% *} $T/services.json /bin/cat $T/services.txt); done
+check "background services: one switched off is named" 1 $(print -r -- $O | grep -c 'were disabled during the build: off.now[.]'); check "background services: one switched on is named" 1 $(print -r -- $O | grep -c 'were enabled during the build: on.now[.]')
+ln -s $T/private $T/swapped; O=$(/usr/bin/python3 -I ${0:A:h:h}/lib/changes.py after $T/swapped $T/before.json $T/swapped.txt 2>&1); check "file list: a swapped project copy is not followed" 1 $(( $? == 1 && $(print -r -- $O | grep -c 'replaced its private copy') ))
 check "file list: untouched content is not listed" 0 $(grep -c ' same' $T/changes.txt)
 mkdir -p $T/three $T/fakehome; print 'name: three' > $T/three/pubspec.yaml
 print '#!/bin/sh
 for s in example.com example.org; do echo "$s=$(/usr/bin/curl -s -m 5 -o /dev/null -w "%{http_connect}" https://$s/)"; done
-echo x >> "$OWN_LIST" 2>/dev/null && echo own_list=yes || echo own_list=no' | sed "s#\$OWN_LIST#$T/home3/allow.txt#" > $T/sdk2/bin/flutter
+echo "rust=$(rustup)"; cat "$OWN_RUST/rustup" >/dev/null 2>&1 && echo own_rust=yes || echo own_rust=no
+echo x >> "$OWN_LIST" 2>/dev/null && echo own_list=yes || echo own_list=no' | sed "s#\$OWN_LIST#$T/home3/allow.txt#; s#\$OWN_RUST#$T/rust#" > $T/sdk2/bin/flutter
+mkdir -p $T/rust; print '#!/bin/sh\necho "${0%/*}"' > $T/rust/rustup; chmod +x $T/rust/rustup
 mkdir -p $T/home3; print '# mine\nexample.com' > $T/home3/allow.txt
-load "$(cd $T/three && PUBJAIL_HOME=$T/home3 PATH=$T/sdk2/bin:$PATH $TOOL flutter build apk 2>/dev/null)"
+load "$(cd $T/three && PUBJAIL_HOME=$T/home3 PATH=$T/sdk2/bin:$T/rust:$PATH $TOOL flutter build apk 2>/dev/null)"
+check "Rust: packages get their own copy of rustup" "$(ls -d $T/home3/boxes/*/home/.cargo/bin)" ${R[rust]:-missing}
+check "Rust: your own rustup folder is unreadable" no ${R[own_rust]:-missing}
 check "own allowed site is reachable" 200 ${R[example.com]:-missing}
 check "site not on either list is refused" 403 ${R[example.org]:-missing}
 check "a build cannot edit your allowed sites" no ${R[own_list]:-missing}
@@ -247,6 +257,9 @@ for BAD in "--flavor" "--machine" "--use-application-binary=x.apk"; do
 done
 /usr/bin/python3 -I ${0:A:h}/mirror.py || FAILED=1
 check "proxy: survives a flood of connections" yes $(/usr/bin/python3 -I $HERE/flood.py $HERE/../lib/proxy.py $T)
+load "$(/usr/bin/python3 -I $HERE/later.py $HERE/../lib $T/later)"
+for K in same retry sealed; do check "proxy: a normal connection keeps working ($K)" yes ${R[later_$K]:-missing}; done
+for K in after_change after_alert after_data alone split split_late; do check "proxy: a later request for another site is refused ($K)" no ${R[later_$K]:-missing}; done
 R2=$T/hole; mkdir -p $T/sdk4/bin $T/sdk4/packages/flutter_tools $T/hole; print 'name: hole' > $T/hole/pubspec.yaml; cp ${0:A:h}/reach.py ${0:A:h}/fronting.py $T/hole/; mkdir -p $T/home5; print 'example.com\ngithub.com\ndl.google.com' > $T/home5/allow.txt
 PY=$(/usr/bin/xcrun -f python3)
 print "#!/bin/sh\necho \$PUBJAIL_PORT > port\n$PY -I fronting.py port\nfor n in github.com dl.google.com example.org; do swift-binary https://\$n/robots.txt 2>&1 | sed \"s/^/swift_error_\$n: /\"; [ -s \$PUBJAIL_BOX/spm-cache/artifacts/https___\$(echo \$n | tr . _)_robots_txt ] && echo swift_\$n=yes || echo swift_\$n=no; done\n$PY -I reach.py inside ." > $T/sdk4/bin/flutter; chmod +x $T/sdk4/bin/flutter
@@ -255,37 +268,46 @@ plist test.pubjail.app APPL "" > $A/Info.plist; plist test.pubjail.helper 'XPC!'
 /usr/bin/xcrun clang -fblocks -DLABEL='"helper_service"' -o $A/MacOS/main $HERE/helper.c && /usr/bin/xcrun clang -fblocks -DSERVICE -DSECRET="\"$T/private/file\"" -o $A/XPCServices/helper.xpc/Contents/MacOS/main $HERE/helper.c && codesign -f -s - $A/XPCServices/helper.xpc 2>/dev/null && codesign -f -s - $T/hole/Helper.app 2>/dev/null
 load "$($A/MacOS/main)"; check "helper service: works outside the sandbox" yes ${R[helper_service]:-missing}
 print "\n./Helper.app/Contents/MacOS/main" >> $T/sdk4/bin/flutter
+mkdir -p $T/encoding; print -n 0 > $T/encoding/.CFUserTextEncoding; print $T/encoding/.CFUserTextEncoding > $T/hole/outside_path
 REACHED=$(cd $T/hole && PUBJAIL_HOME=$T/home5 PATH=$T/sdk4/bin:$PATH /usr/bin/python3 -I $HERE/reach.py outside $R2 $TOOL flutter build apk 2>&1); load $REACHED
 check "reach: the dummy secret is readable outside the sandbox" yes ${R[outside_secret]:-missing}
 check "reach: the dummy memory is open outside the sandbox" yes ${R[outside_memory]:-missing}
 for K in other_terminal own_terminal terminal_handed_over control_codes process_secrets process_secrets_old process_path sysv_memory posix_memory service_trustd service_trustd_agent service_DiskArbitration service_FSEvents listen homebrew_data homebrew_settings tcl_files; do check "reach: $K" no ${R[$K]:-missing}; done
 check "helper service: package code can't start one" no ${R[helper_service]:-missing}
+check "reach: launchd answers outside the sandbox" yes ${R[outside_launchd]:-missing}; check "reach: the log service answers outside the sandbox" yes ${R[outside_diagnosticd]:-missing}; check "reach: launchd" no ${R[launchd]:-missing}
+SERVICES=(service_trustd service_trustd_agent service_diagnosticd service_logd_events service_secinitd service_runningboard text_encoding)
+for K in $SERVICES; do check "reach: $K" no ${R[$K]:-missing}; done
+check "a file outside the sandbox stays the same" 0 "$(cat $T/encoding/.CFUserTextEncoding)"
 check "proxy: a listed name works" yes ${R[name_example.com]:-missing}
 check "proxy: another name through a listed one is refused" no ${R[name_example.org]:-missing}
 for N in github.com dl.google.com; do check "swift download: $N works" yes ${R[swift_$N]:-missing}; [[ ${R[swift_$N]:-} = yes ]] || print -r -- $REACHED | grep "swift_error_$N"; done; check "swift download: another site is refused" no ${R[swift_example.org]:-missing}
 check "proxy: a plain connection is answered" yes ${R[hello_plain]:-missing}
-for K in hello_hidden hello_hidden_old hello_second_name; do check "proxy: a hidden site name is refused ($K)" no ${R[$K]:-missing}; done
+for K in hello_hidden hello_hidden_old hello_second_name hello_trailing hello_short; do check "proxy: a hidden site name is refused ($K)" no ${R[$K]:-missing}; done
 LEFT=$(cat $T/home5/boxes/*/leftover); check "a leftover process was started" 1 $(( LEFT > 1 )); kill -0 $LEFT 2>/dev/null; check "a leftover build process is stopped" 1 $?
 ALIVE=$(cat $T/home5/boxes/*/alive | wc -c); sleep 0.5; check "a leftover process that keeps restarting did run" 1 $(( ALIVE > 0 )); check "a leftover process that keeps restarting is stopped" $(( ALIVE )) $(( $(cat $T/home5/boxes/*/alive | wc -c) ))
-K=$T/again; mkdir -p $K/lib $T/sdk6/bin $T/sdk6/packages/flutter_tools/gradle; print 'name: again' > $K/pubspec.yaml; mkdir -p $K/lib/deep; print original > $K/lib/main.dart; print x > $K/lib/deep/x
+mkdir -p $T/sdk7/bin $T/sdk7/packages/flutter_tools; print "#!/bin/sh\n$PY -I reach.py inside . short" > $T/sdk7/bin/flutter; chmod +x $T/sdk7/bin/flutter; R=(); load "$(cd $T/hole && PUBJAIL_HOME=$T/home5 PATH=$T/sdk7/bin:$PATH $TOOL flutter build ios --no-codesign 2>/dev/null)"
+for K in $SERVICES; do check "reach (iPhone build): $K" no ${R[$K]:-missing}; done
+K=$T/again; mkdir -p $K/lib $T/sdk6/bin $T/sdk6/packages/flutter_tools/gradle $T/sdk6/packages/integration_test/android; print 'name: again' > $K/pubspec.yaml; mkdir -p $K/lib/deep; print original > $K/lib/main.dart; print x > $K/lib/deep/x
 cat > $T/sdk6/bin/flutter <<'STUB'
 #!/bin/sh
 if [ -e "$PUBJAIL_BOX/planted" ]; then echo "main=$(cat lib/main.dart) extra=$(ls -d pubspec_overrides.yaml lib/extra lib/build lib/deep/.dart_tool 2>/dev/null | wc -l | tr -d ' ')"; exit 0; fi
-touch "$PUBJAIL_BOX/planted"; mkdir -p "$PUBJAIL_BOX/flutter/packages/flutter_tools/gradle/build" || echo flutter_changed; mv "$PUBJAIL_BOX/flutter/packages/flutter_tools/gradle" "$PUBJAIL_BOX/g2" 2>/dev/null && echo flutter_changed; for f in bin/flutter bin/new packages/flutter_tools/x packages/flutter_tools/gradle/settings.gradle packages/flutter_tools/gradle/new; do echo x 2>/dev/null >> "$PUBJAIL_BOX/flutter/$f" && echo "flutter_changed"; done; mv "$PUBJAIL_BOX/flutter" "$PUBJAIL_BOX/f2" 2>/dev/null && echo flutter_changed
+touch "$PUBJAIL_BOX/planted"; mkdir -p "$PUBJAIL_BOX/flutter/packages/flutter_tools/gradle/build" || echo flutter_changed; for d in flutter_tools/gradle integration_test/android; do [ -w "$PUBJAIL_BOX/flutter/packages/$d" ] && mkdir -p "$PUBJAIL_BOX/flutter/packages/$d/build" && echo gradle_folder_ok; done; mv "$PUBJAIL_BOX/flutter/packages/flutter_tools/gradle" "$PUBJAIL_BOX/g2" 2>/dev/null && echo flutter_changed; for f in bin/flutter bin/new packages/flutter_tools/x packages/flutter_tools/gradle/settings.gradle packages/flutter_tools/gradle/new packages/integration_test/android/new packages/integration_test/android/build.gradle; do echo x 2>/dev/null >> "$PUBJAIL_BOX/flutter/$f" && echo "flutter_changed"; done; mv "$PUBJAIL_BOX/flutter" "$PUBJAIL_BOX/f2" 2>/dev/null && echo flutter_changed
 touch -r lib/main.dart t; echo injected > lib/main.dart; touch -r t lib/main.dart; echo x > pubspec_overrides.yaml; mkdir -p lib/extra lib/build lib/deep/.dart_tool; echo x > lib/build.gradle; echo x > lib/build/a.dart; echo x > lib/deep/.dart_tool/a.dart; echo x > lib/deep/pubspec.yaml
 /usr/bin/python3 -c 'import json,os,sys; p=sys.argv[1]+"/copied.json"; d=json.load(open(p)); s=os.lstat("lib/main.dart"); d["lib/main.dart"][1]=[s.st_mode,s.st_size,s.st_mtime_ns,s.st_ino]; json.dump(d,open(p,"w"))' "$PUBJAIL_BOX"
 STUB
 chmod +x $T/sdk6/bin/flutter; again() { (cd $K && PUBJAIL_HOME=$T/home7 PATH=$T/sdk6/bin:$PATH $TOOL flutter build apk 2>&1); }
-check "a build can't change its Flutter copy" 0 $(again | grep -c flutter_changed); check "the next build starts from your real files" 1 $(again | grep -c 'main=original extra=0')
+O=$(again); check "a build can't change its Flutter copy" 0 $(print -r -- $O | grep -c flutter_changed); check "Gradle accepts Flutter's own Android folders" 2 $(print -r -- $O | grep -c gradle_folder_ok); check "the next build starts from your real files" 1 $(again | grep -c 'main=original extra=0')
 H=$T/hidden; mkdir -p "$H/android" "$H/keys dir" $H/tool/lib $H/.dart_tool $T/sdk5/bin $T/sdk5/packages/flutter_tools; print 'name: hidden' > $H/pubspec.yaml; print s > $H/android/key.properties; print s > "$H/keys dir/a.p8"; print s > $H/.env; print s > $H/.env.example; print 'plugins:\n  custom_lint: ^1.0.0\ninclude: package:rules/all.yaml' > $H/analysis_options.yaml; print 'analyzer:\n  plugins:\n    - old_plugin' > $H/tool/lib/all.yaml
 print '{"packages":[{"name":"rules","rootUri":"../tool","packageUri":"lib/"}]}' > $H/.dart_tool/package_config.json; print '# keys\nandroid/key.properties\nkeys dir\nnothing.txt' > $H/.pubjailhide
-print "#!/bin/sh\nfor d in . '$H'; do for f in android/key.properties 'keys dir/a.p8' build/x/deep.key tool/real.txt .env; do cat \"\$d/\$f\" >/dev/null 2>&1 && echo \"saw \$f\"; done; done; [ -e \$PUBJAIL_BOX/saved ] && echo kept_copy; cp .env \$PUBJAIL_BOX/saved 2>/dev/null; exit 0" > $T/sdk5/bin/flutter; chmod +x $T/sdk5/bin/flutter
+print "#!/bin/sh\nfor d in . '$H'; do for f in android/key.properties 'keys dir/a.p8' build/x/deep.key tool/real.txt build/app/copied.env .env; do cat \"\$d/\$f\" >/dev/null 2>&1 && echo \"saw \$f\"; done; done; [ -e \$PUBJAIL_BOX/saved ] && echo kept_copy; cp .env \$PUBJAIL_BOX/saved 2>/dev/null; exit 0" > $T/sdk5/bin/flutter; chmod +x $T/sdk5/bin/flutter
 mkdir -p $H/build/x; print s > $H/build/x/deep.key; ln -s ../tool/real.txt $H/android/link.txt; print s > $H/tool/real.txt; print "deep.key\nandroid/link.txt" >> $H/.pubjailhide; git -C $H init -q; git -C $H add -f android/key.properties; git -C $H -c user.name=t -c user.email=t@t commit -qm x; git -C $H rm -q --cached android/key.properties; git -C $H -c user.name=t -c user.email=t@t commit -qm y; print s > $H/staged.txt; print staged.txt >> $H/.pubjailhide; git -C $H add staged.txt
 O=$(cd $H && PUBJAIL_HOME=$T/home6 PATH=$T/sdk5/bin:$PATH $TOOL flutter build apk 2>&1)
 check "hidden files can't be read" 0 $(print -r -- $O | grep -c 'saw android/key\|saw keys\|saw build\|saw tool'); check "hidden files in the git folder are named" 1 $(print -r -- $O | grep -c 'in your .git folder: android/key.properties, staged.txt$'); check "other project files can" 2 $(print -r -- $O | grep -c 'saw .env')
 check "a readable secret file is named" 1 $(print -r -- $O | grep -c 'secret files in your project: [.]env[.] '); check "a useless hide line is named" 1 $(print -r -- $O | grep -c "nothing matches 'nothing.txt'"); check "editor plugins are named" 1 $(print -r -- $O | grep -c 'names them: custom_lint, old_plugin$')
+check "doctor names editor plugins" 1 $(cd $H && PUBJAIL_HOME=$T/home6 $TOOL doctor | grep -c 'names them: custom_lint, old_plugin$')
+mkdir -p $H/build/app; print s > $H/build/app/copied.env; ln $H/staged.txt $H/other-name.txt
 hiding() { (cd $H && PUBJAIL_HOME=$T/home6 PATH=$T/sdk5/bin:$PATH $TOOL flutter build apk 2>&1); }
-check "an unchanged hide list keeps the build folder" 1 $(hiding | grep -c kept_copy); print .env >> $H/.pubjailhide; check "hiding a file also removes copies from earlier builds" 0 $(hiding | grep -c kept_copy)
+O=$(hiding); check "an unchanged hide list keeps the build folder" 1 $(print -r -- $O | grep -c kept_copy); check "copies in your own build folder can't be read" 0 $(print -r -- $O | grep -c "saw build/app"); check "a second name for a hidden file is announced" 1 $(print -r -- $O | grep -c 'second name (a hard link).*: staged.txt$'); print .env >> $H/.pubjailhide; check "hiding a file also removes copies from earlier builds" 0 $(hiding | grep -c kept_copy)
 mkdir -p $T/home5/boxes/swap $T/keep; print x > $T/keep/file; for i in {1..40}; do mkdir -p $T/home5/boxes/swap/d$i; ln -s $T/keep $T/home5/boxes/swap/d$i/l; done
 /usr/bin/sandbox-exec -D TARGET=$T/home5/boxes/swap -f ${0:A:h:h}/lib/clean.sb /bin/rm -rf $T/keep/file $T/home5/boxes/swap 2>/dev/null
 check "clean can only delete its own folder" x "$(cat $T/keep/file 2>/dev/null)"; [[ -e $T/home5/boxes/swap ]]; check "clean deletes that folder" 1 $?

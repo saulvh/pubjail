@@ -14,3 +14,6 @@ cdn.jsdelivr.net
 raw.githubusercontent.com
 maven.google.com
 www.sqlite.org
+static.rust-lang.org
+index.crates.io
+static.crates.io

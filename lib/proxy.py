@@ -28,8 +28,9 @@ def hello(c):
         head=exact(c,5); size=int.from_bytes(head[3:5],'big')
         if head[0]!=22 or not 0<size<=16640 or len(body)>65536: raise ValueError('not TLS')
         part=exact(c,size); raw+=head+part; body+=part
-    if body[0]!=1: raise ValueError('not TLS')
+    if body[0]!=1 or len(body)!=4+int.from_bytes(body[1:4],'big'): raise ValueError('not TLS')
     p=38; p+=1+body[p]; p+=2+int.from_bytes(body[p:p+2],'big'); p+=1+body[p]; end=p+2+int.from_bytes(body[p:p+2],'big'); p+=2
+    if end!=len(body): raise ValueError('not TLS')
     names=[]
     while p+4<=end:
         kind=int.from_bytes(body[p:p+2],'big'); size=int.from_bytes(body[p+2:p+4],'big'); data=body[p+4:p+4+size]; p+=4+size
@@ -38,16 +39,28 @@ def hello(c):
             if data[2]!=0 or len(data)!=5+int.from_bytes(data[3:5],'big') or int.from_bytes(data[:2],'big')!=len(data)-2: raise ValueError('unclear site name')
             names.append(data[5:].decode('ascii').lower())
     return names,raw
-def pipe(a,b):
+def pipe(a,b,host):
     try:
         while True:
             r,_,_=select.select([a,b],[],[],120)
+            if a in r:
+                kind=a.recv(1,socket.MSG_PEEK)
+                if not kind: break
+                if kind not in (b'\x14',b'\x15',b'\x16',b'\x17'): raise OSError('not TLS')
+                size=int.from_bytes(a.recv(5,socket.MSG_PEEK|socket.MSG_WAITALL)[3:5],'big')
+                if kind==b'\x16' and size<4: raise OSError('split handshake')
+                if kind==b'\x16' and a.recv(7,socket.MSG_PEEK|socket.MSG_WAITALL)[5:]==b'\1\0':
+                    names,data=hello(a)
+                    if names!=[host]: raise OSError('asked for another site')
+                else: data=exact(a,5+size)
+                b.sendall(data); r=[s for s in r if s is not a]
+                if not r: continue
             if not r: break
             for s in r:
                 d=s.recv(65536)
                 if not d: return
                 (b if s is a else a).sendall(d)
-    except OSError: pass
+    except (OSError,ValueError,IndexError): pass
     finally:
         a.close(); b.close()
 def h(c):
@@ -68,7 +81,7 @@ def h(c):
         names,first=hello(c)
         if names!=[host.lower()]: log.write(f'DENY {host}: asked for {names}\n'); return c.close()
         log.write(f'ALLOW {host}\n')
-        u=socket.create_connection((host,443),20); c.settimeout(None); u.settimeout(None); u.sendall(first); pipe(c,u)
+        u=socket.create_connection((host,443),20); c.settimeout(None); u.settimeout(None); u.sendall(first); pipe(c,u,host.lower())
     except Exception as e: log.write(f'ERR {e}\n'); c.close()
 s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(256)
 with open(port_file+'.new','w') as f: f.write(str(s.getsockname()[1]))
