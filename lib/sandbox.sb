@@ -15,7 +15,7 @@
 (allow file-read* file-write* (subpath (param "W")) (subpath (param "X")))
 (allow file-read* file-write* (subpath (param "UT")))
 (allow file-read-data (literal (param "ST")))
-(allow file-read* file-write* (require-all (subpath (param "ST")) (regex #"^/private/var/folders/[^/]+/[^/]+/T/(xcrun_db|ResultBundle_|TemporaryDirectory\.|SchemeScriptAction-|swbuild\.tmp\.|TemporaryItems$|TemporaryItems/NSIRD_[A-Za-z]+_|actool-|Untitled-[A-Za-z0-9]+\.uicatalog|[0-9A-F]+-[0-9A-F]+-[0-9A-F]+-[0-9A-F]+-[0-9A-F]+(\.storyboard|\.xib)?(/|$))")))
+(allow file-read* file-write* (require-all (subpath (param "ST")) (regex #"^/private/var/folders/[^/]+/[^/]+/T/(ResultBundle_|TemporaryDirectory\.|SchemeScriptAction-|swbuild\.tmp\.|TemporaryItems$|TemporaryItems/NSIRD_[A-Za-z]+_|actool-|Untitled-[A-Za-z0-9]+\.uicatalog|[0-9A-F]+-[0-9A-F]+-[0-9A-F]+-[0-9A-F]+-[0-9A-F]+(\.storyboard|\.xib)?(/|$))")))
 (allow file-write-data (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/stdout") (literal "/dev/stderr") (subpath "/dev/fd"))
 (allow network-outbound (remote ip (string-append "localhost:" (param "PROXY"))))
 (allow network-bind (local ip "*:*"))

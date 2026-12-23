@@ -51,7 +51,7 @@ if [[ $1 = clean ]]; then
   TARGET=$X; [[ ${2:-} = --all ]] && TARGET=$BASE/boxes
   SHARED=$(getconf DARWIN_USER_TEMP_DIR)
   for D in $BASE/boxes/*(N:t); do
-    [[ ${2:-} = --all || $D = ${KEY[1,16]} ]] && rm -rf "${SHARED:?}/pubjail-${D:?}"
+    [[ ${2:-} = --all || $D = ${KEY[1,16]} ]] && rm -rf "${SHARED:?}/pubjail-${D:?}" 2>/dev/null
   done
   if [[ -e $TARGET || -L $TARGET ]]; then
     rm -rf "${TARGET:?}" || die "could not delete $TARGET"
@@ -111,7 +111,7 @@ E=(
   CP_HOME_DIR=$X/pods-home CP_CACHE_DIR=$X/pods-cache COCOAPODS_DISABLE_STATS=1
   SWIFTPM_MODULECACHE_OVERRIDE=$X/modcache CLANG_MODULE_CACHE_PATH=$X/modcache
   SWIFTPM_DISABLE_SANDBOX=1 SWIFT_BUILD_USE_SANDBOX=0
-  FLUTTER_SUPPRESS_ANALYTICS=true GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
+  FLUTTER_SUPPRESS_ANALYTICS=true GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 xcrun_nocache=1
   https_proxy=$PROXY http_proxy=$PROXY HTTPS_PROXY=$PROXY HTTP_PROXY=$PROXY NO_PROXY=
 )
 jail() {

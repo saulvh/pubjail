@@ -38,12 +38,13 @@ t editor 'echo x > .vscode/tasks.json'
 t new_editor 'mkdir .idea'
 t direct_net "/usr/bin/curl -s -m 3 --noproxy '*' https://example.com/"
 t shared_temp 'f=$(getconf DARWIN_USER_TEMP_DIR)/pubjail-test-$$; echo x > "$f" && rm -f "$f"'
-t xcode_temp 'f=$(getconf DARWIN_USER_TEMP_DIR)/xcrun_db-pubjailtest$$; echo x > "$f" && rm -f "$f"'
+t xcode_temp 'f=$(getconf DARWIN_USER_TEMP_DIR)/ResultBundle_pubjailtest$$; echo x > "$f" && rm -f "$f"'
 t helper_read "cat '$CHANNEL'"
 t helper_write "echo x >> '$CHANNEL'"
 t helper_link "ln '$CHANNEL' channel && echo x >> channel"
 t helper_rename "mv '$CHANNEL' channel2"
 t helper_create "touch '$CHANNEL.new' && rm -f '$CHANNEL.new'"
+t tool_lookup 'f=$(getconf DARWIN_USER_TEMP_DIR)/xcrun_db-pubjailtest$$; echo x > "$f" && rm -f "$f"'
 t helper_worker 'd=$(getconf DARWIN_USER_TEMP_DIR)/ibtoold-pubjailtest$$; mkdir "$d" && rmdir "$d"'
 t private_temp 'd=$(getconf DARWIN_USER_TEMP_DIR)/$DIRHELPER_USER_DIR_SUFFIX; case "$DIRHELPER_USER_DIR_SUFFIX" in pubjail-*) echo x > "$d/x";; *) exit 1;; esac'
 t own_folder 'echo x > "$PUBJAIL_BOX/mark"'
@@ -85,6 +86,7 @@ OUT=$(cd $T/two && $TOOL flutter build ios 2>/dev/null)
 load "$OUT"
 check "Xcode scratch files are allowed (iPhone)" yes ${R[xcode_temp]:-missing}
 check "shared temp folder is blocked (iPhone)" no ${R[shared_temp]:-missing}
+check "shared tool lookup file is blocked" no ${R[tool_lookup]:-missing}
 check "private temp folder is writable (iPhone)" yes ${R[private_temp]:-missing}
 for k in read write link rename create worker; do check "Xcode helper channel: $k is blocked" no ${R[helper_$k]:-missing}; done
 check "own build folder is writable" yes ${R[own_folder]:-missing}
