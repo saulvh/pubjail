@@ -47,6 +47,7 @@ run_app() {
     *) die "unsupported device type $abi" ;;
   esac
   package flutter build apk --debug --target-platform $platform "${OPTIONS[@]//$W/$P}" </dev/null || return $?
+  stop_leftovers $X || die "a build process is still running, so the app was not installed"
   cp $STATE/before.json $STATE/before.build.json || die "could not keep the file list"
   list_changes
   mv $STATE/before.build.json $STATE/before.json || die "could not keep the file list"

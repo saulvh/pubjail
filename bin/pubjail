@@ -1,7 +1,7 @@
 #!/bin/zsh -f
 setopt no_unset pipe_fail
 
-VERSION=0.2.0
+VERSION=0.2.1
 ROOT=${0:A:h:h}
 die() { print -u2 -r -- "pubjail: $1"; exit 1; }
 
@@ -63,7 +63,7 @@ if [[ $1 = clean ]]; then
   for D in $BASE/boxes/*(N:t); do
     [[ ${2:-} = --all || $D = ${KEY[1,16]} ]] && erase "${SHARED:?}/pubjail-${D:?}" || print -u2 -r -- "pubjail: macOS did not let $SHARED/pubjail-$D be deleted completely"
   done
-  [[ ${2:-} = --all ]] && rm -rf "${BASE:?}/store" "${BASE:?}/flutter-copies" "${BASE:?}/packages"
+  [[ ${2:-} = --all ]] && rm -rf "${BASE:?}/store" "${BASE:?}/flutter-copies" "${BASE:?}/packages" "${BASE:?}/hidden"
   if [[ -e $TARGET || -L $TARGET ]]; then
     erase $TARGET || die "could not delete $TARGET"
     print -r -- "pubjail: deleted $TARGET"
@@ -122,6 +122,20 @@ FLUTTER=${FLUTTER:A:h:h}
 DART=$FLUTTER/bin/cache/dart-sdk
 KIND=android; [[ -n $IPHONE ]] && KIND=ios
 NOTE=$BASE/flutter-copies/${KEY[1,16]}; mkdir -p ${NOTE:h}
+/usr/bin/python3 -I $ROOT/lib/notice.py $W $STATE/hidden.json >&2 || die "could not check the project"
+/usr/bin/python3 -I -c 'import json,os,sys
+rules,hidden,project=sys.argv[1:]
+q=lambda p:chr(34)+p.replace(chr(92),chr(92)*2).replace(chr(34),chr(92)+chr(34))+chr(34)
+print(open(rules).read()+"".join(f"(deny file-read* (subpath {q(os.path.join(project,n))}))"+chr(10) for n in json.load(open(hidden))))' $ROOT/lib/sandbox.sb $STATE/hidden.json $W > $STATE/sandbox.sb || die "could not write the sandbox rules"
+HID=$BASE/hidden/${KEY[1,16]}; mkdir -p ${HID:h}
+if /usr/bin/python3 -I -c 'import json,sys
+def read(p):
+    try: return set(json.load(open(p)))
+    except (OSError,ValueError): return set()
+sys.exit(not read(sys.argv[1])-read(sys.argv[2]))' $STATE/hidden.json $HID && [[ -e $X/flutter ]]; then
+  print -u2 -r -- "pubjail: you hid more files, so this build starts from a new build folder"
+  rm -f $NOTE; [[ -z $IPHONE && ! -e $(getconf DARWIN_USER_TEMP_DIR)/pubjail-${KEY[1,16]} ]] || erase ${$(getconf DARWIN_USER_TEMP_DIR):A}/pubjail-${KEY[1,16]} || print -u2 -r -- "pubjail: macOS did not let the old temporary folder be deleted completely"
+fi
 SOURCE=$(print -r -- $FLUTTER; cat $FLUTTER/bin/cache/flutter.version.json $FLUTTER/bin/cache/engine.stamp 2>/dev/null)
 KINDS=($(sed -n 's/^kinds: //p' $NOTE 2>/dev/null)); PREPARE=
 if [[ ! -e $X/flutter || "$(sed 1d $NOTE 2>/dev/null)" != $SOURCE || ${KINDS[(Ie)$KIND]} = 0 ]]; then
@@ -131,12 +145,7 @@ if [[ ! -e $X/flutter || "$(sed 1d $NOTE 2>/dev/null)" != $SOURCE || ${KINDS[(Ie
   cp -c -R $FLUTTER $BASE/flutter.partial && mv $BASE/flutter.partial $X/flutter || die "could not copy Flutter"
   KINDS=(${(u)KINDS} $KIND); PREPARE=1
 fi
-
-/usr/bin/python3 -I $ROOT/lib/notice.py $W $STATE/hidden.json >&2 || die "could not check the project"
-/usr/bin/python3 -I -c 'import json,os,sys
-rules,hidden,project=sys.argv[1:]
-q=lambda p:chr(34)+p.replace(chr(92),chr(92)*2).replace(chr(34),chr(92)+chr(34))+chr(34)
-print(open(rules).read()+"".join(f"(deny file-read* (subpath {q(os.path.join(project,n))}))"+chr(10) for n in json.load(open(hidden))))' $ROOT/lib/sandbox.sb $STATE/hidden.json $W > $STATE/sandbox.sb || die "could not write the sandbox rules"
+cp $STATE/hidden.json $HID || die "could not note the hidden files"
 
 rm -f $STATE/port
 /usr/bin/python3 -I $ROOT/lib/proxy.py $ROOT/allow.txt $BASE/allow.txt $STATE/proxy.log $STATE/port $BASE/store </dev/null &

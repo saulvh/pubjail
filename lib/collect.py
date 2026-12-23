@@ -1,6 +1,6 @@
 import ctypes,fnmatch,os,shutil,stat,sys,unicodedata
 base,box,project=sys.argv[1:4]; wanted=sys.argv[4:]
-BLOCKED={'analysis_options.yaml','pubspec.yaml','pubspec_overrides.yaml','pubspec.lock','package_config.json','package_graph.json','.dart_tool','.git','.vscode','.idea','.cursor','.zed','.fleet','.packages'}
+BLOCKED={'analysis_options.yaml','pubspec.yaml','pubspec_overrides.yaml','pubspec.lock','package_config.json','package_graph.json','.dart_tool','.git','.vscode','.idea','.cursor','.zed','.fleet','.packages','claude.md','claude.local.md','agents.md','agents.override.md','gemini.md'}
 DOTS={'.last_build_id','.well-known','.nojekyll','.htaccess','.ds_store'}
 ENDS=('.dart','.code-workspace','.iml')
 FOLDER=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW

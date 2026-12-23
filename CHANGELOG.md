@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.1 (2026-12-23)
+
+Security update. Upgrade from 0.1.0 and 0.2.0: in both, a bad package could run code outside the sandbox.
+
+- Package code can no longer start helper services, which macOS runs outside the sandbox.
+- `flutter run` stops leftover build processes before it installs the app.
+- Package code can't read your Mac's global settings, such as text replacements, or system logs.
+- iPhone builds can't open local network ports.
+- Hiding another file starts a new build folder, so copies from earlier builds are gone.
+- Warns when a hidden file is only staged in git.
+- Removes files that a build planted in fake cache folders.
+- Refuses finished apps that contain instruction files for AI assistants.
+- The download proxy survives a flood of connections.
+
 ## 0.2.0 (2026-12-23)
 
 - Builds now run in a private copy of the project and can't write to the project itself. This closes the way out through an open editor's Dart analyzer that 0.1.0 had.

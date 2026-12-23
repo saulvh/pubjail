@@ -1,4 +1,4 @@
-import os,select,socket,sys,threading
+import os,select,socket,sys,threading,time
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode=True
 from mirror import Mirror
@@ -74,4 +74,5 @@ s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(256)
 with open(port_file+'.new','w') as f: f.write(str(s.getsockname()[1]))
 os.rename(port_file+'.new',port_file)
 while True:
-    c,_=s.accept(); threading.Thread(target=h,args=(c,),daemon=True).start()
+    try: c,_=s.accept(); threading.Thread(target=h,args=(c,),daemon=True).start()
+    except (OSError,RuntimeError): time.sleep(0.1)

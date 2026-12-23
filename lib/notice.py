@@ -66,8 +66,8 @@ for p in patterns:
     if not any(fnmatch.fnmatchcase(r,p) or fnmatch.fnmatchcase(os.path.basename(r),p) for r in hidden): print(f'pubjail: WARNING: nothing matches {p!r} in .pubjailhide')
 if secret: print(f'pubjail: package code can read these secret files in your project: {show(secret)}. To hide one, add it to .pubjailhide')
 if hidden and os.path.lexists(os.path.join(project,'.git')):
-    saved=[n for n in subprocess.run(['/usr/bin/git','-c','core.fsmonitor=false','-C',project,'log','--all','--format=','--name-only','-z','--relative','--',*[':(literal)'+h for h in hidden]],capture_output=True,text=True,errors='replace').stdout.replace('\n','').split('\0') if n]
-    if saved: print(f'pubjail: WARNING: package code can still read these hidden files from your git history: {show(set(saved))}')
+    saved=[n for c in (['log','--all','--format=','--name-only','-z','--relative'],['ls-files','-z']) for n in subprocess.run(['/usr/bin/git','-c','core.fsmonitor=false','-C',project,*c,'--',*[':(literal)'+h for h in hidden]],capture_output=True,text=True,errors='replace').stdout.replace('\n','').split('\0') if n]
+    if saved: print(f'pubjail: WARNING: package code can still read these hidden files in your .git folder: {show(set(saved))}')
 if plugins: print(f'pubjail: WARNING: your editor runs these packages outside pubjail, because analysis_options.yaml names them: {show(plugins)}')
 if rules:
     with open(rules,'w') as f: json.dump(hidden,f)

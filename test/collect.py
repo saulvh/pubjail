@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory(dir='/private/tmp') as root:
     check('finished app: copied into the project',(0,'new','x','new'),(code,read(p+'/out/a.apk'),read(p+'/out/deep/b.txt'),read(p+'/out/link')))
     check('finished app: old output is replaced',None,read(p+'/out/old'))
     check('finished app: special permission bits are dropped',0o755,os.stat(p+'/out/a.apk').st_mode&0o7777)
-    for n in ('analysis_options.yaml','Analysis_Options.YAML','analy\u017fi\u017f_options.yaml','analysis\u200b_options.yaml','a.dart','.vscode/tasks.json','.git/config','.dart_tool/package_config.json','pubspec.yaml','x.code-workspace','HEAD','.envrc'):
+    for n in ('analysis_options.yaml','Analysis_Options.YAML','analy\u017fi\u017f_options.yaml','analysis\u200b_options.yaml','a.dart','.vscode/tasks.json','.git/config','.dart_tool/package_config.json','pubspec.yaml','x.code-workspace','HEAD','.envrc','CLAUDE.md','AGENTS.md'):
         code,p,t=case(lambda c,p,t:(put(c+'/out/a.apk'),put(c+'/out/deep/'+n)))
         check(f'finished app: {ascii(n)} is refused',(1,False),(code,os.path.exists(p+'/out')))
     for name,link in (('a link to a private file','../../../../../secret'),('an absolute link','/etc/hosts'),('a link that climbs out','deep/../../x')):

@@ -20,11 +20,13 @@ def same(a,b,m):
     if stat.S_ISLNK(m[0]): return os.readlink(a)==os.readlink(b)
     return n[1]==m[1] and n[0]&0o7777==m[0]&0o777|0o600 and filecmp.cmp(a,b,shallow=False)
 def prune(wanted,folders):
+    real={}
+    for w in wanted: real.setdefault(os.path.dirname(w) or '.',set()).add(os.path.basename(w))
     for d,ds,fs in os.walk(copy):
-        rel=os.path.relpath(d,copy); names=set(fs); keep=[]
+        rel=os.path.relpath(d,copy); names=real.get(rel,set()); keep=[]
         for n in ds+fs:
             r=os.path.normpath(os.path.join(rel,n)); p=os.path.join(d,n)
-            if r=='.git' or skipped(r,n,names) and not os.path.islink(p) and os.path.isdir(p): continue
+            if r=='.git' or skipped(r,n,names) and (n!='.dart_tool' or 'pubspec.yaml' in names) and not os.path.islink(p) and os.path.isdir(p): continue
             if r in folders and os.path.isdir(p) and not os.path.islink(p): keep.append(n)
             elif r not in wanted: remove(p)
         ds[:]=keep
