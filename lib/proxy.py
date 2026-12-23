@@ -1,7 +1,13 @@
 import os,select,socket,sys,threading
-allow_file,log_file,port_file=sys.argv[1:4]
+*allow_files,log_file,port_file=sys.argv[1:5]
 log=open(log_file,'w',buffering=1)
-def ok(h): return any(h==l.strip() for l in open(allow_file) if l.strip())
+def ok(h):
+    for name in allow_files:
+        try:
+            with open(name) as f:
+                if any(h==l.strip() for l in f if l.strip()): return True
+        except FileNotFoundError: pass
+    return False
 def pipe(a,b):
     try:
         while True:

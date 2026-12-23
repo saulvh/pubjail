@@ -12,4 +12,6 @@ First version, an early experiment.
 - Closes two escapes through shared Xcode files.
 - Lists the project files that changed during each build.
 - Adds a harmless imitation of the XCSSET build hooks to the tests.
+- Adds `flutter run` for Android, with hot reload inside the sandbox.
+- Adds `doctor` and a personal list of allowed sites.
 - Adds `clean`, `--help` and `--version`, an install step, checks and an example.

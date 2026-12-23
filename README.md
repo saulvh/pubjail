@@ -15,9 +15,16 @@ cd pubjail
 make install
 ```
 
-This links `pubjail` into `~/.local/bin`. Then, in your Flutter project, put it in front of your usual build command:
+This links `pubjail` into `~/.local/bin`. Go to your Flutter project and check that your Mac has what a build needs:
 
 ```sh
+pubjail doctor
+```
+
+Then put `pubjail` in front of your usual command:
+
+```sh
+pubjail flutter run
 pubjail flutter build apk --release
 pubjail flutter build ios --release --no-codesign
 ```
@@ -37,6 +44,15 @@ $ pubjail flutter build apk
   file outside:    blocked
   project folder:  works
 ```
+
+## Daily use with `flutter run`
+
+`pubjail flutter run` builds the app inside the sandbox, installs it on an Android phone or emulator, and keeps hot reload (`r`) and hot restart (`R`) working. Hot reload stays inside the sandbox too, because Flutter runs packages' build hooks on your Mac when you reload.
+
+- **Android only.** An app in the iPhone simulator can read and change files on your Mac, so running it there would undo the sandbox. Real iPhones need signing, which is untested.
+- **Debug builds only**, with `-d <device>` as the only option. Flavors, other entry files and DevTools are not supported yet.
+- **IDE run buttons** still start a normal, unprotected `flutter run`.
+- If the app is already installed from a normal `flutter run`, Android refuses the new copy, because pubjail signs with its own debug key. pubjail tells you how to remove the old one.
 
 ## Tested against an imitation of XCSSET
 
@@ -73,6 +89,7 @@ The results were the same in real Android and iPhone builds. To repeat them, run
 
 - **Files:** the build can write to your project and to its own build folder in `~/.pubjail/boxes`. It can also read system files, developer tools, Homebrew and the Android SDK.
 - **Network:** the only way out is a local proxy that accepts HTTPS to the sites in `allow.txt`.
+- **Your own sites:** if a package needs another site, add its name to `~/.pubjail/allow.txt`, one per line. Builds can't edit that file.
 - **Separate projects:** each project gets its own copy of Flutter and its own package caches.
 - **Temporary files:** Android builds can't use the shared macOS temporary folder. iPhone builds get a private folder inside it. They can list the rest, but can only open files that match a few of Xcode's own naming patterns.
 - **Shared Xcode files:** two ways out of the sandbox through files that Xcode shares between builds were found during testing. pubjail blocks both.
@@ -84,6 +101,8 @@ The results were the same in real Android and iPhone builds. To repeat them, run
 | Command | What it does |
 |---|---|
 | `pubjail flutter build <target> [options]` | builds the project in this folder |
+| `pubjail flutter run [-d <device>]` | runs it on an Android phone or emulator, with hot reload |
+| `pubjail doctor` | checks what builds need and says how to fix what is missing |
 | `pubjail clean` | deletes this project's build folder |
 | `pubjail clean --all` | deletes every project's build folder |
 | `pubjail --help` | shows help |
@@ -104,9 +123,11 @@ Real release builds on one Mac, with Flutter 3.44.0 and Xcode 27.3. Times are si
 
 \* Flutter and the packages were already downloaded for this one.
 
-The two Zulip builds ran at the same time, which slowed both. The iPhone builds needed the minimum iOS version raised to 15 in the new app and in some of Zulip's iPhone libraries, which Xcode 27.3 requires. That Flutter copy also had a small local fix in its iPhone build code, so an unmodified Flutter is untested.
+The two Zulip builds ran at the same time, which slowed both. The iPhone builds needed the minimum iOS version raised to 15 in the new app and in some of Zulip's iPhone libraries, which Xcode 27.3 requires. Those builds used a Flutter copy with a small local fix in its iPhone build code. An unmodified Flutter 3.44.0 was tested separately with a new app: it built for Android and iPhone.
 
-`make test` runs 78 checks of the rules and commands in a few seconds, using a stand-in Flutter script.
+`pubjail flutter run` was tested on one Android emulator with a new app, using unmodified Flutter. Install, app logs, hot reload, hot restart and quit worked. A dummy build hook that ran during hot reload was blocked from reading or writing outside the project. A physical phone is untested.
+
+`make test` runs 92 checks of the rules and commands in a few seconds, using a stand-in Flutter script.
 
 ## Project layout
 
@@ -117,6 +138,8 @@ The two Zulip builds ran at the same time, which slowed both. The iPhone builds 
 | [`lib/proxy.py`](lib/proxy.py) | the download proxy |
 | [`lib/gradlew`](lib/gradlew), [`lib/shims`](lib/shims) | stand-ins that make Gradle and Xcode work inside the sandbox |
 | [`allow.txt`](allow.txt) | the sites a build can reach |
+| [`lib/run`](lib/run) | installs and starts the app for `flutter run` |
+| [`lib/doctor.zsh`](lib/doctor.zsh) | the setup check |
 | [`lib/changes.py`](lib/changes.py) | lists changed project files |
 | [`test`](test), [`example`](example) | the checks and the demo |
 
@@ -129,6 +152,7 @@ Changes are listed in the [changelog](CHANGELOG.md).
 - Upload anything it can read to an allowed site such as `github.com`. That includes signing keys and `.env` files inside your project.
 - Change other files in your project, such as source code and build scripts, that may run later outside the sandbox. Check the list after each build, before you run a normal one. It can also add new subfolders with their own `.git` or editor settings.
 - During iPhone builds, open or change other programs' temporary files that match those Xcode naming patterns. If a normal Xcode build runs at the same time, that includes its temporary scripts, so don't run both at once.
+- With `flutter run`, the app itself runs on your phone or emulator, outside pubjail. In an emulator it can reach services running on your Mac.
 
 **What the changed-file list misses**
 

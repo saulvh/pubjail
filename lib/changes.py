@@ -7,6 +7,7 @@ MAX_FILE=64<<20
 SECONDS=int(os.environ.get('PUBJAIL_SCAN_SECONDS','60'))
 SHOWN=30
 left=2<<30
+folders={}
 def meta(p):
     s=os.lstat(p)
     if stat.S_ISLNK(s.st_mode): return ['link',os.readlink(p),0,0,0]
@@ -24,24 +25,39 @@ def digest(p,size):
             h.update(b); n+=len(b)
     return None
 def walk(deadline=None):
-    for d,ds,fs in os.walk(root):
+    blind=[]
+    def late():
+        if deadline and time.monotonic()>deadline: raise TimeoutError
+    for d,ds,fs in os.walk(root,onerror=lambda e:blind.append(os.path.relpath(e.filename,root)+'/')):
+        late()
+        yield from blind; blind.clear()
         rel=os.path.relpath(d,root); keep=[]
         for n in ds:
+            late()
             r=os.path.normpath(os.path.join(rel,n))
             if os.path.islink(os.path.join(d,n)): fs.append(n)
             elif r not in SKIP: keep.append(n)
         ds[:]=keep
         for n in fs:
-            if deadline and time.monotonic()>deadline: raise TimeoutError
+            late()
             yield os.path.normpath(os.path.join(rel,n))
+    yield from blind
 def entry(r):
+    if r.endswith('/'): return ['unreadable',0,0,0,0,None]
     p=os.path.join(root,r)
     try:
         m=meta(p)
         return m+[digest(p,m[2]) if m[0]=='file' else None]
     except FileNotFoundError: return None
     except OSError: return ['unreadable',0,0,0,0,None]
+def real(d):
+    if d not in folders:
+        try: folders[d]=(not d or real(os.path.dirname(d))) and stat.S_ISDIR(os.lstat(os.path.join(root,d)).st_mode)
+        except OSError: folders[d]=False
+    return folders[d]
 def status(r,o):
+    if r.endswith('/'): return None
+    if not real(os.path.dirname(r)): return 'deleted'
     p=os.path.join(root,r)
     try: m=meta(p)
     except (FileNotFoundError,NotADirectoryError): return 'deleted'
@@ -62,23 +78,34 @@ if mode=='before':
 with open(store) as f: old=json.load(f)
 os.remove(store)
 existing=[(not later(r),r,k) for r in old if (k:=status(r,old[r]))]
-added=[]; partial=False
+parents={os.path.dirname(r) for r in old if not r.endswith('/')}
+while more:={os.path.dirname(d) for d in parents}-parents: parents|=more
+for d in parents:
+    if d and os.path.islink(os.path.join(root,d)): existing.append((False,d,'changed'))
+existing.sort()
+line=lambda x:f"  {x[2]:<8}{show(x[1])}{'' if x[0] else '  (may run later)'}"
+if existing:
+    print('pubjail: existing project files changed during this build (by Flutter, its tools or package code):')
+    for x in existing: print(line(x))
+    sys.stdout.flush()
+with open(sys.argv[4],'w') as f: f.writelines(line(x)+'\n' for x in existing)
+added=[]; partial=''
 try:
     for r in walk(time.monotonic()+SECONDS):
-        if r not in old: added.append((not later(r),r,'added'))
-except TimeoutError: partial=True
-existing.sort(); added.sort()
-line=lambda x:f"  {x[2]:<8}{show(x[1])}{'' if x[0] else '  (may run later)'}"
-rows=existing+added
-with open(sys.argv[4],'w') as f:
-    f.writelines(line(x)+'\n' for x in rows)
-    if partial: f.write('  incomplete: the scan for added files was stopped\n')
-if partial: print(f'pubjail: WARNING: stopped looking for added files after {SECONDS} seconds; this list is incomplete')
-if not rows:
-    if not partial: print('pubjail: no project files changed outside the build folders')
-    sys.exit()
-print(f"pubjail: {len(rows)} project file{'s' if len(rows)>1 else ''} changed during this build (by Flutter, its tools or package code):")
-for x in existing+added[:SHOWN]: print(line(x))
-hidden=added[SHOWN:]
-if hidden: print(f"  WARNING: {len(hidden)} more added files are not shown, {sum(not x[0] for x in hidden)} of them may run later")
-print(f'  full list: {sys.argv[4]}')
+        if r in old or r in parents: continue
+        if r.endswith('/'): partial=partial or 'a folder could not be read'
+        added.append((not later(r),r,'hidden' if r.endswith('/') else 'added'))
+except TimeoutError: partial=f'the search for added files was stopped after {SECONDS} seconds'
+except KeyboardInterrupt: partial='the search for added files was interrupted'
+added.sort(key=lambda x:(x[2]=='added',x))
+with open(sys.argv[4],'a') as f:
+    f.writelines(line(x)+'\n' for x in added)
+    if partial: f.write(f'  incomplete: {partial}\n')
+if added:
+    print('pubjail: new project files:')
+    for x in added[:SHOWN]: print(line(x))
+    hidden=added[SHOWN:]
+    if hidden: print(f"  WARNING: {len(hidden)} more added files are not shown, {sum(not x[0] for x in hidden)} of them may run later")
+if partial: print(f'pubjail: WARNING: this list is incomplete: {partial}')
+if existing or added: print(f'pubjail: full list: {sys.argv[4]}')
+elif not partial: print('pubjail: no project files changed outside the build folders')

@@ -10,28 +10,32 @@ usage() {
 
 Usage:
   pubjail flutter build <target> [options]   build the project in this folder
+  pubjail flutter run [-d <device>]          run on an Android phone or emulator, with hot reload
+  pubjail doctor                             check what builds need
   pubjail clean                              delete this project's build folder
   pubjail clean --all                        delete every project's build folder
   pubjail --help                             show this help
   pubjail --version                          show the version
 
 Build folders: ${PUBJAIL_HOME:-$HOME/.pubjail}/boxes
-Allowed sites: $ROOT/allow.txt"
+Allowed sites: $ROOT/allow.txt
+Your own allowed sites: ${PUBJAIL_HOME:-$HOME/.pubjail}/allow.txt"
 }
 
 case "$*" in
   -h|--help|help) usage; exit 0 ;;
   --version) print -r -- "pubjail $VERSION"; exit 0 ;;
-  clean|"clean --all") ;;
-  "flutter build "*) ;;
+  clean|"clean --all"|doctor) ;;
+  "flutter build "*|"flutter run"|"flutter run "*) ;;
   *) usage >&2; exit 2 ;;
 esac
-[[ $* = "clean --all" || -f pubspec.yaml ]] || die "run this from a Flutter project folder (no pubspec.yaml here)"
+[[ $* = ("clean --all"|doctor) || -f pubspec.yaml ]] || die "run this from a Flutter project folder (no pubspec.yaml here)"
 
-W=$(pwd -P)
+W=$(pwd -P); COMMAND=${2:-}
 SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}; SDK=${SDK:A}
 STUDIO_JAVA="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 BASE=${PUBJAIL_HOME:-$HOME/.pubjail}
+if [[ $1 = doctor ]]; then . $ROOT/lib/doctor.zsh; fi
 mkdir -p $BASE/state || die "cannot create $BASE"
 BASE=${BASE:A}; STATE=$BASE/state
 KEY=$(print -rn -- $W | /usr/bin/shasum -a 256) || die "could not name the build folder"
@@ -62,26 +66,40 @@ if [[ $1 = clean ]]; then
   exit 0
 fi
 
-PROXY_PID=; SWAPPED=; LISTED=
-cleanup() {
-  trap '' INT TERM HUP
+PROXY_PID=; SWAPPED=; LISTED=; APP_PORT=
+[[ $COMMAND = run ]] && . $ROOT/lib/run/run.zsh
+start_listing() {
+  /usr/bin/python3 -I $ROOT/lib/changes.py before $W $STATE/before.json || die "could not list the project files"
+  LISTED=1
+}
+list_changes() {
+  /usr/bin/python3 -I $ROOT/lib/changes.py after $W $STATE/before.json $STATE/changes.txt >&2 || print -u2 -r -- "pubjail: could not list the changed project files"
+  LISTED=
+}
+restore_gradlew() {
   if [[ -n $SWAPPED ]]; then
     if [[ -f $STATE/swap/gradlew ]]; then
       jail /bin/sh -c 'rm -f android/gradlew && cat > android/gradlew && chmod "$1" android/gradlew' sh "$(cat $STATE/swap/mode)" < $STATE/swap/gradlew
     else
       jail /bin/rm -f android/gradlew
     fi && rm -rf $STATE/swap || print -u2 -r -- "pubjail: could not restore android/gradlew; see $STATE/swap"
+    SWAPPED=
   fi
+}
+cleanup() {
+  trap '' INT TERM HUP
+  [[ $COMMAND = run ]] && run_cleanup
+  restore_gradlew
   [[ -n $PROXY_PID ]] && kill $PROXY_PID 2>/dev/null
-  if [[ -n $LISTED ]]; then
-    /usr/bin/python3 -I $ROOT/lib/changes.py after $W $STATE/before.json $STATE/changes.txt >&2 || print -u2 -r -- "pubjail: could not list the changed project files"
-  fi
+  [[ -n $LISTED ]] && list_changes
   rm -rf $STATE/lock
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
+
+[[ $COMMAND = run ]] && run_parse "$@"
 
 [[ -e $STATE/swap ]] && die "a previous run did not restore android/gradlew in $(cat $STATE/swap/project); the original, if there was one, is in $STATE/swap. Put it back, then delete that folder"
 
@@ -91,13 +109,14 @@ mkdir -p $X
 if [[ ! -e $X/flutter ]]; then
   FLUTTER=$(whence -p flutter) || die "flutter is not on PATH"
   FLUTTER=${FLUTTER:A:h:h}
+  [[ -d $FLUTTER/packages/flutter_tools ]] || die "flutter on your PATH is not inside a Flutter folder; run pubjail doctor"
   print -u2 -r -- "pubjail: copying Flutter from $FLUTTER (first run for this project)"
   rm -rf $BASE/flutter.partial
   cp -c -R $FLUTTER $BASE/flutter.partial && mv $BASE/flutter.partial $X/flutter || die "could not copy Flutter"
 fi
 
 rm -f $STATE/port
-/usr/bin/python3 -I $ROOT/lib/proxy.py $ROOT/allow.txt $STATE/proxy.log $STATE/port </dev/null &
+/usr/bin/python3 -I $ROOT/lib/proxy.py $ROOT/allow.txt $BASE/allow.txt $STATE/proxy.log $STATE/port </dev/null &
 PROXY_PID=$!
 for i in {1..100}; do [[ -s $STATE/port ]] && break; sleep 0.1; done
 [[ -s $STATE/port ]] || die "the download proxy did not start"
@@ -118,7 +137,7 @@ E=(
   https_proxy=$PROXY http_proxy=$PROXY HTTPS_PROXY=$PROXY HTTP_PROXY=$PROXY NO_PROXY=
 )
 jail() {
-  /usr/bin/env -i "${E[@]}" /usr/bin/sandbox-exec -D W=$W -D X=$X -D SDK=$SDK -D SHIM=$ROOT/lib/shims -D UT=$UT -D ST=$ST -D PROXY=$PORT -f $ROOT/lib/sandbox.sb "$@"
+  /usr/bin/env -i "${E[@]}" /usr/bin/sandbox-exec -D W=$W -D X=$X -D SDK=$SDK -D SHIM=$ROOT/lib/shims -D UT=$UT -D ST=$ST -D RUN=$ROOT/lib/run ${APP_PORT:+-D} ${APP_PORT:+APP=$APP_PORT} -D PROXY=$PORT -f $ROOT/lib/sandbox.sb "$@"
 }
 
 jail /bin/sh -c 'cd "$1" && mkdir -p home tmp config android gradle pub pods-home pods-cache modcache spm-cache dd && mkdir -p "$2" && chmod 700 "$2"' sh $X $UT || die "could not prepare $X"
@@ -134,9 +153,8 @@ kotlin.compiler.execution.strategy=in-process
 org.gradle.jvmargs=--add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.prefs/java.util.prefs=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.prefs/java.util.prefs=ALL-UNNAMED --add-opens=java.base/java.nio.charset=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.util.concurrent=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED --add-opens=java.xml/javax.xml.namespace=ALL-UNNAMED -XX:MaxMetaspaceSize=2G -Xms64m -Xmx6G -Dfile.encoding=UTF-8
 PROPS
 
-/usr/bin/python3 -I $ROOT/lib/changes.py before $W $STATE/before.json || die "could not list the project files"
-LISTED=1
-if [[ ${3:-} = (apk|appbundle|aar) && -d android ]]; then
+start_listing
+if [[ ( $2 = run || ${3:-} = (apk|appbundle|aar) ) && -d android ]]; then
   mkdir $STATE/swap; print -r -- $W > $STATE/swap/project
   if [[ -e android/gradlew ]]; then
     stat -f %Lp android/gradlew > $STATE/swap/mode
@@ -147,5 +165,5 @@ if [[ ${3:-} = (apk|appbundle|aar) && -d android ]]; then
 fi
 
 jail /bin/sh -c 'rm -rf .dart_tool/flutter_build .dart_tool/package_config.json .dart_tool/package_graph.json && { [ ! -d build ] || find build -type f -name flutter_build.d -delete; }' || die "could not clear the Flutter build cache"
-jail "$@"
+if [[ $2 = run ]]; then run_app; else jail "$@"; fi
 exit $?

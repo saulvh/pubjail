@@ -1,0 +1,69 @@
+BAD=0
+good() { print -r -- "  ok    $1"; }
+bad() { print -r -- "  FIX   $1"; print -r -- "        $2"; BAD=1; }
+note() { print -r -- "  note  $1"; }
+
+BASICS=0; ANDROID=0; IPHONE=0
+print "Basics"
+if xcode-select -p >/dev/null 2>&1 && /usr/bin/python3 -I -c '' 2>/dev/null; then good "Apple command line tools"
+else bad "Apple command line tools are missing" "Run: xcode-select --install"; fi
+if /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true 2>/dev/null; then good "macOS sandbox"
+else bad "the macOS sandbox does not start" "Run pubjail from a normal Terminal window, not from inside another sandboxed app"; fi
+if FLUTTER=$(whence -p flutter); then
+  FLUTTER=${FLUTTER:A:h:h}
+  if [[ -d $FLUTTER/packages/flutter_tools ]]; then
+    FV=$(sed -n 's/.*"frameworkVersion": *"\([^"]*\)".*/\1/p' $FLUTTER/bin/cache/flutter.version.json 2>/dev/null)
+    good "Flutter ${FV:-(version unknown)} at $FLUTTER"
+  else bad "flutter on your PATH is a launcher, not a Flutter folder" "Put the real Flutter's bin folder first on your PATH"; fi
+else bad "Flutter is not on your PATH" "Install it from https://docs.flutter.dev/get-started, then add its bin folder to your PATH"; fi
+FREE=$(df -g $W | awk 'NR == 2 {print $4}')
+if [[ $FREE = <-> ]] && (( FREE < 10 )); then bad "only $FREE GB of disk space is free" "Free up space; a first build can take several GB"
+else good "$FREE GB of disk space free"; fi
+if [[ -e $BASE/state/swap ]]; then bad "a previous build did not restore android/gradlew in $(cat $BASE/state/swap/project 2>/dev/null)" "Put $BASE/state/swap/gradlew back there, then delete $BASE/state/swap"; fi
+if [[ -e $BASE/state/lock ]]; then
+  OLD=$(cat $BASE/state/lock/pid 2>/dev/null)
+  if [[ -n $OLD ]] && kill -0 $OLD 2>/dev/null; then note "a pubjail build is running (pid $OLD)"
+  else bad "a previous build was interrupted" "Delete $BASE/state/lock"; fi
+fi
+if [[ -f $BASE/allow.txt ]]; then
+  WRONG=$(grep -vE '^[[:space:]]*(#.*)?$|^[[:space:]]*[a-z0-9-]+(\.[a-z0-9-]+)+[[:space:]]*$' $BASE/allow.txt | head -3 | paste -sd, -)
+  if [[ -n $WRONG ]]; then bad "these lines in $BASE/allow.txt are not site names: $WRONG" "Use one lowercase name per line, such as example.com, without https:// or a path"
+  else good "your own allowed sites: $(grep -cE '^[[:space:]]*[a-z0-9]' $BASE/allow.txt)"; fi
+fi
+(( BAD )) || BASICS=1
+
+BAD=0
+print "\nAndroid"
+if [[ -x $STUDIO_JAVA/bin/java ]]; then good "Android Studio"
+else bad "Android Studio is not in /Applications" "Install it from https://developer.android.com/studio"; fi
+if [[ -d $SDK ]]; then
+  for D in platform-tools build-tools platforms; do
+    F=($SDK/$D/*(N))
+    if (( $#F )); then good "Android SDK $D"; else bad "Android SDK $D is missing in $SDK" "Android Studio > Settings > Android SDK"; fi
+  done
+  if [[ -s $SDK/licenses/android-sdk-license ]]; then good "Android SDK licenses"
+  else bad "Android SDK licenses are not accepted" "Run: flutter doctor --android-licenses"; fi
+else bad "no Android SDK at $SDK" "Open Android Studio once to install it, or set ANDROID_HOME"; fi
+(( BAD )) || ANDROID=1
+
+BAD=0
+print "\niPhone"
+XCODE=/Applications/Xcode.app
+if [[ -d $XCODE ]]; then
+  if XV=$(DEVELOPER_DIR=$XCODE/Contents/Developer xcodebuild -version 2>/dev/null); then
+    XV=${${(f)XV}[1]}; good "$XV"
+    if [[ $(xcode-select -p 2>/dev/null) = $XCODE/* ]]; then good "Xcode is selected"
+    else bad "another copy of the developer tools is selected" "Run: sudo xcode-select -s $XCODE"; fi
+    if [[ -f ios/Runner.xcodeproj/project.pbxproj && $XV = "Xcode "<27-> ]] || [[ -f ios/Runner.xcodeproj/project.pbxproj && $XV = "Xcode "<27->.* ]]; then
+      LOW=$(grep -oE 'IPHONEOS_DEPLOYMENT_TARGET = [0-9]+' ios/Runner.xcodeproj/project.pbxproj | awk '$3 < 15 {print $3}' | sort -n | head -1)
+      if [[ -n $LOW ]]; then bad "this project supports iOS $LOW, and $XV needs 15 or later" "Set IPHONEOS_DEPLOYMENT_TARGET to 15.0 in ios/Runner.xcodeproj/project.pbxproj"; fi
+    fi
+  else bad "Xcode is not ready" "Open Xcode once and accept its license"; fi
+  if [[ -f ios/Podfile ]] && ! PATH=/opt/homebrew/bin:/usr/bin:/bin whence -p pod >/dev/null; then bad "this project uses CocoaPods, which is missing" "Run: brew install cocoapods"; fi
+else bad "Xcode is not at $XCODE" "Install it from the App Store"; fi
+(( BAD )) || IPHONE=1
+print
+if (( ! BASICS )); then print "Not ready: fix the basics first."; exit 1; fi
+print "Android builds: $((( ANDROID )) && print ready || print 'not ready')"
+print "iPhone builds:  $((( IPHONE )) && print ready || print 'not ready')"
+(( ANDROID || IPHONE )); exit $?

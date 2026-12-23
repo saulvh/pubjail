@@ -1,0 +1,13 @@
+#!/bin/sh
+D=$PUBJAIL_BOX/run
+[ "$1" = -s ] && shift 2
+case "$*" in
+  "devices -l"|devices) echo "List of devices attached"; echo "$(cat "$D/device") device model:$(cat "$D/model")" ;;
+  "shell getprop") cat "$D/props" ;;
+  "forward --list") ;;
+  "forward tcp:"*) cat "$D/port" ;;
+  *"logcat -v time -t 1"*) ;;
+  *"logcat -v time"*) exec tail -f /dev/null ;;
+  version) echo "Android Debug Bridge version 1.0.41" ;;
+esac
+exit 0

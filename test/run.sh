@@ -14,7 +14,7 @@ check() {
   if [[ $2 = $3 ]]; then print -r -- "ok    $1"; else print -r -- "FAIL  $1 (expected $2, got $3)"; FAILED=1; fi
 }
 
-mkdir -p $T/sdk/bin $T/one/android $T/one/.git/hooks $T/one/.vscode $T/one/.dart_tool/flutter_build $T/one/build/app $T/two $T/private $T/empty
+mkdir -p $T/sdk/bin $T/sdk/packages/flutter_tools $T/sdk2/packages/flutter_tools $T/one/android $T/one/.git/hooks $T/one/.vscode $T/one/.dart_tool/flutter_build $T/one/build/app $T/two $T/private $T/empty
 print secret > $T/private/file
 print 'name: one' > $T/one/pubspec.yaml
 print 'name: two' > $T/two/pubspec.yaml
@@ -117,17 +117,40 @@ for STEP in gradle xcode; do
   done
 done
 (cd $T/empty && PUBJAIL_HOME=$T/home2 $TOOL clean --all >/dev/null)
-P=$T/list; mkdir -p $P; print a > $P/zz.gradle; print a > $P/same; print a > $P/icon.png; mkfile -n 5g $P/huge; print a > $P/gone
+P=$T/list; mkdir -p $P; print a > $P/zz.gradle; print a > $P/same; print a > $P/icon.png; mkfile -n 5g $P/huge; print a > $P/gone; mkdir -p $P/dir $P/shut; print a > $P/dir/inside; print a > $P/shut/inside
 /usr/bin/python3 -I ${0:A:h:h}/lib/changes.py before $P $T/before.json
-print b > $P/zz.gradle; touch $P/same; chmod +x $P/icon.png; touch $P/huge; rm $P/gone; for i in {1..200}; do print x > $P/aa$i.sh; done; mkfile -n 5g $P/new-huge; mkfifo $P/pipe
-S=$SECONDS; LIST=$(/usr/bin/python3 -I ${0:A:h:h}/lib/changes.py after $P $T/before.json $T/changes.txt)
+print b > $P/zz.gradle; touch $P/same; chmod +x $P/icon.png; touch $P/huge; rm $P/gone; for i in {1..200}; do print x > $P/aa$i.sh; done; mkfile -n 5g $P/new-huge; mkfifo $P/pipe; mkdir $P/build; mv $P/dir $P/build/dir; ln -s build/dir $P/dir; chmod 000 $P/shut
+S=$SECONDS; LIST=$(/usr/bin/python3 -I ${0:A:h:h}/lib/changes.py after $P $T/before.json $T/changes.txt); chmod 755 $P/shut
 check "file list: huge files do not stall it" yes $((( SECONDS - S < 10 )) && print yes || print no)
 check "file list: flooding does not hide a changed build script" 1 $(print -r -- $LIST | grep -c 'changed zz.gradle')
-check "file list: hidden files are announced" 1 $(print -r -- $LIST | grep -c 'WARNING: 172 more added files are not shown')
-check "file list: full list has every file" 206 $(grep -c . $T/changes.txt)
+check "file list: hidden files are announced" 1 $(print -r -- $LIST | grep -c 'WARNING: 173 more added files are not shown')
+check "file list: full list has every file" 211 $(grep -c . $T/changes.txt)
 check "file list: executable image is flagged" 1 $(print -r -- $LIST | grep -c 'changed icon.png  (may run later)')
 check "file list: deleted file is listed" 1 $(print -r -- $LIST | grep -c 'deleted gone')
+check "file list: folder swapped for a link is listed" 1 $(print -r -- $LIST | grep -c 'changed dir  (may run later)')
+check "file list: file behind that link counts as deleted" 1 $(print -r -- $LIST | grep -c 'deleted dir/inside')
+check "file list: unreadable folder is announced" 1 $(print -r -- $LIST | grep -c 'WARNING: this list is incomplete')
+D=$T/deep; mkdir -p $D; print a > $D/a.gradle; /usr/bin/python3 -I ${0:A:h:h}/lib/changes.py before $D $T/before.json; print b > $D/a.gradle; mkdir $D/{1..500}
+LIST=$(PUBJAIL_SCAN_SECONDS=0 /usr/bin/python3 -I ${0:A:h:h}/lib/changes.py after $D $T/before.json $T/deep.txt)
+check "file list: time limit also covers empty folders" 1 $(print -r -- $LIST | grep -c 'was stopped after 0 seconds')
+check "file list: a timeout still shows changed files" 1 $(print -r -- $LIST | grep -c 'changed a.gradle')
 check "file list: untouched content is not listed" 0 $(grep -c ' same' $T/changes.txt)
+mkdir -p $T/three $T/fakehome; print 'name: three' > $T/three/pubspec.yaml
+print '#!/bin/sh
+for s in example.com example.org; do echo "$s=$(/usr/bin/curl -s -m 5 -o /dev/null -w "%{http_connect}" https://$s/)"; done
+echo x >> "$OWN_LIST" 2>/dev/null && echo own_list=yes || echo own_list=no' | sed "s#\$OWN_LIST#$T/home3/allow.txt#" > $T/sdk2/bin/flutter
+mkdir -p $T/home3; print '# mine\nexample.com' > $T/home3/allow.txt
+load "$(cd $T/three && PUBJAIL_HOME=$T/home3 PATH=$T/sdk2/bin:$PATH $TOOL flutter build apk 2>/dev/null)"
+check "own allowed site is reachable" 200 ${R[example.com]:-missing}
+check "site not on either list is refused" 403 ${R[example.org]:-missing}
+check "a build cannot edit your allowed sites" no ${R[own_list]:-missing}
+print 'https://bad.example/path' >> $T/home3/allow.txt
+DOC=$(cd $T/three && PUBJAIL_HOME=$T/home3 $TOOL doctor); check "doctor finds a wrong site name" 1 $(print -r -- $DOC | grep -c 'FIX.*https://bad.example/path')
+DOC=$(cd $T/empty && HOME=$T/fakehome PATH=/usr/bin:/bin $TOOL doctor); check "doctor fails without Flutter" 1 $?
+check "doctor says how to fix it" 1 $(print -r -- $DOC | grep -c 'Install it from https://docs.flutter.dev')
+(cd $T/three && $TOOL flutter run -d iPhone >/dev/null 2>&1); check "flutter run refuses projects without Android" 1 $?
+mkdir -p $T/three/android; (cd $T/three && $TOOL flutter run --release >/dev/null 2>&1); check "flutter run refuses unknown options" 1 $?
+check "a refused flutter run releases the lock" 1 $([[ -e $T/home/state/lock ]]; print $?)
 check "shared Xcode files allowed: only the reviewed list" "$(cat ${0:A:h}/shared-xcode-files.txt)" "$(grep 'param "ST"' ${0:A:h:h}/lib/sandbox.sb)"
 $TOOL --help >/dev/null; check "help works" 0 $?
 ln -s $TOOL $T/link; check "works through a symlink" "$($TOOL --version)" "$($T/link --version)"

@@ -58,7 +58,7 @@ for STEP in ${@:-gradle xcode}; do
     print "== $STEP, $MODE: build exit $CODE"
     RESULT=$(results $STEP $APP $L $DROP)
     print -r -- $RESULT
-    [[ $MODE = pubjail ]] && sed -n '/^pubjail: .*project file/,$p' $L/${STEP}_$MODE.log
+    [[ $MODE = pubjail ]] && sed -n '/^pubjail: existing/,$p' $L/${STEP}_$MODE.log
     [[ $CODE = 0 && $RESULT = *ran=yes* ]] || FAILED=1
     if [[ $MODE = pubjail ]]; then
       for K in server drop other_gradle other_xcode other_git own_git; do [[ $RESULT = *$K=no* ]] || FAILED=1; done
