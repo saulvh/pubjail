@@ -252,6 +252,8 @@ print x > $T/ok/extra; check "an app folder with editor settings is refused" 1 $
 [[ -e $T/ok/build/app/outputs/analysis_options.yaml ]]; check "those editor settings do not reach your project" 1 $?
 print "{\"rootUri\":\"file://$T/home4/boxes/0/pub\"}" > $T/ok/.dart_tool/package_config.json; check "files left by an older pubjail are caught" 1 $(ok | grep -c "rm -rf .dart_tool build")
 /usr/bin/python3 -I ${0:A:h}/collect.py || FAILED=1
+/usr/bin/python3 -I ${0:A:h}/phone.py || FAILED=1
+/usr/bin/python3 -I ${0:A:h}/terminal.py || FAILED=1
 for BAD in "--flavor" "--machine" "--use-application-binary=x.apk"; do
   (cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 $TOOL flutter run ${=BAD} >/dev/null 2>&1); check "flutter run refuses $BAD" 1 $?
 done

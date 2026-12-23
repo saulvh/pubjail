@@ -1,5 +1,9 @@
 #!/bin/sh
 case " $* " in
+  *" xcdevice list "*) [ -s "$PUBJAIL_BOX/run/xcdevice.json" ] && exec cat "$PUBJAIL_BOX/run/xcdevice.json" ;;
+  *" xcdevice observe "*) exec sleep 100000 ;;
+  *" devicectl list devices "*)
+    [ -s "$PUBJAIL_BOX/run/devicectl.json" ] && while [ $# -gt 0 ]; do [ "$1" = --json-output ] && exec cp "$PUBJAIL_BOX/run/devicectl.json" "$2"; shift; done ;;
   *" xcodebuild "*" -resolvePackageDependencies "*|*" xcodebuild "*" -list "*)
     LOG=$(mktemp "$PUBJAIL_BOX/tmp/packages.XXXXXX") || exit 1
     TRIED=

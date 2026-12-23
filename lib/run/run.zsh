@@ -16,19 +16,28 @@ run_parse() {
     esac
   done
   [[ -z $FLAVOR || $FLAVOR =~ '^[A-Za-z][A-Za-z0-9_]*$' ]] || die "invalid flavor name"
-  [[ -d android ]] || die "flutter run supports Android only, and this project has no android folder"
+  [[ -d android || -d ios ]] || die "flutter run supports Android and iPhone, and this project has neither an android nor an ios folder"
+  local -a found; [[ -d android && -x $ADB ]] && found=(${(f)"$($ADB devices | awk '$2 == "device" {print $1}')"})
+  if [[ -d ios ]] && (( ! ${found[(Ie)$DEVICE]} )) && [[ -n $DEVICE || $#found = 0 ]]; then
+    DEVICE=$(/usr/bin/python3 -I $ROOT/lib/run/phone.py choose "$DEVICE") || exit 1
+    for_iphone; return
+  fi
+  [[ -d android ]] || die "no iPhone is connected"
   [[ -x $ADB ]] || die "adb not found at $ADB; install Android SDK Platform-Tools"
-  local -a found; found=(${(f)"$($ADB devices | awk '$2 == "device" {print $1}')"})
   if [[ -z $DEVICE ]]; then
-    (( $#found )) || die "no Android device or emulator is connected. iPhone simulators and iPhones are not supported"
+    (( $#found )) || die "no Android device or emulator is connected"
     (( $#found == 1 )) || die "more than one Android device is connected (${(j:, :)found}); choose one with -d"
     DEVICE=$found[1]
   fi
-  (( ${found[(Ie)$DEVICE]} )) || die "Android device $DEVICE is not connected. iPhone simulators and iPhones are not supported"
+  (( ${found[(Ie)$DEVICE]} )) || die "Android device $DEVICE is not connected"
 }
 
 run_cleanup() {
   [[ -n $TTY ]] && stty $TTY <&0 2>/dev/null
+  if [[ -n $IPHONE ]]; then
+    [[ -n $LOG_PID ]] && kill $LOG_PID 2>/dev/null && wait $LOG_PID 2>/dev/null
+    rm -rf $STATE/phone $STATE/phone.json; return
+  fi
   [[ -n $LOG_PID ]] && kill $LOG_PID 2>/dev/null
   [[ -n $HOST_PORT ]] && $ADB -s $DEVICE forward --remove tcp:$HOST_PORT >/dev/null 2>&1
   [[ -n $APP_ID ]] && $ADB -s $DEVICE shell am force-stop $APP_ID >/dev/null 2>&1 </dev/null
@@ -37,7 +46,37 @@ run_cleanup() {
 
 put() { jail /bin/sh -c 'rm -rf "$1" && cat > "$1"' sh $X/run/$1; }
 
+phone_app() {
+  package flutter build ios --debug --no-codesign --extra-front-end-options=--track-widget-creation "${OPTIONS[@]//$W/$P}" </dev/null || return $?
+  stop_leftovers $X || die "a build process is still running, so the app was not installed"
+  cp $STATE/before.json $STATE/before.build.json || die "could not keep the file list"
+  list_changes
+  mv $STATE/before.build.json $STATE/before.json || die "could not keep the file list"
+  LISTED=1
+  rm -rf $STATE/phone $STATE/phone.json; mkdir -p $STATE/phone
+  /usr/bin/python3 -I $ROOT/lib/collect.py $BASE ${KEY[1,16]} $STATE/phone 'build/ios/iphoneos/*.app' >/dev/null || die "could not copy the built app"
+  /usr/bin/python3 -I $ROOT/lib/run/phone.py start $DEVICE $STATE/phone $W $STATE/phone.json </dev/null &
+  LOG_PID=$!
+  while [[ ! -s $STATE/phone.json ]]; do kill -0 $LOG_PID 2>/dev/null || { LOG_PID=; exit 1; }; sleep 0.2; done
+  local -a debug; debug=($(/usr/bin/python3 -I -c 'import json,sys; j=json.load(open(sys.argv[1])); print(j["port"],j["token"])' $STATE/phone.json)) || die "could not read the app's debug connection"
+  APP_PORT=$debug[1]
+  jail /bin/sh -c 'rm -rf "$1/run" && mkdir -p "$1/run"' sh $X || die "could not prepare hot reload"
+  /usr/bin/python3 -I -c 'import json,sys
+j=json.load(open(sys.argv[1])); v=j["version"]+" ("+j["build"]+")"
+print(json.dumps([{"simulator":False,"operatingSystemVersion":v,"interface":"usb","available":True,"platform":"com.apple.platform.iphoneos","modelCode":"iPhone","identifier":j["udid"],"architecture":"arm64e","modelName":"iPhone","name":"iPhone"}]))' $STATE/phone.json | put xcdevice.json
+  /usr/bin/python3 -I -c 'import json,sys
+j=json.load(open(sys.argv[1]))
+print(json.dumps({"info":{"outcome":"success"},"result":{"devices":[{"capabilities":[],"connectionProperties":{"pairingState":"paired","transportType":"wired","tunnelState":"connected"},"deviceProperties":{"bootedFromSnapshot":True,"developerModeStatus":"enabled","name":"iPhone","osBuildUpdate":j["build"],"osVersionNumber":j["version"]},"hardwareProperties":{"platform":"iOS","udid":j["udid"],"reality":"physical"},"identifier":j["udid"],"visibilityClass":"default"}]}}))' $STATE/phone.json | put devicectl.json
+  local -a command options; options=("${OPTIONS[@]}")
+  local n=${options[(i)--flavor]}; (( n <= $#options )) && options[n,n+1]=(); options=(${options:#--flavor=*})
+  command=(/usr/bin/env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 flutter attach -d $DEVICE --debug-url=http://127.0.0.1:$APP_PORT/$debug[2]/ --host-vmservice-port=$APP_PORT --no-dds --no-devtools "${options[@]//$W/$P}")
+  if [[ -t 0 ]]; then TTY=$(stty -g <&0); stty -icanon -echo min 1 time 0 <&0; fi
+  KEYS=keys
+  package $PYTHON -I $ROOT/lib/run/sync.py $W $P $X/copied.json "$(cat $STATE/hidden.json)" $command
+}
+
 run_app() {
+  [[ -n $IPHONE ]] && { phone_app; return $?; }
   local abi apk=build/app/outputs/flutter-apk/app-${FLAVOR:+${FLAVOR:l}-}debug.apk pid= line= tools platform
   abi=$($ADB -s $DEVICE shell getprop ro.product.cpu.abi </dev/null | tr -d '\r')
   case $abi in

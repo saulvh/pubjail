@@ -9,7 +9,7 @@ def stop(number,frame):
     except ProcessLookupError: pass
 for n in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP): signal.signal(n,stop)
 outputs={p.fileno():(t,codecs.getincrementaldecoder('utf-8')('replace')) for p,t in ((child.stdout,1),(child.stderr,2))}
-inputs=[0] if keys else []
+inputs=[0] if keys else []; terminal=keys and os.isatty(0)
 ended=None
 def write(fd,data):
     while data: data=data[os.write(fd,data):]
@@ -24,17 +24,20 @@ while outputs:
     ready=select.select([*outputs,*inputs],[],[],0.2)[0]
     if ended is not None and (not ready or time.monotonic()-ended>3): break
     for fd in ready:
-        data=os.read(fd,65536)
+        try: data=os.read(fd,65536)
+        except OSError: data=b''
         if fd==0:
             try:
                 if data: write(child.stdin.fileno(),data)
-                else: inputs=[]; child.stdin.close()
+                else:
+                    inputs=[]; child.stdin.close()
+                    if terminal: stop(signal.SIGTERM,None)
             except BrokenPipeError: inputs=[]
         elif not data: del outputs[fd]
         else:
             target,decoder=outputs[fd]
             try: write(target,CODES.sub('',decoder.decode(data)).encode())
-            except BrokenPipeError: stop(signal.SIGTERM,None); del outputs[fd]
+            except OSError: stop(signal.SIGTERM,None); del outputs[fd]
 code=child.wait()
 try: os.killpg(child.pid,signal.SIGKILL)
 except (ProcessLookupError,PermissionError): pass

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 (2026-12-23)
+
+**`flutter run` on a real iPhone**
+
+- `pubjail flutter run` now works on an iPhone, also over Wi-Fi, with logs, hot reload and hot restart.
+- The app is built unsigned inside the sandbox. Signing and installing happen outside it, so package code never gets near your signing keys.
+- pubjail refuses an app whose id isn't in your Xcode project, and an app that contains links.
+- iPhone simulators are still not supported, because an app there can change files on your Mac.
+
+**Fixes**
+
+- Closing the terminal window during `flutter run` now stops everything. Before, it kept running.
+
 ## 0.3.0 (2026-12-23)
 
 Security update. Upgrade from every earlier version.

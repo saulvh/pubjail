@@ -79,9 +79,12 @@ $ pubjail flutter build apk
 
 ## Daily use with `flutter run`
 
-`pubjail flutter run` builds the app inside the sandbox, installs it on an Android phone or emulator, and keeps hot reload (`r`) and hot restart (`R`) working. Hot reload stays inside the sandbox too, because Flutter runs packages' build hooks on your Mac when you reload.
+`pubjail flutter run` builds the app inside the sandbox, installs it on an Android device or a real iPhone, and keeps hot reload (`r`) and hot restart (`R`) working. Hot reload stays inside the sandbox too, because Flutter runs packages' build hooks on your Mac when you reload.
 
-- **Android only.** An app in the iPhone simulator can read and change files on your Mac, so running it there would undo the sandbox. Real iPhones need signing, which is untested.
+- **iPhone, over Wi-Fi too:** the app is built unsigned inside the sandbox. pubjail then signs, installs and starts it from outside, so package code never gets near your signing keys. It only installs an app whose id is in your Xcode project, so a bad package can't replace another of your apps.
+- **Before the first iPhone run,** run the app once from Xcode, so that Xcode makes a signing profile for it. Features that need extra permissions from Apple, such as push notifications, and app extensions are left out of the test app.
+- **iPhone speed:** without the system files that Xcode saves for your iPhone's iOS version, the app runs slower than usual. pubjail tells you when they are missing.
+- **No iPhone simulator.** An app there can read and change files on your Mac, so running it would undo the sandbox.
 - **Flavors work:** `pubjail flutter run --flavor paid -t lib/main_paid.dart`. `--dart-define` and `--dart-define-from-file` work too.
 - **Debug builds only.** DevTools and other options are not supported yet.
 - **Your editor can stay open.** Edits reach the app when you hot reload, and builds can't change the files your editor reads.
@@ -169,7 +172,7 @@ The proxy's log of the last run is `~/.pubjail/state/proxy.log`.
 | Command | What it does |
 |---|---|
 | `pubjail flutter build <target> [options]` | builds the project in this folder |
-| `pubjail flutter run [-d <device>]` | runs it on an Android phone or emulator, with hot reload |
+| `pubjail flutter run [-d <device>]` | runs it on an Android device or an iPhone, with hot reload |
 | `pubjail doctor` | checks what builds need and says how to fix what is missing |
 | `pubjail clean` | deletes this project's build folder |
 | `pubjail clean --all` | deletes every project's build folder and the shared downloads |
@@ -180,7 +183,7 @@ The first build in each project copies Flutter and unpacks its libraries again, 
 
 ## What has been tested
 
-Real builds on one Apple silicon Mac with Xcode 27.3. iPhone builds are unsigned.
+Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this table are unsigned.
 
 | App | What it covers | Android | iPhone |
 |---|---|:---:|:---:|
@@ -198,7 +201,8 @@ Real builds on one Apple silicon Mac with Xcode 27.3. iPhone builds are unsigned
 - **Minimum iOS version:** Xcode 27.3 needs iOS 15 or later, so it was raised in most of the new apps and in some libraries of Wonderous and Zulip.
 - **Time:** in a test with new Android apps, the first build took 208 s before downloads were shared, and 108 s once another project had fetched the same files. Repeat builds of a small app took about 40 s.
 - **`pubjail flutter run`** was tested on one Android emulator with new apps. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
-- **`make test`** runs 284 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
+- **`pubjail flutter run` on an iPhone** was tested on one iPhone 15 Pro with iOS 27.2.1, over Wi-Fi, with one new app. Install, logs, an edit with hot reload, hot restart and quit worked. The start took about 80 s.
+- **`make test`** runs 300 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
 
@@ -213,6 +217,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. iPhone builds are unsigned
 - Stay in the build folder's caches after you remove it from your project. Run `pubjail clean` when you remove a package you don't trust.
 - During iPhone builds, open or change other programs' temporary files that match those Xcode naming patterns. If a normal Xcode build runs at the same time, that includes its temporary scripts, so don't run both at once.
 - With `flutter run`, the app itself runs on your phone or emulator, outside pubjail. In an emulator it can reach services running on your Mac.
+- With `flutter run` on an iPhone, Apple's signing tool and debugger read the built app outside the sandbox. A bad app that attacks a flaw in those tools could get out.
 
 **What the changed-file list misses**
 
@@ -231,7 +236,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. iPhone builds are unsigned
 - The XCSSET test copies the steps above, not the whole malware. Its password theft and other parts were not tested.
 - Four rounds of attack tests were run, and every one found something serious, so other ways out may exist. No outside expert has reviewed the rules yet. Use the newest version: a bad package could get out of 0.1.0 and 0.2.0 completely.
 - A new Xcode version may use new temporary file names, which would make iPhone builds fail until the rules are updated.
-- Real signing, a physical phone and Intel Macs are untested.
+- Signing for the App Store, a physical Android phone and Intel Macs are untested. On an iPhone, flavors and apps with extensions are untested, and so is the faster start with Xcode's saved system files.
 - Apple has deprecated `sandbox-exec`, which pubjail depends on.
 - Android builds are slower than normal ones.
 

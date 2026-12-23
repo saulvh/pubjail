@@ -1,7 +1,7 @@
 #!/bin/zsh -f
 setopt no_unset pipe_fail
 
-VERSION=0.3.0
+VERSION=0.4.0
 ROOT=${0:A:h:h}
 die() { print -u2 -r -- "pubjail: $1"; exit 1; }
 
@@ -10,7 +10,7 @@ usage() {
 
 Usage:
   pubjail flutter build <target> [options]   build the project in this folder
-  pubjail flutter run [-d <device>]          run on an Android phone or emulator, with hot reload
+  pubjail flutter run [-d <device>]          run on an Android device or an iPhone, with hot reload
                                              (also --flavor, -t, --dart-define, --dart-define-from-file)
   pubjail doctor                             check what builds need
   pubjail clean                              delete this project's build folder
@@ -42,7 +42,8 @@ BASE=${BASE:A}; STATE=$BASE/state
 KEY=$(print -rn -- $W | /usr/bin/shasum -a 256) || die "could not name the build folder"
 X=$BASE/boxes/${KEY[1,16]}; P=$X/project
 UT=$X/tmp; ST=$X/tmp; IPHONE=
-if [[ ${3:-} = (ios|ipa|ios-framework) ]]; then IPHONE=1; ST=$(getconf DARWIN_USER_TEMP_DIR); ST=${ST%/}; ST=${ST:A}; UT=$ST/pubjail-${KEY[1,16]}; fi
+for_iphone() { IPHONE=1; ST=$(getconf DARWIN_USER_TEMP_DIR); ST=${ST%/}; ST=${ST:A}; UT=$ST/pubjail-${KEY[1,16]}; }
+[[ $COMMAND = build && ${3:-} = (ios|ipa|ios-framework) ]] && for_iphone
 
 if ! mkdir $STATE/lock 2>/dev/null; then
   OLD=$(cat $STATE/lock/pid 2>/dev/null)
