@@ -6,7 +6,9 @@ pubjail runs `flutter build` inside the macOS sandbox, so code from third-party 
 
 ## What it does
 
-- The build can write to your project, to pubjail's own folder (`~/.pubjail/box`) and to your macOS temporary folder.
+- The build can write to your project, to that project's own build folder in `~/.pubjail/boxes` and to your macOS temporary folder.
+- It can't change the `.git` folder or the VS Code, Cursor, Zed and JetBrains settings at the top of your project. Other project files, including Xcode and Gradle ones, stay writable, and it can still add new subfolders that contain their own `.git` or editor settings.
+- Each project gets its own copy of Flutter and its own package caches. The macOS temporary folder and the Xcode helper are still shared.
 - It can read those, plus system files, developer tools, Homebrew and the Android SDK. Reading the contents of other files, such as `~/.ssh`, is blocked.
 - Its only way online is a local proxy that allows HTTPS to the sites in `allow.txt`. Everything else is refused.
 - For Android builds, `android/gradlew` is replaced during the build and put back afterwards.
@@ -24,7 +26,7 @@ From your Flutter project folder:
 
 To type just `pubjail`, add this folder to your `PATH`.
 
-The first run copies your Flutter into `~/.pubjail/box`. After you upgrade Flutter, delete `~/.pubjail/box` to get a fresh copy. The proxy's log of the last run is `~/.pubjail/state/proxy.log`.
+The first run in each project copies your Flutter and downloads packages again. After you upgrade Flutter, or to free disk space, delete `~/.pubjail/boxes`. The proxy's log of the last run is `~/.pubjail/state/proxy.log`.
 
 ## Known limits
 

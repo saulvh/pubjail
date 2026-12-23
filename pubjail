@@ -12,7 +12,9 @@ SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}; SDK=${SDK:A}
 STUDIO_JAVA="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 BASE=${PUBJAIL_HOME:-$HOME/.pubjail}
 mkdir -p $BASE/state || die "cannot create $BASE"
-BASE=${BASE:A}; X=$BASE/box; STATE=$BASE/state
+BASE=${BASE:A}; STATE=$BASE/state
+KEY=$(print -rn -- $W | /usr/bin/shasum -a 256) || die "could not name the build folder"
+X=$BASE/boxes/${KEY[1,16]}
 UT=$(getconf DARWIN_USER_TEMP_DIR); UT=${UT%/}; UT=${UT:A}
 
 if ! mkdir $STATE/lock 2>/dev/null; then
@@ -48,7 +50,7 @@ mkdir -p $X
 if [[ ! -e $X/flutter ]]; then
   FLUTTER=$(whence -p flutter) || die "flutter is not on PATH"
   FLUTTER=${FLUTTER:A:h:h}
-  print -u2 -r -- "pubjail: copying Flutter from $FLUTTER (first run only)"
+  print -u2 -r -- "pubjail: copying Flutter from $FLUTTER (first run for this project)"
   rm -rf $BASE/flutter.partial
   cp -c -R $FLUTTER $BASE/flutter.partial && mv $BASE/flutter.partial $X/flutter || die "could not copy Flutter"
 fi

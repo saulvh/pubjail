@@ -22,3 +22,6 @@
 (allow mach-lookup (global-name "com.apple.lsd.mapdb") (global-name "com.apple.FSEvents") (global-name "com.apple.CoreServices.coreservicesd") (global-name "com.apple.DiskArbitration.diskarbitrationd"))
 (allow network-inbound (local ip "localhost:*"))
 (allow file-read* file-write* (regex #"^/private/var/tmp/tcl[A-Za-z0-9]+$"))
+(deny file-write* file-link (require-all (subpath (param "W")) (regex #"/\.([gG][iI][tT]|[vV][^/]+[cC][oO][dD][eE]|[iI][dD][eE][aA]|[cC][uU][rR][^/]+[oO][rR]|[zZ][eE][dD])(/|$)")))
+(deny file-write* file-link (require-all (subpath (param "W")) (regex #"\.[cC][oO][dD][eE]-[wW][oO][rR][^/]+[pP][aA][cC][eE]$")))
+(deny file-write-unlink file-write-create (literal (param "W")))
