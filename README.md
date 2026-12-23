@@ -142,7 +142,7 @@ The two Zulip builds ran at the same time, which slowed both. The iPhone builds 
 
 `pubjail flutter run` was tested on one Android emulator with a new app, using unmodified Flutter. Install, app logs, hot reload, hot restart and quit worked, also for an app with two flavors. A dummy build hook that ran during hot reload was blocked from reading or writing outside the project. A physical phone is untested.
 
-`make test` runs 175 checks of the rules and commands in a few seconds, using a stand-in Flutter script.
+`make test` runs 177 checks of the rules and commands in a few seconds, using a stand-in Flutter script.
 
 ## Project layout
 

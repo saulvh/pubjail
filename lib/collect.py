@@ -43,8 +43,9 @@ def take(src,dst,name,to,inside,count):
             finally: os.close(b)
         finally: os.close(a)
     elif stat.S_ISLNK(s.st_mode):
-        t=os.readlink(name,dir_fd=src); p=os.path.normpath('/'.join(inside[1:]+[t]))
-        if t.startswith('/') or p=='..' or p.startswith('../') or not inside: raise Refused(f'its link {name!r} points outside it')
+        t=os.readlink(name,dir_fd=src); steps=[x for x in t.split('/') if x not in ('','.')]
+        climbs=any(x=='..' and i and steps[i-1]!='..' for i,x in enumerate(steps)); p=os.path.normpath('/'.join(inside[1:]+[t]))
+        if t.startswith('/') or climbs or p=='..' or p.startswith('../') or not inside: raise Refused(f'its link {name!r} points outside it')
         os.symlink(t,to,dir_fd=dst)
     else: raise Refused(f'{name!r} is not a normal file')
 def wipe(fd,name):
