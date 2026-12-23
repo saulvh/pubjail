@@ -1,0 +1,16 @@
+pub.dev
+storage.googleapis.com
+services.gradle.org
+dl.google.com
+repo.maven.apache.org
+plugins.gradle.org
+plugins-artifacts.gradle.org
+cdn.cocoapods.org
+github.com
+codeload.github.com
+objects.githubusercontent.com
+release-assets.githubusercontent.com
+cdn.jsdelivr.net
+raw.githubusercontent.com
+maven.google.com
+www.sqlite.org

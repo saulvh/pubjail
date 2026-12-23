@@ -1,0 +1,105 @@
+#!/bin/zsh -f
+setopt no_unset pipe_fail
+
+ROOT=${0:A:h}
+die() { print -u2 -r -- "pubjail: $1"; exit 1; }
+
+[[ ${1:-} = flutter && ${2:-} = build ]] || die "usage: pubjail flutter build <target> [options]"
+[[ -f pubspec.yaml ]] || die "run this from a Flutter project folder (no pubspec.yaml here)"
+
+W=$(pwd -P)
+SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}; SDK=${SDK:A}
+STUDIO_JAVA="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+BASE=${PUBJAIL_HOME:-$HOME/.pubjail}
+mkdir -p $BASE/state || die "cannot create $BASE"
+BASE=${BASE:A}; X=$BASE/box; STATE=$BASE/state
+UT=$(getconf DARWIN_USER_TEMP_DIR); UT=${UT%/}; UT=${UT:A}
+
+if ! mkdir $STATE/lock 2>/dev/null; then
+  OLD=$(cat $STATE/lock/pid 2>/dev/null)
+  [[ -n $OLD ]] && kill -0 $OLD 2>/dev/null && die "another pubjail build is running (pid $OLD)"
+  die "a previous run was interrupted; delete $STATE/lock to continue"
+fi
+print $$ > $STATE/lock/pid
+
+PROXY_PID=; SWAPPED=
+cleanup() {
+  trap '' INT TERM HUP
+  if [[ -n $SWAPPED ]]; then
+    if [[ -f $STATE/swap/gradlew ]]; then
+      jail /bin/sh -c 'rm -f android/gradlew && cat > android/gradlew && chmod "$1" android/gradlew' sh "$(cat $STATE/swap/mode)" < $STATE/swap/gradlew
+    else
+      jail /bin/rm -f android/gradlew
+    fi && rm -rf $STATE/swap || print -u2 -r -- "pubjail: could not restore android/gradlew; see $STATE/swap"
+  fi
+  [[ -n $PROXY_PID ]] && kill $PROXY_PID 2>/dev/null
+  rm -rf $STATE/lock
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+[[ -e $STATE/swap ]] && die "a previous run did not restore android/gradlew in $(cat $STATE/swap/project); the original, if there was one, is in $STATE/swap. Put it back, then delete that folder"
+
+[[ -L $X ]] && die "$X is a symlink; delete it"
+mkdir -p $X
+[[ -L $X/flutter ]] && die "$X/flutter is a symlink; delete it"
+if [[ ! -e $X/flutter ]]; then
+  FLUTTER=$(whence -p flutter) || die "flutter is not on PATH"
+  FLUTTER=${FLUTTER:A:h:h}
+  print -u2 -r -- "pubjail: copying Flutter from $FLUTTER (first run only)"
+  rm -rf $BASE/flutter.partial
+  cp -c -R $FLUTTER $BASE/flutter.partial && mv $BASE/flutter.partial $X/flutter || die "could not copy Flutter"
+fi
+
+rm -f $STATE/port
+/usr/bin/python3 -I $ROOT/proxy.py $ROOT/allow.txt $STATE/proxy.log $STATE/port </dev/null &
+PROXY_PID=$!
+for i in {1..100}; do [[ -s $STATE/port ]] && break; sleep 0.1; done
+[[ -s $STATE/port ]] || die "the download proxy did not start"
+PORT=$(cat $STATE/port); PROXY=http://127.0.0.1:$PORT
+
+E=(
+  PATH=$ROOT/shims:$X/flutter/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
+  LANG=en_US.UTF-8 USER=$USER LOGNAME=$USER TERM=dumb SHELL=/bin/zsh
+  HOME=$X/home CFFIXED_USER_HOME=$X/home TMPDIR=$X/tmp/ XDG_CONFIG_HOME=$X/config
+  PUBJAIL_BOX=$X PUBJAIL_PORT=$PORT
+  JAVA_HOME=$STUDIO_JAVA ANDROID_HOME=$SDK ANDROID_USER_HOME=$X/android
+  "JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true -Duser.home=$X/home"
+  GRADLE_USER_HOME=$X/gradle GRADLE_MACOS_SANDBOX=off PUB_CACHE=$X/pub
+  CP_HOME_DIR=$X/pods-home CP_CACHE_DIR=$X/pods-cache COCOAPODS_DISABLE_STATS=1
+  SWIFTPM_MODULECACHE_OVERRIDE=$X/modcache CLANG_MODULE_CACHE_PATH=$X/modcache
+  SWIFTPM_DISABLE_SANDBOX=1 SWIFT_BUILD_USE_SANDBOX=0
+  FLUTTER_SUPPRESS_ANALYTICS=true GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
+  https_proxy=$PROXY http_proxy=$PROXY HTTPS_PROXY=$PROXY HTTP_PROXY=$PROXY NO_PROXY=
+)
+jail() {
+  /usr/bin/env -i "${E[@]}" /usr/bin/sandbox-exec -D W=$W -D X=$X -D SDK=$SDK -D SHIM=$ROOT/shims -D UT=$UT -D PROXY=$PORT -f $ROOT/strict.sb "$@"
+}
+
+jail /bin/sh -c 'cd "$1" && mkdir -p home tmp config android gradle pub pods-home pods-cache modcache spm-cache dd' sh $X || die "could not prepare $X"
+jail /bin/sh -c 'rm -f "$1" && cat > "$1"' sh $X/gradle/gradle.properties <<PROPS || die "could not write Gradle settings"
+android.builder.sdkDownload=false
+systemProp.https.proxyHost=127.0.0.1
+systemProp.https.proxyPort=$PORT
+systemProp.http.proxyHost=127.0.0.1
+systemProp.http.proxyPort=$PORT
+systemProp.http.nonProxyHosts=
+org.gradle.daemon=false
+kotlin.compiler.execution.strategy=in-process
+org.gradle.jvmargs=--add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.prefs/java.util.prefs=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.prefs/java.util.prefs=ALL-UNNAMED --add-opens=java.base/java.nio.charset=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.util.concurrent=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED --add-opens=java.xml/javax.xml.namespace=ALL-UNNAMED -XX:MaxMetaspaceSize=2G -Xms64m -Xmx6G -Dfile.encoding=UTF-8
+PROPS
+
+if [[ ${3:-} = (apk|appbundle|aar) && -d android ]]; then
+  mkdir $STATE/swap; print -r -- $W > $STATE/swap/project
+  if [[ -e android/gradlew ]]; then
+    stat -f %Lp android/gradlew > $STATE/swap/mode
+    jail /bin/cat android/gradlew > $STATE/swap/gradlew || { rm -rf $STATE/swap; die "could not back up android/gradlew"; }
+  fi
+  SWAPPED=1
+  jail /bin/sh -c 'rm -f android/gradlew && cat > android/gradlew && chmod 755 android/gradlew' < $ROOT/gradlew-inproc || die "could not set up android/gradlew"
+fi
+
+jail "$@"
+exit $?

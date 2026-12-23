@@ -1,0 +1,37 @@
+import os,select,socket,sys,threading
+allow_file,log_file,port_file=sys.argv[1:4]
+log=open(log_file,'w',buffering=1)
+def ok(h): return any(h==l.strip() for l in open(allow_file) if l.strip())
+def pipe(a,b):
+    try:
+        while True:
+            r,_,_=select.select([a,b],[],[],120)
+            if not r: break
+            for s in r:
+                d=s.recv(65536)
+                if not d: return
+                (b if s is a else a).sendall(d)
+    except OSError: pass
+    finally:
+        a.close(); b.close()
+def h(c):
+    try:
+        buf=b''
+        while b'\r\n\r\n' not in buf:
+            d=c.recv(4096)
+            if not d: return
+            buf+=d
+        m,t,_=buf.split(b'\r\n',1)[0].decode().split(' ',2)
+        if m!='CONNECT':
+            log.write(f'DENY-PLAIN {m} {t}\n'); c.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'); return c.close()
+        host,p=t.rsplit(':',1)
+        if p!='443' or not ok(host.lower()):
+            log.write(f'DENY {host}:{p}\n'); c.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'); return c.close()
+        log.write(f'ALLOW {host}\n')
+        u=socket.create_connection((host,443),20); c.sendall(b'HTTP/1.1 200 OK\r\n\r\n'); pipe(c,u)
+    except Exception as e: log.write(f'ERR {e}\n'); c.close()
+s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(256)
+with open(port_file+'.new','w') as f: f.write(str(s.getsockname()[1]))
+os.rename(port_file+'.new',port_file)
+while True:
+    c,_=s.accept(); threading.Thread(target=h,args=(c,),daemon=True).start()

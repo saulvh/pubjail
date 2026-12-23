@@ -1,0 +1,8 @@
+#!/bin/sh
+case " $* " in
+  *" -showBuildSettings "*) exec /usr/bin/xcrun "$@" -packageCachePath "$PUBJAIL_BOX/spm-cache" -IDEPackageSupportDisableManifestSandbox=1 -IDEPackageSupportDisablePluginExecutionSandbox=1 -IDEPackageSupportDisablePackageSandbox=1 ;;
+  *" -list "*|*" -version "*) exec /usr/bin/xcrun "$@" ;;
+  *" xcodebuild "*" -scheme "*) exec /usr/bin/xcrun "$@" -derivedDataPath "$PUBJAIL_BOX/dd" -packageCachePath "$PUBJAIL_BOX/spm-cache" -IDEPackageSupportDisableManifestSandbox=1 -IDEPackageSupportDisablePluginExecutionSandbox=1 -IDEPackageSupportDisablePackageSandbox=1 ;;
+  *" xcodebuild "*) exec /usr/bin/xcrun "$@" -packageCachePath "$PUBJAIL_BOX/spm-cache" -IDEPackageSupportDisableManifestSandbox=1 -IDEPackageSupportDisablePluginExecutionSandbox=1 -IDEPackageSupportDisablePackageSandbox=1 ;;
+esac
+exec /usr/bin/xcrun "$@"
