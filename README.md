@@ -232,7 +232,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **Time:** in a test with new Android apps, the first build took 208 s before downloads were shared, and 108 s once another project had fetched the same files. Repeat builds of a small app took about 40 s.
 - **`pubjail flutter run`** was tested on one Android emulator with new apps. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
 - **`pubjail flutter run` on an iPhone** was tested on one iPhone 15 Pro with iOS 27.2.1, over Wi-Fi, with one new app. Install, logs, an edit with hot reload, hot restart and quit worked. The start took about 80 s.
-- **Linux:** GitHub's Ubuntu 24.04 machines run 86 checks and build a new Flutter 3.44.0 app on every push. No other Linux version was tested.
+- **Linux:** GitHub's Ubuntu 24.04 machines run 80 checks and build a new Flutter 3.44.0 app on every push. No other Linux version was tested.
 - **`make test`** on a Mac runs 308 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
