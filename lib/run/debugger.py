@@ -1,4 +1,7 @@
-import lldb,os,sys,time
+import sys
+sys.path.append(sys.argv.pop(1))
+import lldb,os,time
+sys.path[:]=[p for p in sys.path if p not in ('','.')]
 phone,pid,app,program,mode=sys.argv[1:6]
 def say(t): print('pubjail-debugger: '+''.join(c for c in t if c.isprintable()),flush=True)
 def stop(t): say('failed: '+t); os._exit(1)
