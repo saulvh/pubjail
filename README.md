@@ -58,7 +58,8 @@ $ pubjail flutter build apk
 - **Files:** the build can write to your project and to its own build folder in `~/.pubjail/boxes`. It can also read system files, developer tools, Homebrew and the Android SDK.
 - **Network:** the only way out is a local proxy that accepts HTTPS to the sites in `allow.txt`.
 - **Separate projects:** each project gets its own copy of Flutter and its own package caches.
-- **Temporary files:** Android builds can't use the shared macOS temporary folder. iPhone builds can list it, but can only open files that match Xcode's own naming patterns.
+- **Temporary files:** Android builds can't use the shared macOS temporary folder. iPhone builds get a private folder inside it. They can list the rest, but can only open files that match a few of Xcode's own naming patterns.
+- **Xcode's helper:** Xcode leaves a helper called `ibtoold` running after a normal build, and code in a sandbox could ask it to write files anywhere. pubjail blocks the helper's channels, so builds can't reach it.
 - **Your project:** `android/gradlew` is swapped during Android builds and put back afterwards. Flutter's build cache is cleared before each build, because it can point to files the sandbox blocks.
 
 ## Commands
@@ -88,7 +89,7 @@ Real release builds on one Mac, with Flutter 3.44.0 and Xcode 27.3. Times are si
 
 The two Zulip builds ran at the same time, which slowed both. The iPhone builds needed the minimum iOS version raised to 15 in the new app and in some of Zulip's iPhone libraries, which Xcode 27.3 requires. That Flutter copy also had a small local fix in its iPhone build code, so an unmodified Flutter is untested.
 
-`make test` runs 30 checks of the rules and commands in a few seconds, using a stand-in Flutter script.
+`make test` runs 38 checks of the rules and commands in a few seconds, using a stand-in Flutter script.
 
 ## Project layout
 
@@ -109,11 +110,11 @@ Changes are listed in the [changelog](CHANGELOG.md).
 
 - Upload anything it can read to an allowed site such as `github.com`. That includes signing keys and `.env` files inside your project.
 - Change other files in your project, such as source code and build scripts, that may run later outside the sandbox. It can also add new subfolders with their own `.git` or editor settings.
-- During iPhone builds, open other programs' temporary files that match Xcode's naming patterns.
+- During iPhone builds, open or change other programs' temporary files that match those Xcode naming patterns. If a normal Xcode build runs at the same time, that includes its temporary scripts, so don't run both at once.
 
 **What isn't settled or tested**
 
-- iPhone builds can fail when sandboxed and normal builds run close together, because they share an Xcode helper. Whether that helper weakens the sandbox is not settled.
+- The `ibtoold` escape was found and closed by testing. Other ways out may exist, and nobody else has reviewed the rules yet.
 - A new Xcode version may use new temporary file names, which would make iPhone builds fail until the rules are updated.
 - Real signing is untested.
 - Apple has deprecated `sandbox-exec`, which pubjail depends on.

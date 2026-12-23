@@ -9,4 +9,5 @@ First version, an early experiment.
 - Protects the project's `.git` folder and editor settings from package code.
 - Gives each project its own build folder, Flutter copy and package caches.
 - Limits access to the shared macOS temporary folder.
+- Blocks an escape where package code could write files outside the sandbox through a leftover Xcode helper.
 - Adds `clean`, `--help` and `--version`, an install step, checks and an example.
