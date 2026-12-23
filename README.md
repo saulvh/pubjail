@@ -59,7 +59,7 @@ $ pubjail flutter build apk
 - **Network:** the only way out is a local proxy that accepts HTTPS to the sites in `allow.txt`.
 - **Separate projects:** each project gets its own copy of Flutter and its own package caches.
 - **Temporary files:** Android builds can't use the shared macOS temporary folder. iPhone builds get a private folder inside it. They can list the rest, but can only open files that match a few of Xcode's own naming patterns.
-- **Xcode's helper:** Xcode leaves a helper called `ibtoold` running after a normal build, and code in a sandbox could ask it to write files anywhere. pubjail blocks the helper's channels, so builds can't reach it. It also blocks changes to `xcrun_db`, the shared file macOS uses to find developer tools.
+- **Shared Xcode files:** two ways out of the sandbox through files that Xcode shares between builds were found during testing. pubjail blocks both.
 - **Your project:** `android/gradlew` is swapped during Android builds and put back afterwards. Flutter's build cache is cleared before each build, because it can point to files the sandbox blocks.
 
 ## Commands
@@ -114,7 +114,7 @@ Changes are listed in the [changelog](CHANGELOG.md).
 
 **What isn't settled or tested**
 
-- Two escapes, through `ibtoold` and `xcrun_db`, were found and closed. Other ways out may exist, and nobody else has reviewed the rules yet.
+- Two escapes through shared Xcode files were found and closed. Other ways out may exist, and nobody else has reviewed the rules yet.
 - A new Xcode version may use new temporary file names, which would make iPhone builds fail until the rules are updated.
 - Real signing is untested.
 - Apple has deprecated `sandbox-exec`, which pubjail depends on.

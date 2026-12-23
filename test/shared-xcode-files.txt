@@ -1,0 +1,2 @@
+(allow file-read-data (literal (param "ST")))
+(allow file-read* file-write* (require-all (subpath (param "ST")) (regex #"^/private/var/folders/[^/]+/[^/]+/T/(ResultBundle_|TemporaryDirectory\.|SchemeScriptAction-|swbuild\.tmp\.|TemporaryItems$|TemporaryItems/NSIRD_[A-Za-z]+_|actool-|Untitled-[A-Za-z0-9]+\.uicatalog|[0-9A-F]+-[0-9A-F]+-[0-9A-F]+-[0-9A-F]+-[0-9A-F]+(\.storyboard|\.xib)?(/|$))")))

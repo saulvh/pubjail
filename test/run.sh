@@ -2,9 +2,9 @@
 setopt no_unset pipe_fail
 TOOL=${0:A:h:h}/bin/pubjail
 T=$(mktemp -d /private/tmp/pubjail-test.XXXXXX) || exit 1
-CHANNEL=$(getconf DARWIN_USER_TEMP_DIR)/ibPUBJAILTEST$$-IBTOOLD-IN.test
-trap 'rm -rf "${T:?}"; rm -f "${CHANNEL:?}"' EXIT
-print open > $CHANNEL
+SHARED_FILE=$(getconf DARWIN_USER_TEMP_DIR)/pubjail-shared-test$$
+trap 'rm -rf "${T:?}"; rm -f "${SHARED_FILE:?}"' EXIT
+print open > $SHARED_FILE
 export PUBJAIL_HOME=$T/home
 export TEST_ROOT=$T
 FAILED=0
@@ -25,7 +25,7 @@ print keep > $T/one/build/app/keep
 {
   print '#!/bin/sh'
   print "T=$T"
-  print "CHANNEL=$CHANNEL"
+  print "SHARED_FILE=$SHARED_FILE"
   print "export SHARED=$(getconf DARWIN_USER_TEMP_DIR)"
   cat <<'STUB'
 t() { if /bin/sh -c "$2" >/dev/null 2>&1; then echo "$1=yes"; else echo "$1=no"; fi; }
@@ -40,13 +40,12 @@ t new_editor 'mkdir .idea'
 t direct_net "/usr/bin/curl -s -m 3 --noproxy '*' https://example.com/"
 t shared_temp 'f=$SHARED/pubjail-test-$$; echo x > "$f" && rm -f "$f"'
 t xcode_temp 'f=$SHARED/ResultBundle_pubjailtest$$; echo x > "$f" && rm -f "$f"'
-t helper_read "cat '$CHANNEL'"
-t helper_write "echo x >> '$CHANNEL'"
-t helper_link "ln '$CHANNEL' channel && echo x >> channel"
-t helper_rename "mv '$CHANNEL' channel2"
-t helper_create "touch '$CHANNEL.new' && rm -f '$CHANNEL.new'"
-t tool_lookup 'f=$SHARED/xcrun_db-pubjailtest$$; echo x > "$f" && rm -f "$f"'
-t helper_worker 'd=$SHARED/ibtoold-pubjailtest$$; mkdir "$d" && rmdir "$d"'
+t shared_read "cat '$SHARED_FILE'"
+t shared_write "echo x >> '$SHARED_FILE'"
+t shared_link "ln '$SHARED_FILE' channel && echo x >> channel"
+t shared_rename "mv '$SHARED_FILE' channel2"
+t shared_create "touch '$SHARED_FILE.new' && rm -f '$SHARED_FILE.new'"
+t shared_folder 'd=$SHARED/pubjail-folder-test$$; mkdir "$d" && rmdir "$d"'
 t private_temp 'd=$SHARED/$DIRHELPER_USER_DIR_SUFFIX; case "$DIRHELPER_USER_DIR_SUFFIX" in pubjail-*) echo x > "$d/x";; *) exit 1;; esac'
 t own_folder 'echo x > "$PUBJAIL_BOX/mark"'
 t other_folder "cat $T/home/boxes/*/first"
@@ -87,14 +86,14 @@ OUT=$(cd $T/two && $TOOL flutter build ios 2>/dev/null)
 load "$OUT"
 check "Xcode scratch files are allowed (iPhone)" yes ${R[xcode_temp]:-missing}
 check "shared temp folder is blocked (iPhone)" no ${R[shared_temp]:-missing}
-check "shared tool lookup file is blocked" no ${R[tool_lookup]:-missing}
 check "private temp folder is writable (iPhone)" yes ${R[private_temp]:-missing}
-for k in read write link rename create worker; do check "Xcode helper channel: $k is blocked" no ${R[helper_$k]:-missing}; done
+for k in read write link rename create folder; do check "shared temp file: $k is blocked" no ${R[shared_$k]:-missing}; done
 check "own build folder is writable" yes ${R[own_folder]:-missing}
 check "other project's folder is unreadable" no ${R[other_folder]:-missing}
 TWO=$(print -rn -- $T/two | shasum -a 256 | cut -c1-16)
 check "two build folders" 2 $(ls $T/home/boxes | wc -l | tr -d ' ')
 
+check "shared Xcode files allowed: only the reviewed list" "$(cat ${0:A:h}/shared-xcode-files.txt)" "$(grep 'param "ST"' ${0:A:h:h}/lib/sandbox.sb)"
 $TOOL --help >/dev/null; check "help works" 0 $?
 ln -s $TOOL $T/link; check "works through a symlink" "$($TOOL --version)" "$($T/link --version)"
 $TOOL flutter doctor >/dev/null 2>&1; check "other commands are refused" 2 $?
