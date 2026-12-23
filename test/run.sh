@@ -117,6 +117,17 @@ for STEP in gradle xcode; do
   done
 done
 (cd $T/empty && PUBJAIL_HOME=$T/home2 $TOOL clean --all >/dev/null)
+P=$T/list; mkdir -p $P; print a > $P/zz.gradle; print a > $P/same; print a > $P/icon.png; mkfile -n 5g $P/huge; print a > $P/gone
+/usr/bin/python3 -I ${0:A:h:h}/lib/changes.py before $P $T/before.json
+print b > $P/zz.gradle; touch $P/same; chmod +x $P/icon.png; touch $P/huge; rm $P/gone; for i in {1..200}; do print x > $P/aa$i.sh; done; mkfile -n 5g $P/new-huge; mkfifo $P/pipe
+S=$SECONDS; LIST=$(/usr/bin/python3 -I ${0:A:h:h}/lib/changes.py after $P $T/before.json $T/changes.txt)
+check "file list: huge files do not stall it" yes $((( SECONDS - S < 10 )) && print yes || print no)
+check "file list: flooding does not hide a changed build script" 1 $(print -r -- $LIST | grep -c 'changed zz.gradle')
+check "file list: hidden files are announced" 1 $(print -r -- $LIST | grep -c 'WARNING: 172 more added files are not shown')
+check "file list: full list has every file" 206 $(grep -c . $T/changes.txt)
+check "file list: executable image is flagged" 1 $(print -r -- $LIST | grep -c 'changed icon.png  (may run later)')
+check "file list: deleted file is listed" 1 $(print -r -- $LIST | grep -c 'deleted gone')
+check "file list: untouched content is not listed" 0 $(grep -c ' same' $T/changes.txt)
 check "shared Xcode files allowed: only the reviewed list" "$(cat ${0:A:h}/shared-xcode-files.txt)" "$(grep 'param "ST"' ${0:A:h:h}/lib/sandbox.sb)"
 $TOOL --help >/dev/null; check "help works" 0 $?
 ln -s $TOOL $T/link; check "works through a symlink" "$($TOOL --version)" "$($T/link --version)"
