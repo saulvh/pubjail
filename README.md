@@ -105,7 +105,7 @@ android/key.properties
 .env.production
 ```
 
-Package code can't read those files, and they aren't copied into the build. Folders work too. Before each build, pubjail names the secret files that package code can still read. If the build itself needs a file, such as an `.env` that your app loads or the key that signs a release, it can't be hidden for that build. Copies in your `.git` folder are not hidden, and pubjail warns you when there are any. When you hide another file, the next build starts from a new build folder, so copies from earlier builds are gone too. A file you create while `flutter run` is open is only hidden from the next start.
+Package code can't read those files, and they aren't copied into the build. Folders work too. Before each build, pubjail names the secret files that package code can still read. If the build itself needs a file, such as an `.env` that your app loads or the key that signs a release, it can't be hidden for that build. Copies in your `.git` folder are not hidden, and pubjail warns you when there are any. When you hide another file, the next build starts from a new build folder, which removes copies from earlier builds. The one exception: during an iPhone build, a bad package could have left a copy among Xcode's own temporary files, which pubjail doesn't delete. A file you create while `flutter run` is open is only hidden from the next start.
 
 ## How it works
 

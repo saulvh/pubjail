@@ -8,7 +8,7 @@ Security update. Upgrade from 0.1.0 and 0.2.0: in both, a bad package could run 
 - `flutter run` stops leftover build processes before it installs the app.
 - Package code can't read your Mac's global settings, such as text replacements, or system logs.
 - iPhone builds can't open local network ports.
-- Hiding another file starts a new build folder, so copies from earlier builds are gone.
+- Hiding another file starts a new build folder, without the copies that earlier builds kept there.
 - Warns when a hidden file is only staged in git.
 - Removes files that a build planted in fake cache folders.
 - Refuses finished apps that contain instruction files for AI assistants.
