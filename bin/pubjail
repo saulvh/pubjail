@@ -11,9 +11,10 @@ usage() {
 Usage:
   pubjail flutter build <target> [options]   build the project in this folder
   pubjail flutter run [-d <device>]          run on an Android phone or emulator, with hot reload
+                                             (also --flavor, -t, --dart-define, --dart-define-from-file)
   pubjail doctor                             check what builds need
   pubjail clean                              delete this project's build folder
-  pubjail clean --all                        delete every project's build folder
+  pubjail clean --all                        delete every project's build folder and shared downloads
   pubjail --help                             show this help
   pubjail --version                          show the version
 
@@ -57,6 +58,7 @@ if [[ $1 = clean ]]; then
   for D in $BASE/boxes/*(N:t); do
     [[ ${2:-} = --all || $D = ${KEY[1,16]} ]] && rm -rf "${SHARED:?}/pubjail-${D:?}" 2>/dev/null
   done
+  [[ ${2:-} = --all ]] && rm -rf "${BASE:?}/store"
   if [[ -e $TARGET || -L $TARGET ]]; then
     rm -rf "${TARGET:?}" || die "could not delete $TARGET"
     print -r -- "pubjail: deleted $TARGET"
@@ -116,7 +118,7 @@ if [[ ! -e $X/flutter ]]; then
 fi
 
 rm -f $STATE/port
-/usr/bin/python3 -I $ROOT/lib/proxy.py $ROOT/allow.txt $BASE/allow.txt $STATE/proxy.log $STATE/port </dev/null &
+/usr/bin/python3 -I $ROOT/lib/proxy.py $ROOT/allow.txt $BASE/allow.txt $STATE/proxy.log $STATE/port $BASE/store </dev/null &
 PROXY_PID=$!
 for i in {1..100}; do [[ -s $STATE/port ]] && break; sleep 0.1; done
 [[ -s $STATE/port ]] || die "the download proxy did not start"
@@ -152,6 +154,7 @@ org.gradle.daemon=false
 kotlin.compiler.execution.strategy=in-process
 org.gradle.jvmargs=--add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.prefs/java.util.prefs=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.prefs/java.util.prefs=ALL-UNNAMED --add-opens=java.base/java.nio.charset=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.util.concurrent=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED --add-opens=java.xml/javax.xml.namespace=ALL-UNNAMED -XX:MaxMetaspaceSize=2G -Xms64m -Xmx6G -Dfile.encoding=UTF-8
 PROPS
+jail /bin/sh -c 'rm -rf "$1" && mkdir -p "$1" && cat > "$1/pubjail.gradle"' sh $X/gradle/init.d < $ROOT/lib/mirror.gradle || die "could not write Gradle settings"
 
 start_listing
 if [[ ( $2 = run || ${3:-} = (apk|appbundle|aar) ) && -d android ]]; then

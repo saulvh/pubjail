@@ -1,14 +1,21 @@
 ADB=$SDK/platform-tools/adb
-DEVICE=; APP_ID=; HOST_PORT=; LOG_PID=; TTY=
+DEVICE=; APP_ID=; HOST_PORT=; LOG_PID=; TTY=; FLAVOR=; OPTIONS=()
 
 run_parse() {
   shift 2
   while (( $# )); do
     case $1 in
       -d|--device-id) [[ -n ${2:-} ]] || die "$1 needs a device id"; DEVICE=$2; shift 2 ;;
-      *) die "flutter run only supports -d <device> so far, not $1" ;;
+      --device-id=*) DEVICE=${1#*=}; shift ;;
+      --flavor|-t|--target|--dart-define|-D|--dart-define-from-file) [[ -n ${2:-} ]] || die "$1 needs a value"
+        [[ $1 = --flavor ]] && FLAVOR=$2
+        OPTIONS+=("$1" "$2"); shift 2 ;;
+      --flavor=*) FLAVOR=${1#*=}; OPTIONS+=("$1"); shift ;;
+      --target=*|--dart-define=*|--dart-define-from-file=*) OPTIONS+=("$1"); shift ;;
+      *) die "flutter run does not support $1 yet; run pubjail --help for the options that work" ;;
     esac
   done
+  [[ -z $FLAVOR || $FLAVOR =~ '^[A-Za-z][A-Za-z0-9_]*$' ]] || die "invalid flavor name"
   [[ -d android ]] || die "flutter run supports Android only, and this project has no android folder"
   [[ -x $ADB ]] || die "adb not found at $ADB; install Android SDK Platform-Tools"
   local -a found; found=(${(f)"$($ADB devices | awk '$2 == "device" {print $1}')"})
@@ -31,7 +38,7 @@ run_cleanup() {
 put() { jail /bin/sh -c 'rm -rf "$1" && cat > "$1"' sh $X/run/$1; }
 
 run_app() {
-  local abi apk=build/app/outputs/flutter-apk/app-debug.apk pid= line= tools platform
+  local abi apk=build/app/outputs/flutter-apk/app-${FLAVOR:+${FLAVOR:l}-}debug.apk pid= line= tools platform
   abi=$($ADB -s $DEVICE shell getprop ro.product.cpu.abi </dev/null | tr -d '\r')
   case $abi in
     arm64-v8a) platform=android-arm64 ;;
@@ -39,7 +46,7 @@ run_app() {
     armeabi-v7a) platform=android-arm ;;
     *) die "unsupported device type $abi" ;;
   esac
-  jail flutter build apk --debug --target-platform $platform </dev/null || return $?
+  jail flutter build apk --debug --target-platform $platform "${OPTIONS[@]}" </dev/null || return $?
   restore_gradlew
   cp $STATE/before.json $STATE/before.build.json || die "could not keep the file list"
   list_changes
@@ -76,14 +83,16 @@ run_app() {
   if [[ $HOST_PORT != <1024-65535> ]]; then HOST_PORT=; die "could not connect to the app"; fi
 
   jail /bin/sh -c 'rm -rf "$1/run" && mkdir -p "$1/run/sdk/platform-tools" && ln -s "$2/adb" "$1/run/sdk/platform-tools/adb" && for d in build-tools platforms licenses cmdline-tools; do ln -s "$3/$d" "$1/run/sdk/$d"; done' sh $X $ROOT/lib/run $SDK || die "could not prepare hot reload"
-  print -r -- $DEVICE | put device; print -r -- $HOST_PORT | put port
+  print -r -- $DEVICE | put device; print -r -- $HOST_PORT | put port; print -r -- $APP_ID | put app
   $ADB -s $DEVICE shell getprop ro.product.model </dev/null | tr -cd 'A-Za-z0-9_\n' | put model
   for line in ro.hardware ro.product.cpu.abi ro.product.cpu.abilist ro.build.version.sdk ro.build.version.release; do
     print -r -- "[$line]: [$($ADB -s $DEVICE shell getprop $line </dev/null | tr -d '\r')]"
   done | put props
-  $ADB -s $DEVICE logcat -v tag --pid=$pid </dev/null 2>/dev/null > >(LC_ALL=C grep --line-buffered -aE '^([VDIWEF]/flutter|[IE]/DartVM|[WEF]/AndroidRuntime|F/)' | LC_ALL=C grep --line-buffered -avF 'Dart VM service is listening' | LC_ALL=C tr -u -d '\000-\010\013-\037\177') &
+  $ADB -s $DEVICE logcat -v time --pid=$pid </dev/null 2>/dev/null > >(jail /bin/sh -c 'cat > "$1"' sh $X/run/log) &
   LOG_PID=$!
-  if [[ -t 0 ]]; then TTY=$(stty -g <&0); stty -icanon -echo min 1 time 0 <&0; fi
   APP_PORT=$HOST_PORT
-  jail /usr/bin/env ANDROID_HOME=$X/run/sdk NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 flutter attach -d $DEVICE --debug-url=http://127.0.0.1:$device_port/$token/ --no-dds
+  local -a command
+  command=(/usr/bin/env ANDROID_HOME=$X/run/sdk NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 flutter run -d $DEVICE --use-application-binary=$apk --no-dds --no-devtools "${OPTIONS[@]}")
+  if [[ -t 0 ]]; then TTY=$(stty -g <&0); stty -icanon -echo min 1 time 0 <&0; fi
+  jail $command
 }

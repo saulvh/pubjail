@@ -60,7 +60,7 @@ $ pubjail flutter build apk
 
 - **Android only.** An app in the iPhone simulator can read and change files on your Mac, so running it there would undo the sandbox. Real iPhones need signing, which is untested.
 - **Debug builds only**, with `-d <device>` as the only option. Flavors, other entry files and DevTools are not supported yet.
-- **IDE run buttons** still start a normal, unprotected `flutter run`.
+- **IDE run buttons** still start a normal, unprotected `flutter run`. Close the project in your editor before you use pubjail; see [known limits](#known-limits).
 - If the app is already installed from a normal `flutter run`, Android refuses the new copy, because pubjail signs with its own debug key. pubjail tells you how to remove the old one.
 
 ## Tested against an imitation of XCSSET
@@ -159,6 +159,7 @@ Changes are listed in the [changelog](CHANGELOG.md).
 
 **What a bad package can still do**
 
+- Get out through an open editor. The Dart analyzer in VS Code and other editors runs outside pubjail and can load code named by project files that a build can change. A dummy plugin got out this way, and the changed-file list didn't show it. Close the project in your editor before you build or run with pubjail. Before you open it again, check the changed-file list and delete the project's `.dart_tool` folder.
 - Upload anything it can read to an allowed site such as `github.com`. That includes signing keys and `.env` files inside your project.
 - Change other files in your project, such as source code and build scripts, that may run later outside the sandbox. Check the list after each build, before you run a normal one. It can also add new subfolders with their own `.git` or editor settings.
 - During iPhone builds, open or change other programs' temporary files that match those Xcode naming patterns. If a normal Xcode build runs at the same time, that includes its temporary scripts, so don't run both at once.

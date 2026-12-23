@@ -3,5 +3,14 @@ D="$(cd "$(dirname "$0")" && pwd)"
 V=$(sed -n 's|^distributionUrl=.*/\(gradle-[^/]*\)\.zip.*|\1|p' "$D/gradle/wrapper/gradle-wrapper.properties")
 A() { ls "$GRADLE_USER_HOME"/wrapper/dists/$V/*/*/lib/agents/gradle-instrumentation-agent-*.jar 2>/dev/null | head -1; }
 P="-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=$PUBJAIL_PORT"
+U=$(sed -n 's|^distributionUrl=https\\://services.gradle.org/distributions/\(gradle-[A-Za-z0-9.-]*\.zip\)$|\1|p' "$D/gradle/wrapper/gradle-wrapper.properties")
+if [ -n "$U" ] && [ -z "$(A)" ]; then
+  H=$(/usr/bin/python3 -I -c 'import hashlib,sys
+n=int(hashlib.md5(("https://services.gradle.org/distributions/"+sys.argv[1]).encode()).hexdigest(),16); s=""
+while n: n,r=divmod(n,36); s="0123456789abcdefghijklmnopqrstuvwxyz"[r]+s
+print(s)' "$U")
+  Z=$GRADLE_USER_HOME/wrapper/dists/$V/$H
+  mkdir -p "$Z" && { [ -f "$Z/$U" ] || { /usr/bin/curl -sS --fail --retry 2 -x "$http_proxy" -o "$Z/$U.part" "http://mirror.pubjail.invalid/services.gradle.org/distributions/$U" && mv "$Z/$U.part" "$Z/$U"; }; }
+fi
 [ -n "$(A)" ] || "$JAVA_HOME/bin/java" $P -classpath "$D/gradle/wrapper/gradle-wrapper.jar" org.gradle.wrapper.GradleWrapperMain --version || exit 1
 exec "$JAVA_HOME/bin/java" "-javaagent:$(A)" --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.prefs/java.util.prefs=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.prefs/java.util.prefs=ALL-UNNAMED --add-opens=java.base/java.nio.charset=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.util.concurrent=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED --add-opens=java.xml/javax.xml.namespace=ALL-UNNAMED -XX:MaxMetaspaceSize=2G -Xms64m -Xmx6G -Dfile.encoding=UTF-8 -Duser.language=en -Duser.variant "-Dorg.gradle.appname=gradlew" -classpath "$D/gradle/wrapper/gradle-wrapper.jar" org.gradle.wrapper.GradleWrapperMain "$@"
