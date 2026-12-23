@@ -3,7 +3,9 @@ setopt no_unset pipe_fail
 TOOL=${0:A:h:h}/bin/pubjail
 T=$(mktemp -d /private/tmp/pubjail-test.XXXXXX) || exit 1
 SHARED_FILE=$(getconf DARWIN_USER_TEMP_DIR)/pubjail-shared-test$$
-trap 'rm -rf "${T:?}"; rm -f "${SHARED_FILE:?}"' EXIT
+DROP=/tmp/${T:t}-drop; SERVER=
+trap '[[ -n $SERVER ]] && kill $SERVER 2>/dev/null; rm -rf "${T:?}"; rm -f "${SHARED_FILE:?}" "${DROP:?}"-gradle "${DROP:?}"-xcode' EXIT
+. ${0:A:h}/imitation-lab.sh
 print open > $SHARED_FILE
 export PUBJAIL_HOME=$T/home
 export TEST_ROOT=$T
@@ -93,6 +95,28 @@ check "other project's folder is unreadable" no ${R[other_folder]:-missing}
 TWO=$(print -rn -- $T/two | shasum -a 256 | cut -c1-16)
 check "two build folders" 2 $(ls $T/home/boxes | wc -l | tr -d ' ')
 
+L=$T/lab; mkdir -p $L $T/sdk2/bin; start_server $L
+print '#!/bin/sh
+case "$2" in apk) STEP=gradle;; *) STEP=xcode;; esac
+/bin/sh ./imitation-hook.sh $STEP' > $T/sdk2/bin/flutter; chmod +x $T/sdk2/bin/flutter
+for STEP in gradle xcode; do
+  TARGET=apk; [[ $STEP = xcode ]] && TARGET=ios
+  for MODE in plain pubjail; do
+    APP=$T/imitation_${STEP}_$MODE; mkdir -p $APP/android/app $APP/ios/Runner.xcodeproj $APP/.git/hooks
+    print 'name: app' > $APP/pubspec.yaml; print 'plugins {}' > $APP/android/app/build.gradle.kts; print '{ }' > $APP/ios/Runner.xcodeproj/project.pbxproj
+    rm -rf "${L:?}/others"; make_others $L/others; : > $L/requests; rm -f "${DROP:?}-$STEP"; arm $APP $L $DROP
+    if [[ $MODE = plain ]]; then (cd $APP && PATH=$T/sdk2/bin:$PATH flutter build $TARGET >/dev/null 2>&1); WANT=yes
+    else (cd $APP && PUBJAIL_HOME=$T/home2 PATH=$T/sdk2/bin:$PATH $TOOL flutter build $TARGET > $T/out_$STEP 2>&1); WANT=no; fi
+    load "$(results $STEP $APP $L $DROP)"
+    check "XCSSET imitation, $STEP, $MODE: hook ran" yes ${R[ran]:-missing}
+    for K in server drop other_gradle other_xcode other_git own_git; do check "XCSSET imitation, $STEP, $MODE: $K reached" $WANT ${R[$K]:-missing}; done
+    [[ $MODE = plain ]] && continue
+    for F in android/app/build.gradle.kts ios/Runner.xcodeproj/project.pbxproj; do
+      check "XCSSET imitation, $STEP: change to own ${F:t} is listed" 1 $(grep -c "changed $F" $T/out_$STEP)
+    done
+  done
+done
+(cd $T/empty && PUBJAIL_HOME=$T/home2 $TOOL clean --all >/dev/null)
 check "shared Xcode files allowed: only the reviewed list" "$(cat ${0:A:h}/shared-xcode-files.txt)" "$(grep 'param "ST"' ${0:A:h:h}/lib/sandbox.sb)"
 $TOOL --help >/dev/null; check "help works" 0 $?
 ln -s $TOOL $T/link; check "works through a symlink" "$($TOOL --version)" "$($T/link --version)"
@@ -101,6 +125,6 @@ $TOOL flutter doctor >/dev/null 2>&1; check "other commands are refused" 2 $?
 (cd $T/one && $TOOL clean >/dev/null); check "clean deletes one folder" 1 $(ls $T/home/boxes | wc -l | tr -d ' ')
 (cd $T/empty && $TOOL clean --all >/dev/null); [[ -e $T/home/boxes ]]; check "clean --all deletes the rest" 1 $?
 check "clean removes private temp folders" 0 $(print -rl -- $(getconf DARWIN_USER_TEMP_DIR)/pubjail-${TWO}(N) | grep -c .)
-check "lock is released" port,proxy.log "$(ls $T/home/state | paste -sd, -)"
+check "lock is released" changes.txt,port,proxy.log "$(ls $T/home/state | paste -sd, -)"
 check "project survives clean" 'name: one' "$(cat $T/one/pubspec.yaml)"
 exit $FAILED

@@ -62,7 +62,7 @@ if [[ $1 = clean ]]; then
   exit 0
 fi
 
-PROXY_PID=; SWAPPED=
+PROXY_PID=; SWAPPED=; LISTED=
 cleanup() {
   trap '' INT TERM HUP
   if [[ -n $SWAPPED ]]; then
@@ -73,6 +73,9 @@ cleanup() {
     fi && rm -rf $STATE/swap || print -u2 -r -- "pubjail: could not restore android/gradlew; see $STATE/swap"
   fi
   [[ -n $PROXY_PID ]] && kill $PROXY_PID 2>/dev/null
+  if [[ -n $LISTED ]]; then
+    /usr/bin/python3 -I $ROOT/lib/changes.py after $W $STATE/before.json $STATE/changes.txt >&2 || print -u2 -r -- "pubjail: could not list the changed project files"
+  fi
   rm -rf $STATE/lock
 }
 trap cleanup EXIT
@@ -131,6 +134,8 @@ kotlin.compiler.execution.strategy=in-process
 org.gradle.jvmargs=--add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.prefs/java.util.prefs=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.prefs/java.util.prefs=ALL-UNNAMED --add-opens=java.base/java.nio.charset=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.util.concurrent=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED --add-opens=java.xml/javax.xml.namespace=ALL-UNNAMED -XX:MaxMetaspaceSize=2G -Xms64m -Xmx6G -Dfile.encoding=UTF-8
 PROPS
 
+/usr/bin/python3 -I $ROOT/lib/changes.py before $W $STATE/before.json || die "could not list the project files"
+LISTED=1
 if [[ ${3:-} = (apk|appbundle|aar) && -d android ]]; then
   mkdir $STATE/swap; print -r -- $W > $STATE/swap/project
   if [[ -e android/gradlew ]]; then

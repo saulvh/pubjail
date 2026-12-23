@@ -38,6 +38,22 @@ $ pubjail flutter build apk
   project folder:  works
 ```
 
+## Tested against an imitation of XCSSET
+
+In September 2026 the pub.dev package `universal_file_viewer` 0.1.5 [shipped the XCSSET malware](https://www.aikido.dev/blog/compromised-flutter-package-on-pub-dev-contains-xcsset-malware) in its example app. It ran from a Gradle hook and an Xcode build rule, then spread to other projects on the Mac.
+
+pubjail was tested with a harmless imitation of those steps, written from public reports. It uses dummy projects and a server on the same Mac. The real package was never downloaded or run.
+
+| The imitation tried to… | `flutter build` | `pubjail flutter build` |
+|---|:---:|:---:|
+| contact its server | worked | **blocked** |
+| drop a file in `/tmp` | worked | **blocked** |
+| add hooks to other Gradle, Xcode and git projects | worked | **blocked** |
+| add a git hook to this project | worked | **blocked** |
+| change this project's own Gradle and Xcode files | worked | **worked, but listed after the build** |
+
+The results were the same in real Android and iPhone builds. To repeat them, run `test/imitation-real.sh`, which needs Flutter, Android Studio and Xcode.
+
 ## What changes
 
 | During a build, package code can… | `flutter build` | `pubjail flutter build` |
@@ -60,6 +76,7 @@ $ pubjail flutter build apk
 - **Separate projects:** each project gets its own copy of Flutter and its own package caches.
 - **Temporary files:** Android builds can't use the shared macOS temporary folder. iPhone builds get a private folder inside it. They can list the rest, but can only open files that match a few of Xcode's own naming patterns.
 - **Shared Xcode files:** two ways out of the sandbox through files that Xcode shares between builds were found during testing. pubjail blocks both.
+- **Changed files:** after each build, pubjail lists the project files that were added, changed or deleted, with build scripts and source code first. The full list is in `~/.pubjail/state/changes.txt`.
 - **Your project:** `android/gradlew` is swapped during Android builds and put back afterwards. Flutter's build cache is cleared before each build, because it can point to files the sandbox blocks.
 
 ## Commands
@@ -89,7 +106,7 @@ Real release builds on one Mac, with Flutter 3.44.0 and Xcode 27.3. Times are si
 
 The two Zulip builds ran at the same time, which slowed both. The iPhone builds needed the minimum iOS version raised to 15 in the new app and in some of Zulip's iPhone libraries, which Xcode 27.3 requires. That Flutter copy also had a small local fix in its iPhone build code, so an unmodified Flutter is untested.
 
-`make test` runs 39 checks of the rules and commands in a few seconds, using a stand-in Flutter script.
+`make test` runs 71 checks of the rules and commands in a few seconds, using a stand-in Flutter script.
 
 ## Project layout
 
@@ -100,6 +117,7 @@ The two Zulip builds ran at the same time, which slowed both. The iPhone builds 
 | [`lib/proxy.py`](lib/proxy.py) | the download proxy |
 | [`lib/gradlew`](lib/gradlew), [`lib/shims`](lib/shims) | stand-ins that make Gradle and Xcode work inside the sandbox |
 | [`allow.txt`](allow.txt) | the sites a build can reach |
+| [`lib/changes.py`](lib/changes.py) | lists changed project files |
 | [`test`](test), [`example`](example) | the checks and the demo |
 
 Changes are listed in the [changelog](CHANGELOG.md).
@@ -109,11 +127,18 @@ Changes are listed in the [changelog](CHANGELOG.md).
 **What a bad package can still do**
 
 - Upload anything it can read to an allowed site such as `github.com`. That includes signing keys and `.env` files inside your project.
-- Change other files in your project, such as source code and build scripts, that may run later outside the sandbox. It can also add new subfolders with their own `.git` or editor settings.
+- Change other files in your project, such as source code and build scripts, that may run later outside the sandbox. Check the list after each build, before you run a normal one. It can also add new subfolders with their own `.git` or editor settings.
 - During iPhone builds, open or change other programs' temporary files that match those Xcode naming patterns. If a normal Xcode build runs at the same time, that includes its temporary scripts, so don't run both at once.
+
+**What the changed-file list misses**
+
+- It can't tell package code from Flutter, which changes some of the same files itself, mostly on the first build.
+- It skips `build`, `.dart_tool`, `ios/Pods`, `ios/.symlinks` and Android's build caches. Code left there can also run in a later normal build.
+- A process still running after the build can change files after the list is made.
 
 **What isn't settled or tested**
 
+- The XCSSET test copies the steps above, not the whole malware. Its password theft and other parts were not tested.
 - Two escapes through shared Xcode files were found and closed. Other ways out may exist, and nobody else has reviewed the rules yet.
 - A new Xcode version may use new temporary file names, which would make iPhone builds fail until the rules are updated.
 - Real signing is untested.

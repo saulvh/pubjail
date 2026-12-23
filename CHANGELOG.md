@@ -10,4 +10,6 @@ First version, an early experiment.
 - Gives each project its own build folder, Flutter copy and package caches.
 - Limits access to the shared macOS temporary folder.
 - Closes two escapes through shared Xcode files.
+- Lists the project files that changed during each build.
+- Adds a harmless imitation of the XCSSET build hooks to the tests.
 - Adds `clean`, `--help` and `--version`, an install step, checks and an example.
