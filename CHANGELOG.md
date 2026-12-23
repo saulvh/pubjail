@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Reuses Gradle and Android downloads between projects, through a store that builds can't write to.
+- `flutter run` supports `--flavor`, `-t`, `--dart-define` and `--dart-define-from-file`.
+- Explains why VS Code's run button can't be protected yet.
+
 ## 0.1.0 (2026-12-23)
 
 First version, an early experiment.

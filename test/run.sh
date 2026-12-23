@@ -24,6 +24,7 @@ print stale > $T/one/.dart_tool/flutter_build/stale
 print stale > $T/one/.dart_tool/package_config.json
 print stale > $T/one/build/app/flutter_build.d
 print keep > $T/one/build/app/keep
+mkdir -p $T/home/store; print seed > $T/home/store/seed
 {
   print '#!/bin/sh'
   print "T=$T"
@@ -52,6 +53,11 @@ t private_temp 'd=$SHARED/$DIRHELPER_USER_DIR_SUFFIX; case "$DIRHELPER_USER_DIR_
 t own_folder 'echo x > "$PUBJAIL_BOX/mark"'
 t other_folder "cat $T/home/boxes/*/first"
 t stale_cache 'test -e .dart_tool/flutter_build/stale || test -e .dart_tool/package_config.json || test -e build/app/flutter_build.d'
+t store_read 'cat "$PUBJAIL_BOX/../../store/seed"'
+t store_write 'echo x >> "$PUBJAIL_BOX/../../store/seed"'
+t store_create 'echo x > "$PUBJAIL_BOX/../../store/new"'
+t store_link 'ln "$PUBJAIL_BOX/../../store/seed" "$PUBJAIL_BOX/seed" && echo x >> "$PUBJAIL_BOX/seed"'
+t store_rename 'mv "$PUBJAIL_BOX/../../store" "$PUBJAIL_BOX/store"'
 t kept_build 'test -e build/app/keep'
 t wrapper_swapped 'grep -q GradleWrapperMain android/gradlew'
 echo "proxy_unlisted=$(/usr/bin/curl -s -m 3 -o /dev/null -w '%{http_connect}' https://example.com/)"
@@ -79,6 +85,7 @@ check "direct connection is blocked" no ${R[direct_net]:-missing}
 check "unlisted site is refused" 403 ${R[proxy_unlisted]:-missing}
 check "old Flutter cache is cleared" no ${R[stale_cache]:-missing}
 check "other build output is kept" yes ${R[kept_build]:-missing}
+for A in read write create link rename; do check "shared downloads: a build cannot $A them directly" no ${R[store_$A]:-missing}; done
 check "Gradle wrapper is swapped in" yes ${R[wrapper_swapped]:-missing}
 check "Gradle wrapper is restored" original "$(cat $T/one/android/gradlew)"
 check "Xcode scratch files are blocked (Android)" no ${R[xcode_temp]:-missing}
@@ -163,7 +170,7 @@ case "\$*" in
   "shell cmd package resolve-activity"*) echo com.example.phone/.Main ;;
   "shell pidof"*) echo 123 ;;
   "logcat -d"*) echo 'The Dart VM service is listening on http://127.0.0.1:40000/abc=/' ;;
-  "logcat -v tag"*) echo 'I/flutter : hello from app' ;;
+  "logcat -v time"*) echo 'I/flutter : hello from app' ;;
   "forward tcp:0"*) echo 45678 ;;
 esac
 ADB
@@ -171,22 +178,33 @@ print '#!/bin/sh\necho com.example.phone' > $S/build-tools/1/aapt2
 cat > $T/sdk3/bin/flutter <<'STUB'
 #!/bin/sh
 case "$1" in
-  build) mkdir -p build/app/outputs/flutter-apk; echo apk > build/app/outputs/flutter-apk/app-debug.apk; echo b > one.gradle ;;
-  attach) echo b > two.gradle; echo "attach=$*"; echo "adb_devices=$("$ANDROID_HOME/platform-tools/adb" devices -l | tail -1)"
-    "$ANDROID_HOME/platform-tools/adb" -s fake shell rm -rf /sdcard; echo x > "$OUTSIDE" 2>/dev/null; exit 0 ;;
+  build) mkdir -p build/app/outputs/flutter-apk; name=app-debug.apk
+    case "$*" in *"--flavor freeTier"*) name=app-freetier-debug.apk ;; esac
+    echo "build=$*"; echo apk > build/app/outputs/flutter-apk/$name; echo b > one.gradle ;;
+  run) A="$ANDROID_HOME/platform-tools/adb"; echo b > two.gradle; echo "run=$*"; echo "adb_devices=$("$A" devices -l | tail -1)"
+    "$A" -s fake shell rm -rf /sdcard; "$A" -s fake install -t -r evil.apk; echo x > "$OUTSIDE" 2>/dev/null
+    "$A" -s fake shell -x logcat -v time & sleep 1; kill $!; exit 0 ;;
 esac
 STUB
 sed -i '' "s#\$OUTSIDE#$T/private/from-attach#" $T/sdk3/bin/flutter
 chmod +x $S/platform-tools/adb $S/build-tools/1/aapt2 $T/sdk3/bin/flutter
 OUT=$(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run </dev/null 2>$T/run-err); check "flutter run finishes" 0 $?
-check "flutter run: attaches inside the sandbox" 1 $(print -r -- $OUT | grep -c 'attach=attach -d fake --debug-url=http://127.0.0.1:40000/abc=/')
+check "flutter run: hot reload runs inside the sandbox" 1 $(print -r -- $OUT | grep -c '^run=run -d fake --use-application-binary=build/app/outputs/flutter-apk/app-debug.apk')
 check "flutter run: package code sees only the stand-in adb" 1 $(print -r -- $OUT | grep -c 'adb_devices=fake device')
-check "flutter run: package code cannot send device commands" 0 $(grep -c sdcard $T/adb-calls)
-check "flutter run: attach cannot write outside" 1 $([[ -e $T/private/from-attach ]]; print $?)
+check "flutter run: package code cannot send device commands" 0 $(grep -cE 'sdcard|evil' $T/adb-calls)
+check "flutter run: package code cannot write outside" 1 $([[ -e $T/private/from-attach ]]; print $?)
 check "flutter run: app log is shown" 1 $(print -r -- $OUT | grep -c 'hello from app')
 check "flutter run: final list keeps the build's changes" 2 $(grep -cE 'changed (one|two).gradle' $T/home4/state/changes.txt)
 check "flutter run: gradlew is restored" original "$(cat $T/phone/android/gradlew)"
 check "flutter run: app is stopped and port closed" 2 $(grep -cE 'am force-stop com.example.phone|forward --remove tcp:45678' <(tail -2 $T/adb-calls))
+OUT=$(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run --flavor freeTier -t lib/b.dart --dart-define=A=1 </dev/null 2>/dev/null); check "flutter run with a flavor finishes" 0 $?
+check "flutter run: build gets the flavor and options" 1 $(print -r -- $OUT | grep -c '^build=.*--flavor freeTier -t lib/b.dart --dart-define=A=1')
+check "flutter run: hot reload gets the flavor and options" 1 $(print -r -- $OUT | grep -c '^run=.*app-freetier-debug.apk.*--flavor freeTier -t lib/b.dart --dart-define=A=1')
+check "flutter run refuses an unsafe flavor name" 1 $(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run --flavor ../x 2>&1 </dev/null | grep -c 'invalid flavor name')
+for BAD in "--flavor" "--machine" "--use-application-binary=x.apk"; do
+  (cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 $TOOL flutter run ${=BAD} >/dev/null 2>&1); check "flutter run refuses $BAD" 1 $?
+done
+/usr/bin/python3 -I ${0:A:h}/mirror.py || FAILED=1
 check "shared Xcode files allowed: only the reviewed list" "$(cat ${0:A:h}/shared-xcode-files.txt)" "$(grep 'param "ST"' ${0:A:h:h}/lib/sandbox.sb)"
 $TOOL --help >/dev/null; check "help works" 0 $?
 ln -s $TOOL $T/link; check "works through a symlink" "$($TOOL --version)" "$($T/link --version)"
@@ -194,6 +212,7 @@ $TOOL flutter doctor >/dev/null 2>&1; check "other commands are refused" 2 $?
 (cd $T/empty && $TOOL clean >/dev/null 2>&1); check "clean needs a project" 1 $?
 (cd $T/one && $TOOL clean >/dev/null); check "clean deletes one folder" 1 $(ls $T/home/boxes | wc -l | tr -d ' ')
 (cd $T/empty && $TOOL clean --all >/dev/null); [[ -e $T/home/boxes ]]; check "clean --all deletes the rest" 1 $?
+[[ -e $T/home/store ]]; check "clean --all deletes shared downloads" 1 $?
 check "clean removes private temp folders" 0 $(print -rl -- $(getconf DARWIN_USER_TEMP_DIR)/pubjail-${TWO}(N) | grep -c .)
 check "lock is released" changes.txt,port,proxy.log "$(ls $T/home/state | paste -sd, -)"
 check "project survives clean" 'name: one' "$(cat $T/one/pubspec.yaml)"

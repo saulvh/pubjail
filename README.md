@@ -59,8 +59,9 @@ $ pubjail flutter build apk
 `pubjail flutter run` builds the app inside the sandbox, installs it on an Android phone or emulator, and keeps hot reload (`r`) and hot restart (`R`) working. Hot reload stays inside the sandbox too, because Flutter runs packages' build hooks on your Mac when you reload.
 
 - **Android only.** An app in the iPhone simulator can read and change files on your Mac, so running it there would undo the sandbox. Real iPhones need signing, which is untested.
-- **Debug builds only**, with `-d <device>` as the only option. Flavors, other entry files and DevTools are not supported yet.
-- **IDE run buttons** still start a normal, unprotected `flutter run`. Close the project in your editor before you use pubjail; see [known limits](#known-limits).
+- **Flavors work:** `pubjail flutter run --flavor paid -t lib/main_paid.dart`. `--dart-define` and `--dart-define-from-file` work too.
+- **Debug builds only.** DevTools and other options are not supported yet.
+- **IDE run buttons** still start a normal, unprotected `flutter run`. VS Code can be pointed at another command, but its Dart analyzer would still run outside pubjail and can load code named by files that a build can change. So pubjail doesn't offer a VS Code setup. Close the project in your editor before you use pubjail; see [known limits](#known-limits).
 - If the app is already installed from a normal `flutter run`, Android refuses the new copy, because pubjail signs with its own debug key. pubjail tells you how to remove the old one.
 
 ## Tested against an imitation of XCSSET
@@ -100,6 +101,7 @@ The results were the same in real Android and iPhone builds. To repeat them, run
 - **Network:** the only way out is a local proxy that accepts HTTPS to the sites in `allow.txt`.
 - **Your own sites:** if a package needs another site, add its name to `~/.pubjail/allow.txt`, one per line. Builds can't edit that file.
 - **Separate projects:** each project gets its own copy of Flutter and its own package caches.
+- **Shared downloads:** Gradle and Android libraries are downloaded once and reused by your other pubjail projects. Only the proxy, outside the sandbox, can write to that store. It fetches each file itself over HTTPS from the listed site, so a build can ask for a file but can't change what another project gets. Your normal builds don't use the store.
 - **Temporary files:** Android builds can't use the shared macOS temporary folder. iPhone builds get a private folder inside it. They can list the rest, but can only open files that match a few of Xcode's own naming patterns.
 - **Shared Xcode files:** two ways out of the sandbox through files that Xcode shares between builds were found during testing. pubjail blocks both.
 - **Changed files:** after each build, pubjail lists the project files that were added, changed or deleted, with changes to existing files first. Everything except plain media files is marked as something that may run later. The full list is in `~/.pubjail/state/changes.txt`.
@@ -113,11 +115,11 @@ The results were the same in real Android and iPhone builds. To repeat them, run
 | `pubjail flutter run [-d <device>]` | runs it on an Android phone or emulator, with hot reload |
 | `pubjail doctor` | checks what builds need and says how to fix what is missing |
 | `pubjail clean` | deletes this project's build folder |
-| `pubjail clean --all` | deletes every project's build folder |
+| `pubjail clean --all` | deletes every project's build folder and the shared downloads |
 | `pubjail --help` | shows help |
 | `pubjail --version` | shows the version |
 
-The first build in each project copies Flutter and downloads packages again, so it is slow and can take several GB. Run `pubjail clean` after you upgrade Flutter. The proxy's log of the last run is `~/.pubjail/state/proxy.log`.
+The first build in each project copies Flutter and unpacks its libraries again, so it is slower than later ones and can take several GB. In a test with new Android apps, it took 208 s before downloads were shared, 198 s with an empty store and 108 s once another project had filled it. pub packages and iPhone libraries are still downloaded for each project. Run `pubjail clean` after you upgrade Flutter. The proxy's log of the last run is `~/.pubjail/state/proxy.log`.
 
 **You need:** a Mac with Flutter on your `PATH`. Android builds need Android Studio in `/Applications` and the Android SDK. iPhone builds need Xcode at `/Applications/Xcode.app`.
 
@@ -134,9 +136,9 @@ Real release builds on one Mac, with Flutter 3.44.0 and Xcode 27.3. Times are si
 
 The two Zulip builds ran at the same time, which slowed both. The iPhone builds needed the minimum iOS version raised to 15 in the new app and in some of Zulip's iPhone libraries, which Xcode 27.3 requires. Those builds used a Flutter copy with a small local fix in its iPhone build code. An unmodified Flutter 3.44.0 was tested separately with a new app: it built for Android and iPhone.
 
-`pubjail flutter run` was tested on one Android emulator with a new app, using unmodified Flutter. Install, app logs, hot reload, hot restart and quit worked. A dummy build hook that ran during hot reload was blocked from reading or writing outside the project. A physical phone is untested.
+`pubjail flutter run` was tested on one Android emulator with a new app, using unmodified Flutter. Install, app logs, hot reload, hot restart and quit worked, also for an app with two flavors. A dummy build hook that ran during hot reload was blocked from reading or writing outside the project. A physical phone is untested.
 
-`make test` runs 101 checks of the rules and commands in a few seconds, using a stand-in Flutter script.
+`make test` runs 133 checks of the rules and commands in a few seconds, using a stand-in Flutter script.
 
 ## Project layout
 
@@ -145,6 +147,7 @@ The two Zulip builds ran at the same time, which slowed both. The iPhone builds 
 | [`bin/pubjail`](bin/pubjail) | the command |
 | [`lib/sandbox.sb`](lib/sandbox.sb) | the sandbox rules |
 | [`lib/proxy.py`](lib/proxy.py) | the download proxy |
+| [`lib/mirror.py`](lib/mirror.py), [`lib/mirror.gradle`](lib/mirror.gradle) | the shared downloads |
 | [`lib/gradlew`](lib/gradlew), [`lib/shims`](lib/shims) | stand-ins that make Gradle and Xcode work inside the sandbox |
 | [`allow.txt`](allow.txt) | the sites a build can reach |
 | [`lib/run`](lib/run) | installs and starts the app for `flutter run` |
@@ -175,6 +178,7 @@ Changes are listed in the [changelog](CHANGELOG.md).
 
 **What isn't settled or tested**
 
+- A file stays in the shared downloads (up to 10 GB) even if its site later removes it. `pubjail clean --all` empties them. A build can also tell from the speed of a download whether another project already fetched it.
 - The XCSSET test copies the steps above, not the whole malware. Its password theft and other parts were not tested.
 - Two escapes through shared Xcode files were found and closed. Other ways out may exist, and nobody else has reviewed the rules yet.
 - A new Xcode version may use new temporary file names, which would make iPhone builds fail until the rules are updated.
