@@ -76,7 +76,7 @@ try:
         p=subprocess.Popen([TOOL,'flutter','build','apk'],cwd=W,env=E,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True); p.stdout.readline(); busy=go('flutter','build','apk'); p.send_signal(sig); p.wait(10); time.sleep(2)
         check(f'{n} pubjail stops the build',1,subprocess.run(['pgrep','-fx','sleep 300'],capture_output=True).returncode)
     check('two builds at once are refused',True,'another pubjail build is running' in busy.stderr)
-    subprocess.run(['pkill','-f',ROOT+'/lib/proxy.py'])
+    check('a crash of pubjail stops the proxy',0,int(subprocess.run(['pgrep','-fc',ROOT+'/lib/proxy.py'],capture_output=True,text=True).stdout))
     check('an unsupported target is refused',1,go('flutter','build','web').returncode); check('flutter run is refused',1,go('flutter','run').returncode); check('other commands are refused',2,go('flutter','doctor').returncode); check('it needs a project',1,go('flutter','build','apk',cwd=T).returncode)
     E['ANDROID_HOME']=T; put(T+'/platforms/x'); check('an SDK folder that contains your files is refused',True,'contains your own files' in go('flutter','build','apk').stderr); E['ANDROID_HOME']=A
     os.chmod(X+'/home',0o000); check('clean deletes the build folder',(0,False),(go('clean').returncode,os.path.exists(X))); go('clean','--all'); check('clean --all deletes the rest',False,os.path.exists(B+'/store')); check('the version matches',True,go('--version').stdout.startswith('pubjail '))

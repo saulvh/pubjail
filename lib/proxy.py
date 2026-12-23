@@ -1,4 +1,4 @@
-import os,select,socket,sys,threading,time
+import ctypes,os,select,socket,sys,threading,time
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode=True
 from mirror import Mirror
@@ -84,6 +84,7 @@ def h(c):
         u=socket.create_connection((host,443),20); c.settimeout(None); u.settimeout(None); u.sendall(first); pipe(c,u,host.lower())
     except Exception as e: log.write(f'ERR {e}\n'); c.close()
 if os.environ.get('PUBJAIL_UNIX'):
+    ctypes.CDLL(None).prctl(1,15)
     s=socket.socket(socket.AF_UNIX); s.bind(port_file+'.new'); s.listen(256)
 else:
     s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(256)
