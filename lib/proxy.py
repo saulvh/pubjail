@@ -3,7 +3,10 @@ sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode=True
 from mirror import Mirror
 *allow_files,log_file,port_file,store=sys.argv[1:6]
-log=open(log_file,'w',buffering=1)
+class Log:
+    def __init__(self,f): self.f=f
+    def write(self,t): self.f.write(ascii(t.rstrip('\n'))[1:-1]+'\n')
+log=Log(open(log_file,'w',buffering=1))
 def ok(h):
     for name in allow_files:
         try:
@@ -31,7 +34,9 @@ def hello(c):
     while p+4<=end:
         kind=int.from_bytes(body[p:p+2],'big'); size=int.from_bytes(body[p+2:p+4],'big'); data=body[p+4:p+4+size]; p+=4+size
         if kind in (0xfe0d,0xffce): raise ValueError('hidden site name')
-        if kind==0: names.append(data[5:5+int.from_bytes(data[3:5],'big')].decode('ascii').lower())
+        if kind==0:
+            if data[2]!=0 or len(data)!=5+int.from_bytes(data[3:5],'big') or int.from_bytes(data[:2],'big')!=len(data)-2: raise ValueError('unclear site name')
+            names.append(data[5:].decode('ascii').lower())
     return names,raw
 def pipe(a,b):
     try:

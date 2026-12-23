@@ -1,5 +1,5 @@
-import ctypes,json,os,select,shutil,signal,stat,subprocess,sys
-source,copy,state=sys.argv[1:4]; command=sys.argv[4:]
+import ctypes,filecmp,json,os,select,shutil,signal,stat,subprocess,sys
+source,copy,state=sys.argv[1:4]; HIDDEN=set(json.loads(sys.argv[4])); command=sys.argv[5:]
 SKIP={'.git','build','android/.gradle','android/.kotlin','android/app/.cxx','ios/Pods','ios/.symlinks','ios/Flutter/ephemeral'}
 libc=ctypes.CDLL(None,use_errno=True)
 def skipped(rel,name,siblings):
@@ -14,28 +14,42 @@ def mark(p):
     try: s=os.lstat(p)
     except OSError: return None
     return [s.st_mode,s.st_size,s.st_mtime_ns,s.st_ino]
+def same(a,b,m):
+    n=mark(b)
+    if n is None or stat.S_IFMT(m[0])!=stat.S_IFMT(n[0]): return False
+    if stat.S_ISLNK(m[0]): return os.readlink(a)==os.readlink(b)
+    return n[1]==m[1] and n[0]&0o7777==m[0]&0o777|0o600 and filecmp.cmp(a,b,shallow=False)
+def prune(wanted,folders):
+    for d,ds,fs in os.walk(copy):
+        rel=os.path.relpath(d,copy); names=set(fs); keep=[]
+        for n in ds+fs:
+            r=os.path.normpath(os.path.join(rel,n)); p=os.path.join(d,n)
+            if r=='.git' or skipped(r,n,names) and not os.path.islink(p) and os.path.isdir(p): continue
+            if r in folders and os.path.isdir(p) and not os.path.islink(p): keep.append(n)
+            elif r not in wanted: remove(p)
+        ds[:]=keep
 def sync(reset):
     try:
         with open(state) as f: old=json.load(f)
     except (OSError,ValueError): old={}
-    new={}
+    new={}; folders=set(); filecmp.clear_cache()
     def fail(e): raise e
     folder(copy)
     for d,ds,fs in os.walk(source,onerror=fail):
         rel=os.path.relpath(d,source); names=set(fs); keep=[]
         for n in ds:
             r=os.path.normpath(os.path.join(rel,n))
-            if skipped(r,n,names): continue
+            if r in HIDDEN or skipped(r,n,names): continue
             if os.path.islink(os.path.join(d,n)): fs.append(n)
-            else: keep.append(n); folder(os.path.join(copy,r))
+            else: keep.append(n); folders.add(r); folder(os.path.join(copy,r))
         ds[:]=keep
         for n in fs:
             r=os.path.normpath(os.path.join(rel,n)); a=os.path.join(d,n); b=os.path.join(copy,r)
-            if r=='.git': continue
+            if r=='.git' or r in HIDDEN: continue
             m=mark(a)
             if m is None or not (stat.S_ISREG(m[0]) or stat.S_ISLNK(m[0])): continue
             o=old.get(r)
-            if o and o[0]==m and (not reset or o[1]==mark(b)): new[r]=o; continue
+            if same(a,b,m) if reset else o and o[0]==m: new[r]=[m,mark(b)]; continue
             remove(b)
             if stat.S_ISLNK(m[0]): os.symlink(os.readlink(a),b)
             else:
@@ -44,6 +58,7 @@ def sync(reset):
             new[r]=[m,mark(b)]
     for r in old:
         if r not in new and not skipped(r,os.path.basename(r),set()): remove(os.path.join(copy,r))
+    if reset: prune(new,folders)
     if os.path.lexists(os.path.join(source,'.git')):
         g=os.path.join(copy,'.git')
         if not os.path.islink(g): remove(g); os.symlink(os.path.join(source,'.git'),g)

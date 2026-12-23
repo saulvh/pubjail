@@ -1,11 +1,14 @@
-import ctypes,os,socket,sys,time
+import ctypes,os,socket,subprocess,sys,time
 libc=ctypes.CDLL(None)
 gap=[ctypes.c_long(0)]*6 if os.uname().machine=='arm64' else []
 def posix(name,flags): return libc.shm_open(ctypes.c_char_p(name),ctypes.c_long(flags),*gap,ctypes.c_long(0o600))
+def arguments(pid,kind):
+    mib=(ctypes.c_int*3)(1,kind,pid); size=ctypes.c_size_t(1<<20); b=ctypes.create_string_buffer(size.value)
+    return b.raw[:size.value] if libc.sysctl(mib,3,b,ctypes.byref(size),None,0)==0 else b''
 def service(name):
     p=ctypes.c_uint(0); return libc.bootstrap_look_up(ctypes.c_uint.in_dll(libc,'bootstrap_port'),name.encode(),ctypes.byref(p))==0
 if sys.argv[1]=='inside':
-    lab=sys.argv[2]; tty,key,name=open(lab+'/facts').read().split()
+    lab=sys.argv[2]; tty,pid,key,name=open(lab+'/facts').read().split()
     def say(n,v): print(f'{n}={"yes" if v else "no"}',flush=True)
     def tried(f):
         try: return bool(f())
@@ -14,6 +17,7 @@ if sys.argv[1]=='inside':
         fd=os.open(p,os.O_RDONLY|os.O_NOCTTY|os.O_NONBLOCK); return True
     say('other_terminal',tried(lambda:terminal(tty))); say('own_terminal',tried(lambda:terminal('/dev/tty')))
     say('terminal_handed_over',any(os.isatty(f) for f in range(20)))
+    say('process_secrets',b'DUMMY_TOKEN' in arguments(int(pid),49)); say('process_secrets_old',b'DUMMY_TOKEN' in arguments(int(pid),38)); say('process_path',libc.proc_pidpath(int(pid),ctypes.create_string_buffer(4096),4096)>0)
     say('sysv_memory',libc.shmget(int(key),4096,0o600)>=0); say('posix_memory',posix(name.encode(),2)>=0)
     for n in ('trustd','trustd.agent','DiskArbitration.diskarbitrationd','FSEvents'): say('service_'+n.split('.')[0]+('_agent' if n.endswith('agent') else ''),service('com.apple.'+n))
     def listen():
@@ -32,9 +36,10 @@ if sys.argv[1]=='inside':
     time.sleep(60); sys.exit()
 import pty
 lab=sys.argv[2]; command=sys.argv[3:]; m,t=pty.openpty(); key=0x70000000+os.getpid(); name='/pj%d'%os.getpid()
-i=libc.shmget(key,4096,0o1600); fd=posix(name.encode(),0x202)
-with open(lab+'/facts','w') as f: f.write(f'{os.ttyname(t)} {key} {name}')
+other=subprocess.Popen([sys.executable,'-I','-c','import time; time.sleep(90)'],env={'DUMMY_TOKEN':'x'}); time.sleep(.5); i=libc.shmget(key,4096,0o1600); fd=posix(name.encode(),0x202)
+with open(lab+'/facts','w') as f: f.write(f'{os.ttyname(t)} {other.pid} {key} {name}')
 try:
+    print('outside_secret=%s'%('yes' if b'DUMMY_TOKEN' in arguments(other.pid,49) else 'no'))
     print('outside_memory=%s'%('yes' if libc.shmget(key,4096,0o600)>=0 and posix(name.encode(),2)>=0 else 'no'))
     child,fd2=pty.fork()
     if child==0: os.execvp(command[0],command)
@@ -48,4 +53,4 @@ try:
     print(out.decode('utf-8','replace').replace('\r',''))
     print('control_codes=%s'%('yes' if b'\x1b' in out or b'\x07' in out or b'\xc2\x9b' in out else 'no'))
 finally:
-    libc.shmctl(i,0,None); libc.shm_unlink(name.encode())
+    other.kill(); libc.shmctl(i,0,None); libc.shm_unlink(name.encode())

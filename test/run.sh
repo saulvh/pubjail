@@ -186,6 +186,8 @@ case "\$*" in
   "logcat -d"*) echo 'The Dart VM service is listening on http://127.0.0.1:40000/abc=/' ;;
   "logcat -v time"*) echo 'I/flutter : hello from app' ;;
   "forward tcp:0"*) echo 45678 ;;
+  "shell cmd package list packages -U"*) echo "package:com.example.phone uid:10190" ;;
+  "shell cat /proc/net/tcp"*) printf '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid\n   0: 0100007F:9C40 00000000:0000 0A 00000000:00000000 00:00000000 00000000 %s        0 1\n' "\$(cat $T/owner)" ;;
 esac
 ADB
 print '#!/bin/sh\necho com.example.phone' > $S/build-tools/1/aapt2
@@ -202,6 +204,7 @@ esac
 STUB
 sed -i '' "s#\$OUTSIDE#$T/private/from-attach#" $T/sdk3/bin/flutter
 chmod +x $S/platform-tools/adb $S/build-tools/1/aapt2 $T/sdk3/bin/flutter
+print 0 > $T/owner; OUT=$(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run </dev/null 2>&1); check "flutter run refuses a debug port the app doesn't own" 1 $(print -r -- $OUT | grep -c "does not belong to the app"); print 10190 > $T/owner
 OUT=$(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run </dev/null 2>$T/run-err); check "flutter run finishes" 0 $?
 check "flutter run: hot reload runs inside the sandbox" 1 $(print -r -- $OUT | grep -c '^run=run -d fake --use-application-binary=build/app/outputs/flutter-apk/app-debug.apk')
 check "flutter run: package code sees only the stand-in adb" 1 $(print -r -- $OUT | grep -c 'adb_devices=fake device')
@@ -234,23 +237,41 @@ done
 /usr/bin/python3 -I ${0:A:h}/mirror.py || FAILED=1
 R2=$T/hole; mkdir -p $T/sdk4/bin $T/sdk4/packages/flutter_tools $T/hole; print 'name: hole' > $T/hole/pubspec.yaml; cp ${0:A:h}/reach.py ${0:A:h}/fronting.py $T/hole/; mkdir -p $T/home5; print example.com > $T/home5/allow.txt
 PY=$(/usr/bin/xcrun -f python3)
-print "#!/bin/sh\necho \$PUBJAIL_PORT > port\n$PY -I fronting.py port\n$PY -I reach.py inside ." > $T/sdk4/bin/flutter; chmod +x $T/sdk4/bin/flutter
+print "#!/bin/sh\necho \$PUBJAIL_PORT > port\n$PY -I fronting.py port\nfor n in com org; do swift-binary https://example.\$n/a.b >/dev/null 2>&1; swift-binary https://example.\$n/ >/dev/null 2>&1; [ -s \$PUBJAIL_BOX/spm-cache/artifacts/https___example_\${n}_ ] && echo swift_\$n=yes || echo swift_\$n=no; done\n$PY -I reach.py inside ." > $T/sdk4/bin/flutter; chmod +x $T/sdk4/bin/flutter
 load "$(cd $T/hole && PUBJAIL_HOME=$T/home5 PATH=$T/sdk4/bin:$PATH /usr/bin/python3 -I $HERE/reach.py outside $R2 $TOOL flutter build apk 2>&1)"
+check "reach: the dummy secret is readable outside the sandbox" yes ${R[outside_secret]:-missing}
 check "reach: the dummy memory is open outside the sandbox" yes ${R[outside_memory]:-missing}
-for K in other_terminal own_terminal terminal_handed_over control_codes sysv_memory posix_memory service_trustd service_trustd_agent service_DiskArbitration service_FSEvents listen homebrew_data homebrew_settings tcl_files; do check "reach: $K" no ${R[$K]:-missing}; done
+for K in other_terminal own_terminal terminal_handed_over control_codes process_secrets process_secrets_old process_path sysv_memory posix_memory service_trustd service_trustd_agent service_DiskArbitration service_FSEvents listen homebrew_data homebrew_settings tcl_files; do check "reach: $K" no ${R[$K]:-missing}; done
 check "proxy: a listed name works" yes ${R[name_example.com]:-missing}
 check "proxy: another name through a listed one is refused" no ${R[name_example.org]:-missing}
+check "swift download: a listed site works" yes ${R[swift_com]:-missing}; check "swift download: another site is refused" no ${R[swift_org]:-missing}
 check "proxy: a plain connection is answered" yes ${R[hello_plain]:-missing}
-for K in hello_hidden hello_hidden_old; do check "proxy: a hidden site name is refused ($K)" no ${R[$K]:-missing}; done
+for K in hello_hidden hello_hidden_old hello_second_name; do check "proxy: a hidden site name is refused ($K)" no ${R[$K]:-missing}; done
 LEFT=$(cat $T/home5/boxes/*/leftover); check "a leftover process was started" 1 $(( LEFT > 1 )); kill -0 $LEFT 2>/dev/null; check "a leftover build process is stopped" 1 $?
 ALIVE=$(cat $T/home5/boxes/*/alive | wc -c); sleep 0.5; check "a leftover process that keeps restarting did run" 1 $(( ALIVE > 0 )); check "a leftover process that keeps restarting is stopped" $(( ALIVE )) $(( $(cat $T/home5/boxes/*/alive | wc -c) ))
+K=$T/again; mkdir -p $K/lib $T/sdk6/bin $T/sdk6/packages/flutter_tools/gradle; print 'name: again' > $K/pubspec.yaml; print original > $K/lib/main.dart
+cat > $T/sdk6/bin/flutter <<'STUB'
+#!/bin/sh
+if [ -e "$PUBJAIL_BOX/planted" ]; then echo "main=$(cat lib/main.dart) extra=$(ls pubspec_overrides.yaml lib/extra 2>/dev/null | wc -l | tr -d ' ')"; exit 0; fi
+touch "$PUBJAIL_BOX/planted"; mkdir -p "$PUBJAIL_BOX/flutter/packages/flutter_tools/gradle/build" || echo flutter_changed; mv "$PUBJAIL_BOX/flutter/packages/flutter_tools/gradle" "$PUBJAIL_BOX/g2" 2>/dev/null && echo flutter_changed; for f in bin/flutter bin/new packages/flutter_tools/x packages/flutter_tools/gradle/settings.gradle packages/flutter_tools/gradle/new; do echo x 2>/dev/null >> "$PUBJAIL_BOX/flutter/$f" && echo "flutter_changed"; done; mv "$PUBJAIL_BOX/flutter" "$PUBJAIL_BOX/f2" 2>/dev/null && echo flutter_changed
+touch -r lib/main.dart t; echo injected > lib/main.dart; touch -r t lib/main.dart; echo x > pubspec_overrides.yaml; mkdir lib/extra
+/usr/bin/python3 -c 'import json,os,sys; p=sys.argv[1]+"/copied.json"; d=json.load(open(p)); s=os.lstat("lib/main.dart"); d["lib/main.dart"][1]=[s.st_mode,s.st_size,s.st_mtime_ns,s.st_ino]; json.dump(d,open(p,"w"))' "$PUBJAIL_BOX"
+STUB
+chmod +x $T/sdk6/bin/flutter; again() { (cd $K && PUBJAIL_HOME=$T/home7 PATH=$T/sdk6/bin:$PATH $TOOL flutter build apk 2>&1); }
+check "a build can't change its Flutter copy" 0 $(again | grep -c flutter_changed); check "the next build starts from your real files" 1 $(again | grep -c 'main=original extra=0')
+H=$T/hidden; mkdir -p "$H/android" "$H/keys dir" $H/tool/lib $H/.dart_tool $T/sdk5/bin $T/sdk5/packages/flutter_tools; print 'name: hidden' > $H/pubspec.yaml; print s > $H/android/key.properties; print s > "$H/keys dir/a.p8"; print s > $H/.env; print s > $H/.env.example; print 'plugins:\n  custom_lint: ^1.0.0\ninclude: package:rules/all.yaml' > $H/analysis_options.yaml; print 'analyzer:\n  plugins:\n    - old_plugin' > $H/tool/lib/all.yaml
+print '{"packages":[{"name":"rules","rootUri":"../tool","packageUri":"lib/"}]}' > $H/.dart_tool/package_config.json; print '# keys\nandroid/key.properties\nkeys dir\nnothing.txt' > $H/.pubjailhide
+print "#!/bin/sh\nfor d in . '$H'; do for f in android/key.properties 'keys dir/a.p8' .env; do cat \"\$d/\$f\" >/dev/null 2>&1 && echo \"saw \$f\"; done; done; exit 0" > $T/sdk5/bin/flutter; chmod +x $T/sdk5/bin/flutter
+O=$(cd $H && PUBJAIL_HOME=$T/home6 PATH=$T/sdk5/bin:$PATH $TOOL flutter build apk 2>&1)
+check "hidden files can't be read" 0 $(print -r -- $O | grep -c 'saw android/key\|saw keys'); check "other project files can" 2 $(print -r -- $O | grep -c 'saw .env')
+check "a readable secret file is named" 1 $(print -r -- $O | grep -c 'secret files in your project: [.]env[.] '); check "a useless hide line is named" 1 $(print -r -- $O | grep -c "nothing matches 'nothing.txt'"); check "editor plugins are named" 1 $(print -r -- $O | grep -c 'names them: custom_lint, old_plugin$')
 mkdir -p $T/home5/boxes/swap $T/keep; print x > $T/keep/file; for i in {1..40}; do mkdir -p $T/home5/boxes/swap/d$i; ln -s $T/keep $T/home5/boxes/swap/d$i/l; done
 /usr/bin/sandbox-exec -D TARGET=$T/home5/boxes/swap -f ${0:A:h:h}/lib/clean.sb /bin/rm -rf $T/keep/file $T/home5/boxes/swap 2>/dev/null
 check "clean can only delete its own folder" x "$(cat $T/keep/file 2>/dev/null)"; [[ -e $T/home5/boxes/swap ]]; check "clean deletes that folder" 1 $?
 mkdir -p $T/fetch/x $T/fetch/dart; cp /bin/echo $T/fetch/dart/dart; codesign -f -s - $T/fetch/dart/dart 2>/dev/null; print x > $T/fetch/x/f; cp /bin/echo $T/fetch/x/planted; codesign -f -s - $T/fetch/x/planted 2>/dev/null
 fetching() { /usr/bin/sandbox-exec -D W=$T/hole -D X=$T/fetch/x -D SDK=$T/hole -D SHIM=$T/hole -D DEV=$(/usr/bin/xcode-select -p) -D UT=$T/fetch/x -D ST=$T/fetch/x -D PROXY=1 -D TRUST=1 -D FETCH=1 -D DART=$T/fetch/dart -f $HERE/../lib/sandbox.sb "$@" >/dev/null 2>&1; print $?; }
 check "package download: the package tool starts" 0 $(fetching $T/fetch/dart/dart hi); check "package download: chmod starts" 0 $(fetching /bin/chmod 600 $T/fetch/x/f)
-check "package download: a shell does not start" 71 $(fetching /bin/sh -c true); check "package download: a planted program does not start" 71 $(fetching $T/fetch/x/planted hi); check "package download: python does not start" 71 $(fetching $PY -c 1)
+check "package download: git's shell starts" 0 $(fetching /bin/sh -c true); check "package download: that shell can't start other programs" 126 $(fetching /bin/sh -c /usr/bin/true); check "package download: a planted program does not start" 71 $(fetching $T/fetch/x/planted hi); check "package download: python does not start" 71 $(fetching $PY -c 1)
 mkdir -p $T/home5/boxes/locked; print x > $T/home5/boxes/locked/f; chflags uchg $T/home5/boxes/locked/f; (cd $T/hole && PUBJAIL_HOME=$T/home5 $TOOL clean --all >/dev/null 2>&1); [[ -e $T/home5/boxes ]]; check "clean deletes locked files" 1 $?
 check "clean never deletes outside a sandbox" 0 $(grep -c 'rm -rf "\${TARGET\|rm -rf "\${SHARED' ${0:A:h:h}/bin/pubjail)
 check "shared Xcode files allowed: only the reviewed list" "$(cat ${0:A:h}/shared-xcode-files.txt)" "$(grep 'param "ST"' ${0:A:h:h}/lib/sandbox.sb)"
@@ -262,6 +283,6 @@ $TOOL flutter doctor >/dev/null 2>&1; check "other commands are refused" 2 $?
 (cd $T/empty && $TOOL clean --all >/dev/null); [[ -e $T/home/boxes ]]; check "clean --all deletes the rest" 1 $?
 [[ -e $T/home/store ]]; check "clean --all deletes shared downloads" 1 $?
 check "clean removes private temp folders" 0 $(print -rl -- $(getconf DARWIN_USER_TEMP_DIR)/pubjail-${TWO}(N) | grep -c .)
-check "lock is released" changes.txt,port,proxy.log "$(ls $T/home/state | paste -sd, -)"
+check "lock is released" changes.txt,hidden.json,port,proxy.log,sandbox.sb "$(ls $T/home/state | paste -sd, -)"
 check "project survives clean" 'name: one' "$(cat $T/one/pubspec.yaml)"
 exit $FAILED

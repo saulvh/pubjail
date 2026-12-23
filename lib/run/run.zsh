@@ -54,7 +54,7 @@ run_app() {
 
   tools=($SDK/build-tools/*(/nOn))
   (( $#tools )) || die "no Android build-tools in $SDK"
-  APP_ID=$(jail $tools[1]/aapt2 dump packagename $apk) || die "could not read the app's id"
+  APP_ID=$(jail $tools[1]/aapt2 dump packagename $apk 2>/dev/null) || die "could not read the app's id"
   if [[ ! $APP_ID =~ '^[A-Za-z][A-Za-z0-9_]*([.][A-Za-z][A-Za-z0-9_]*)+$' ]]; then APP_ID=; die "the built app has an invalid id"; fi
   jail /bin/cat $apk > $STATE/run.apk || die "could not read the built app"
   print -u2 -r -- "pubjail: installing $APP_ID on $DEVICE"
@@ -78,6 +78,9 @@ run_app() {
   [[ -n $line ]] || die "the app started but did not open its debug connection"
   local url=${line##*http://127.0.0.1:}
   local device_port=${url%%/*} token=${${url#*/}%/}
+  local uid; uid=$($ADB -s $DEVICE shell cmd package list packages -U $APP_ID </dev/null | tr -d '\r' | sed -n "s/^package:${APP_ID//./[.]} uid:\([0-9]*\)\$/\1/p")
+  [[ $uid = <10000-> ]] || die "could not check who owns the app's debug connection"
+  $ADB -s $DEVICE shell cat /proc/net/tcp /proc/net/tcp6 </dev/null | tr -d '\r' | awk -v p=$(printf ':%04X' $device_port) -v u=$uid '$4 == "0A" && substr($2, length($2) - 4) == p { n++; if ($8 != u) bad = 1 } END { exit !(n && !bad) }' || die "the app's debug connection does not belong to the app"
   HOST_PORT=$($ADB -s $DEVICE forward tcp:0 tcp:$device_port </dev/null)
   if [[ $HOST_PORT != <1024-65535> ]]; then HOST_PORT=; die "could not connect to the app"; fi
 
@@ -94,5 +97,5 @@ run_app() {
   command=(/usr/bin/env ANDROID_HOME=$X/run/sdk NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 flutter run -d $DEVICE --use-application-binary=$apk --no-dds --no-devtools "${OPTIONS[@]//$W/$P}")
   if [[ -t 0 ]]; then TTY=$(stty -g <&0); stty -icanon -echo min 1 time 0 <&0; fi
   KEYS=keys
-  package $PYTHON -I $ROOT/lib/run/sync.py $W $P $X/copied.json $command
+  package $PYTHON -I $ROOT/lib/run/sync.py $W $P $X/copied.json "$(cat $STATE/hidden.json)" $command
 }

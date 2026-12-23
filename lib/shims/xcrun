@@ -1,8 +1,19 @@
 #!/bin/sh
 case " $* " in
+  *" xcodebuild "*" -resolvePackageDependencies "*|*" xcodebuild "*" -list "*)
+    LOG=$(mktemp "$PUBJAIL_BOX/tmp/packages.XXXXXX") || exit 1
+    TRIED=
+    while :; do
+      /usr/bin/xcrun "$@" -packageCachePath "$PUBJAIL_BOX/spm-cache" -IDEPackageSupportDisableManifestSandbox=1 -IDEPackageSupportDisablePluginExecutionSandbox=1 -IDEPackageSupportDisablePackageSandbox=1 2>"$LOG"
+      CODE=$?
+      URLS=$(sed -n "s/.*failed downloading '\(https:[^' ]*\)' which is required by binary target.*/\1/p" "$LOG" | sort -u)
+      if [ $CODE = 0 ] || [ -z "$URLS" ] || [ "$URLS" = "$TRIED" ]; then cat "$LOG" >&2; rm -f "$LOG"; exit $CODE; fi
+      TRIED=$URLS
+      printf '%s\n' "$URLS" | /usr/bin/xargs -P 4 -n 1 "$(dirname "$0")/swift-binary" >&2
+    done ;;
   *" -showBuildSettings "*) exec /usr/bin/xcrun "$@" -packageCachePath "$PUBJAIL_BOX/spm-cache" -IDEPackageSupportDisableManifestSandbox=1 -IDEPackageSupportDisablePluginExecutionSandbox=1 -IDEPackageSupportDisablePackageSandbox=1 ;;
-  *" -list "*|*" -version "*) exec /usr/bin/xcrun "$@" ;;
-  *" xcodebuild "*" -scheme "*) exec /usr/bin/xcrun "$@" -derivedDataPath "$PUBJAIL_BOX/dd" -packageCachePath "$PUBJAIL_BOX/spm-cache" -IDEPackageSupportDisableManifestSandbox=1 -IDEPackageSupportDisablePluginExecutionSandbox=1 -IDEPackageSupportDisablePackageSandbox=1 ;;
+  *" -version "*) exec /usr/bin/xcrun "$@" ;;
+  *" xcodebuild "*" -scheme "*) exec /usr/bin/xcrun "$@" -derivedDataPath "$PUBJAIL_BOX/dd" DISABLE_XCFRAMEWORK_SIGNATURE_VALIDATION=YES -packageCachePath "$PUBJAIL_BOX/spm-cache" -IDEPackageSupportDisableManifestSandbox=1 -IDEPackageSupportDisablePluginExecutionSandbox=1 -IDEPackageSupportDisablePackageSandbox=1 ;;
   *" xcodebuild "*) exec /usr/bin/xcrun "$@" -packageCachePath "$PUBJAIL_BOX/spm-cache" -IDEPackageSupportDisableManifestSandbox=1 -IDEPackageSupportDisablePluginExecutionSandbox=1 -IDEPackageSupportDisablePackageSandbox=1 ;;
 esac
 exec /usr/bin/xcrun "$@"

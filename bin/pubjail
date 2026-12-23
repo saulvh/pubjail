@@ -61,9 +61,9 @@ if [[ $1 = clean ]]; then
   [[ -L $TARGET ]] && die "$TARGET is a symlink; delete it"
   if [[ ${2:-} = --all ]]; then stop_leftovers $BASE/boxes/*(N/); else stop_leftovers $X; fi || die "a leftover build process is still running"
   for D in $BASE/boxes/*(N:t); do
-    [[ ${2:-} = --all || $D = ${KEY[1,16]} ]] && erase "${SHARED:?}/pubjail-${D:?}" 2>/dev/null
+    [[ ${2:-} = --all || $D = ${KEY[1,16]} ]] && erase "${SHARED:?}/pubjail-${D:?}" || print -u2 -r -- "pubjail: macOS did not let $SHARED/pubjail-$D be deleted completely"
   done
-  [[ ${2:-} = --all ]] && rm -rf "${BASE:?}/store" "${BASE:?}/flutter-copies"
+  [[ ${2:-} = --all ]] && rm -rf "${BASE:?}/store" "${BASE:?}/flutter-copies" "${BASE:?}/packages"
   if [[ -e $TARGET || -L $TARGET ]]; then
     erase $TARGET || die "could not delete $TARGET"
     print -r -- "pubjail: deleted $TARGET"
@@ -95,6 +95,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
+trap 'exit 141' PIPE
 
 [[ $COMMAND = run ]] && run_parse "$@"
 
@@ -131,6 +132,12 @@ if [[ ! -e $X/flutter || "$(sed 1d $NOTE 2>/dev/null)" != $SOURCE || ${KINDS[(Ie
   KINDS=(${(u)KINDS} $KIND); PREPARE=1
 fi
 
+/usr/bin/python3 -I $ROOT/lib/notice.py $W $STATE/hidden.json >&2 || die "could not check the project"
+/usr/bin/python3 -I -c 'import json,os,sys
+rules,hidden,project=sys.argv[1:]
+q=lambda p:chr(34)+p.replace(chr(92),chr(92)*2).replace(chr(34),chr(92)+chr(34))+chr(34)
+print(open(rules).read()+"".join(f"(deny file-read* (subpath {q(os.path.join(project,n))}))"+chr(10) for n in json.load(open(hidden))))' $ROOT/lib/sandbox.sb $STATE/hidden.json $W > $STATE/sandbox.sb || die "could not write the sandbox rules"
+
 rm -f $STATE/port
 /usr/bin/python3 -I $ROOT/lib/proxy.py $ROOT/allow.txt $BASE/allow.txt $STATE/proxy.log $STATE/port $BASE/store </dev/null &
 PROXY_PID=$!
@@ -149,11 +156,11 @@ E=(
   CP_HOME_DIR=$X/pods-home CP_CACHE_DIR=$X/pods-cache COCOAPODS_DISABLE_STATS=1
   SWIFTPM_MODULECACHE_OVERRIDE=$X/modcache CLANG_MODULE_CACHE_PATH=$X/modcache
   SWIFTPM_DISABLE_SANDBOX=1 SWIFT_BUILD_USE_SANDBOX=0
-  FLUTTER_SUPPRESS_ANALYTICS=true GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 xcrun_nocache=1
+  FLUTTER_SUPPRESS_ANALYTICS=true GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_ALLOW_PROTOCOL=https:file xcrun_nocache=1
   https_proxy=$PROXY http_proxy=$PROXY HTTPS_PROXY=$PROXY HTTP_PROXY=$PROXY NO_PROXY=
 )
 sandbox() {
-  SANDBOX=(/usr/bin/env -i "${E[@]}" "$@" /usr/bin/sandbox-exec -D W=$W -D X=$X -D SDK=$SDK -D SHIM=$ROOT/lib/shims -D DEV=$DEV -D UT=$UT -D ST=$ST -D RUN=$ROOT/lib/run ${IPHONE:+-D} ${IPHONE:+IPHONE=1} ${APP_PORT:+-D} ${APP_PORT:+APP=$APP_PORT} -D PROXY=$PORT -f $ROOT/lib/sandbox.sb)
+  SANDBOX=(/usr/bin/env -i "${E[@]}" "$@" /usr/bin/sandbox-exec -D W=$W -D X=$X -D SDK=$SDK -D SHIM=$ROOT/lib/shims -D DEV=$DEV -D UT=$UT -D ST=$ST -D RUN=$ROOT/lib/run ${IPHONE:+-D} ${IPHONE:+IPHONE=1} ${APP_PORT:+-D} ${APP_PORT:+APP=$APP_PORT} -D PROXY=$PORT -f $STATE/sandbox.sb)
 }
 jail() { sandbox PATH=/usr/bin:/bin; ${SANDBOX[@]} "$@"; }
 fetch() {
@@ -162,11 +169,11 @@ fetch() {
 }
 prepare() {
   sandbox
-  /usr/bin/python3 -I $ROOT/lib/screen.py none ${SANDBOX[1,-3]} -D TRUST=1 ${SANDBOX[-2,-1]} "$@"
+  /usr/bin/python3 -I $ROOT/lib/screen.py none ${SANDBOX[1,-3]} -D TRUST=1 -D OPEN=1 ${SANDBOX[-2,-1]} "$@"
 }
 package() { sandbox; /usr/bin/python3 -I $ROOT/lib/screen.py $KEYS $SANDBOX "$@"; }
 
-jail /bin/sh -c 'cd "$1" && mkdir -p home tmp config android gradle pub pods-home pods-cache modcache spm-cache dd && mkdir -p "$2" && chmod 700 "$2"' sh $X $UT || die "could not prepare $X"
+jail /bin/sh -c 'cd "$1" && mkdir -p home tmp config android gradle pub pods-home pods-cache modcache spm-cache dd && mkdir -p "$2" && chmod 700 "$2" && rm -rf flutter/packages/flutter_tools/gradle/.gradle flutter/packages/flutter_tools/gradle/.kotlin flutter/packages/flutter_tools/gradle/build' sh $X $UT || die "could not prepare $X"
 jail /bin/sh -c 'rm -f "$1" && cat > "$1"' sh $X/gradle/gradle.properties <<PROPS || die "could not write Gradle settings"
 android.builder.sdkDownload=false
 systemProp.https.proxyHost=127.0.0.1
@@ -180,7 +187,7 @@ org.gradle.jvmargs=--add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.
 PROPS
 jail /bin/sh -c 'rm -rf "$1" && mkdir -p "$1" && cat > "$1/pubjail.gradle"' sh $X/gradle/init.d < $ROOT/lib/mirror.gradle || die "could not write Gradle settings"
 
-jail $PYTHON -I $ROOT/lib/run/sync.py $W $P $X/copied.json || die "could not copy the project"
+jail $PYTHON -I $ROOT/lib/run/sync.py $W $P $X/copied.json "$(cat $STATE/hidden.json)" || die "could not copy the project"
 cd $P || die "could not open the project copy"
 if [[ ( $2 = run || ${3:-} = (apk|appbundle|aar) ) && -d android ]]; then
   jail /bin/sh -c 'rm -f android/gradlew && cat > android/gradlew && chmod 755 android/gradlew' < $ROOT/lib/gradlew || die "could not set up android/gradlew"
@@ -190,7 +197,15 @@ if [[ -x $DART/bin/dart ]]; then
     prepare $X/flutter/bin/flutter precache --no-universal ${KINDS/#/--} || die "could not download Flutter's files"
     stop_leftovers $X || die "a leftover process is still running"
   fi
-  fetch $DART/bin/dart --suppress-analytics pub get || die "could not download the packages"
+  FETCHED=$BASE/packages/${KEY[1,16]}; mkdir -p ${FETCHED:h}
+  WANTED=$(print -r -- $FLUTTER; find $P -name build -prune -o -name .dart_tool -prune -o -name Pods -prune -o -name ephemeral -prune -o -name .symlinks -prune -o -type f -name 'pubspec*' -print0 | sort -z | xargs -0 /usr/bin/shasum -a 256) || die "could not read the package lists"
+  if [[ -n $PREPARE || ! -f $P/.dart_tool/package_config.json || ! -f $P/pubspec.lock || "$(cat $FETCHED 2>/dev/null)" != $WANTED ]]; then
+    rm -f $FETCHED
+    jail /bin/sh -c 'rm -rf "$1/pub/git" "$1/pub/_temp"' sh $X || die "could not clear old package downloads"
+    stop_leftovers $X || die "a leftover process is still running"
+    fetch $DART/bin/dart --suppress-analytics pub get || die "could not download the packages"
+    print -r -- $WANTED > $FETCHED
+  fi
   jail /bin/sh -c 'touch pubspec.lock .dart_tool/package_config.json && cat > .dart_tool/version' < <(/usr/bin/python3 -I -c 'import json,sys; sys.stdout.write(json.load(open(sys.argv[1]))["frameworkVersion"])' $FLUTTER/bin/cache/flutter.version.json) || die "could not prepare the packages"
 fi
 [[ -z $PREPARE ]] || print -r -- "kinds: $KINDS

@@ -1,0 +1,8 @@
+#!/bin/sh
+D=$PUBJAIL_BOX/spm-cache/artifacts
+F=$D/$(printf %s "$1" | sed 's/[^A-Za-z0-9]/_/g')
+[ -f "$F" ] && exit 0
+mkdir -p "$D" && /usr/bin/curl -sS --fail --location --proto =https --retry 2 -x "$https_proxy" -o "$F.part" "$1" && mv "$F.part" "$F" && exit 0
+rm -f "$F.part"
+echo "pubjail: could not download $1" >&2
+exit 1
