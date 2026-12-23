@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0 (2026-12-23)
+
+**Linux**
+
+- pubjail now builds Android apps on Linux: `pubjail flutter build apk`, `appbundle` and `aar`. It uses bubblewrap, the sandbox tool that Flatpak uses.
+- The build doesn't see your home folder, your other programs or your network. It gets a private copy of the project, your `.git` folder, the Android SDK, Java and the download proxy.
+- GitHub's Ubuntu 24.04 machines test it on every push, with attack checks and a real app build.
+- `flutter run`, iPhone builds and packages with Rust parts don't work on Linux yet.
+- Two attack reviews were done before this release. The first found serious holes, which are fixed. The second found none.
+
+**Mac**
+
+- A hidden file that has a second name (a hard link) is no longer copied into the build folder under that name. Builds can still read it in your project, so pubjail still warns you.
+
 ## 0.4.1 (2026-12-23)
 
 Security update for `flutter run` on an iPhone. **Upgrade from 0.4.0 before you use it again.** Builds, and `flutter run` on Android, are not affected.
