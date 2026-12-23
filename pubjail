@@ -4,8 +4,26 @@ setopt no_unset pipe_fail
 ROOT=${0:A:h}
 die() { print -u2 -r -- "pubjail: $1"; exit 1; }
 
-[[ ${1:-} = flutter && ${2:-} = build ]] || die "usage: pubjail flutter build <target> [options]"
-[[ -f pubspec.yaml ]] || die "run this from a Flutter project folder (no pubspec.yaml here)"
+usage() {
+  print -r -- "pubjail: run flutter build inside the macOS sandbox (early experiment)
+
+Usage:
+  pubjail flutter build <target> [options]   build the project in this folder
+  pubjail clean                              delete this project's build folder
+  pubjail clean --all                        delete every project's build folder
+  pubjail --help                             show this help
+
+Build folders: ${PUBJAIL_HOME:-$HOME/.pubjail}/boxes
+Allowed sites: $ROOT/allow.txt"
+}
+
+case "$*" in
+  -h|--help|help) usage; exit 0 ;;
+  clean|"clean --all") ;;
+  "flutter build "*) ;;
+  *) usage >&2; exit 2 ;;
+esac
+[[ $* = "clean --all" || -f pubspec.yaml ]] || die "run this from a Flutter project folder (no pubspec.yaml here)"
 
 W=$(pwd -P)
 SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}; SDK=${SDK:A}
@@ -15,7 +33,8 @@ mkdir -p $BASE/state || die "cannot create $BASE"
 BASE=${BASE:A}; STATE=$BASE/state
 KEY=$(print -rn -- $W | /usr/bin/shasum -a 256) || die "could not name the build folder"
 X=$BASE/boxes/${KEY[1,16]}
-UT=$(getconf DARWIN_USER_TEMP_DIR); UT=${UT%/}; UT=${UT:A}
+UT=$X/tmp
+if [[ ${3:-} = (ios|ipa|ios-framework) ]]; then UT=$(getconf DARWIN_USER_TEMP_DIR); UT=${UT%/}; UT=${UT:A}; fi
 
 if ! mkdir $STATE/lock 2>/dev/null; then
   OLD=$(cat $STATE/lock/pid 2>/dev/null)
@@ -23,6 +42,18 @@ if ! mkdir $STATE/lock 2>/dev/null; then
   die "a previous run was interrupted; delete $STATE/lock to continue"
 fi
 print $$ > $STATE/lock/pid
+
+if [[ $1 = clean ]]; then
+  trap 'rm -rf "${STATE:?}/lock"' EXIT
+  TARGET=$X; [[ ${2:-} = --all ]] && TARGET=$BASE/boxes
+  if [[ -e $TARGET || -L $TARGET ]]; then
+    rm -rf "${TARGET:?}" || die "could not delete $TARGET"
+    print -r -- "pubjail: deleted $TARGET"
+  else
+    print -r -- "pubjail: nothing to delete"
+  fi
+  exit 0
+fi
 
 PROXY_PID=; SWAPPED=
 cleanup() {
@@ -68,7 +99,7 @@ E=(
   HOME=$X/home CFFIXED_USER_HOME=$X/home TMPDIR=$X/tmp/ XDG_CONFIG_HOME=$X/config
   PUBJAIL_BOX=$X PUBJAIL_PORT=$PORT
   JAVA_HOME=$STUDIO_JAVA ANDROID_HOME=$SDK ANDROID_USER_HOME=$X/android
-  "JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true -Duser.home=$X/home"
+  "JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true -Duser.home=$X/home -Djava.io.tmpdir=$X/tmp"
   GRADLE_USER_HOME=$X/gradle GRADLE_MACOS_SANDBOX=off PUB_CACHE=$X/pub
   CP_HOME_DIR=$X/pods-home CP_CACHE_DIR=$X/pods-cache COCOAPODS_DISABLE_STATS=1
   SWIFTPM_MODULECACHE_OVERRIDE=$X/modcache CLANG_MODULE_CACHE_PATH=$X/modcache
