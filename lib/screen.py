@@ -1,13 +1,17 @@
-import codecs,os,re,select,signal,subprocess,sys,time
+import codecs,ctypes,os,re,select,signal,subprocess,sys,time
 keys=sys.argv[1]=='keys'; command=sys.argv[2:]
 CODES=re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x07\x0b\x0c\x0e-\x1f\x7f-\x9f]')
-child=subprocess.Popen(command,stdin=subprocess.PIPE if keys else subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
+if sys.platform=='linux': ctypes.CDLL(None).prctl(1,signal.SIGTERM)
+if os.environ.get('PUBJAIL_PARENT',str(os.getppid()))!=str(os.getppid()): sys.exit(1)
+STOPS=(signal.SIGINT,signal.SIGTERM,signal.SIGHUP); signal.pthread_sigmask(signal.SIG_BLOCK,STOPS)
+child=subprocess.Popen(command,stdin=subprocess.PIPE if keys else subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True,close_fds=sys.platform=='darwin',preexec_fn=lambda:signal.pthread_sigmask(signal.SIG_UNBLOCK,STOPS))
 stops=[]
 def stop(number,frame):
     stops.append(time.monotonic())
     try: os.killpg(child.pid,signal.SIGKILL if len(stops)>2 else number)
     except ProcessLookupError: pass
-for n in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP): signal.signal(n,stop)
+for n in STOPS: signal.signal(n,stop)
+signal.pthread_sigmask(signal.SIG_UNBLOCK,STOPS)
 outputs={p.fileno():(t,codecs.getincrementaldecoder('utf-8')('replace')) for p,t in ((child.stdout,1),(child.stderr,2))}
 inputs=[0] if keys else []; terminal=keys and os.isatty(0)
 ended=None

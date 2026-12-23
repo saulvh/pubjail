@@ -1,0 +1,203 @@
+#!/usr/bin/python3 -I
+import fcntl,glob,hashlib,json,os,platform,pwd,re,select,shutil,signal,stat,subprocess,sys,tempfile,time
+ROOT=os.path.dirname(os.path.dirname(os.path.realpath(__file__))); sys.dont_write_bytecode=True; sys.path.insert(0,ROOT+'/lib/linux')
+from calls import rules
+VERSION=re.search(r'^VERSION=(\S+)',open(ROOT+'/bin/pubjail').read(),re.M)[1]
+HOME=os.path.expanduser('~'); BASE=os.environ.get('PUBJAIL_HOME') or HOME+'/.pubjail'
+TARGETS=('apk','appbundle','aar')
+def die(m): sys.exit('pubjail: '+m)
+def say(m): print('pubjail: '+m,file=sys.stderr,flush=True)
+def usage(): return f'''pubjail: run flutter build inside a Linux sandbox (early experiment)
+
+Usage:
+  pubjail flutter build <apk|appbundle|aar> [options]   build the project in this folder
+  pubjail doctor                                        check what builds need
+  pubjail clean                                         delete this project's build folder
+  pubjail clean --all                                   delete every project's build folder and shared downloads
+  pubjail --help                                        show this help
+  pubjail --version                                     show the version
+
+Build folders: {BASE}/boxes
+Allowed sites: {ROOT}/allow.txt
+Your own allowed sites: {BASE}/allow.txt'''
+def which(n):
+    p=shutil.which(n); return p and os.path.realpath(p)
+def flutter():
+    p=which('flutter')
+    if not p: return None,'flutter is not on PATH'
+    f=os.path.dirname(os.path.dirname(p))
+    return (f,'') if os.path.isdir(f+'/packages/flutter_tools') else (None,'flutter on your PATH is a launcher (for example from snap), not a Flutter folder. Put the real Flutter\'s bin folder first on your PATH')
+def sdk():
+    for p in (os.environ.get('ANDROID_HOME'),os.environ.get('ANDROID_SDK_ROOT'),HOME+'/Android/Sdk'):
+        if p and os.path.isdir(p+'/platforms'): return os.path.realpath(p)
+def java():
+    found=which('java')
+    for p in (os.environ.get('JAVA_HOME'),HOME+'/android-studio/jbr','/opt/android-studio/jbr','/usr/local/android-studio/jbr','/snap/android-studio/current/jbr',found and os.path.dirname(os.path.dirname(found))):
+        if p and os.path.isfile(p+'/bin/javac'): return os.path.realpath(p)
+def trial():
+    try: r=subprocess.run(['/usr/bin/bwrap','--unshare-all','--ro-bind','/','/','/usr/bin/true'],stdin=subprocess.DEVNULL,capture_output=True,text=True)
+    except FileNotFoundError: return 'bubblewrap is missing. Install the package called bubblewrap'
+    if r.returncode: return 'Linux did not allow a sandbox ('+r.stderr.strip()[-200:]+'). Ubuntu 24.04 and later may need an AppArmor rule for this: see "Linux" in the README'
+def outside(p,parents): return not any(p==q or p.startswith(q.rstrip('/')+'/') for q in parents)
+class Box:
+    def __init__(self,project):
+        self.w=project; self.key=hashlib.sha256(project.encode()).hexdigest()[:16]; self.x=f'{BASE}/boxes/{self.key}'; self.p=self.x+'/project'; self.proxy=None
+    def command(self,*c,whole=False,trusted=False):
+        for n in (f'{BASE}/boxes',self.x):
+            if os.path.islink(n) or not os.path.isdir(n): die(f'{n} is not a normal folder; delete it')
+        x=self.x; user=pwd.getpwuid(os.getuid()).pw_name
+        a=['/usr/bin/bwrap','--unshare-all','--die-with-parent','--new-session','--hostname','pubjail','--cap-drop','ALL','--clearenv','--proc','/proc','--dev','/dev','--ro-bind','/usr','/usr']
+        if '--disable-userns' in subprocess.run(['/usr/bin/bwrap','--help'],capture_output=True,text=True).stdout: a+=['--unshare-user','--disable-userns']
+        for n in ('/bin','/sbin','/lib','/lib32','/lib64','/libx32'):
+            if os.path.islink(n): a+=['--symlink',os.readlink(n),n]
+            elif os.path.isdir(n): a+=['--ro-bind',n,n]
+        for n in ('ssl','pki','ca-certificates','ca-certificates.conf','crypto-policies','alternatives','ld.so.cache','ld.so.conf','ld.so.conf.d','localtime',*(os.path.basename(p) for p in glob.glob('/etc/java*'))): a+=['--ro-bind-try','/etc/'+n,'/etc/'+n]
+        for n,t in (('passwd',f'{user}:x:{os.getuid()}:{os.getgid()}::{x}/home:/bin/sh\n'),('group',f'{user}:x:{os.getgid()}:\n'),('hosts','127.0.0.1 localhost pubjail\n::1 localhost\n'),('nsswitch.conf','passwd: files\ngroup: files\nhosts: files\n')): a+=['--ro-bind-data',str(self.text(t)),'/etc/'+n]
+        a+=['--bind',x,x,'--symlink',x+'/tmp','/tmp','--ro-bind',ROOT+'/lib','/run/pubjail/lib','--ro-bind',f'{BASE}/state/proxy','/run/pubjail/proxy']
+        for p in (self.sdk,self.java):
+            if outside(p,['/usr']): a+=['--ro-bind',p,p]
+        if whole: a+=['--ro-bind',self.w,self.w]
+        elif os.path.isdir(self.w+'/.git') and not os.path.islink(self.w+'/.git'):
+            a+=['--dir',self.w+'/.git']
+            for n in sorted(os.listdir(self.w+'/.git')):
+                p=f'{self.w}/.git/{n}'; m=os.lstat(p).st_mode
+                if stat.S_ISREG(m) or stat.S_ISDIR(m): a+=['--ro-bind-try',p,p]
+        proxy='http://127.0.0.1:3128'; options=f'-Djava.net.preferIPv4Stack=true -Duser.home={x}/home -Djava.io.tmpdir={x}/tmp -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=3128 -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=3128'
+        e=dict(PATH=('' if trusted else x+'/flutter/bin:')+'/usr/bin:/bin:/usr/sbin:/sbin',LANG='C.UTF-8',USER=user,LOGNAME=user,TERM='dumb',SHELL='/bin/sh',HOME=x+'/home',TMPDIR=x+'/tmp',XDG_CONFIG_HOME=x+'/config',JAVA_HOME=self.java,ANDROID_HOME=self.sdk,ANDROID_USER_HOME=x+'/android',JAVA_TOOL_OPTIONS=options,GRADLE_USER_HOME=x+'/gradle',PUB_CACHE=x+'/pub',FLUTTER_SUPPRESS_ANALYTICS='true',GIT_CONFIG_GLOBAL='/dev/null',GIT_TERMINAL_PROMPT='0',GIT_ALLOW_PROTOCOL='https:file')
+        e.update({n:proxy for n in ('https_proxy','http_proxy','HTTPS_PROXY','HTTP_PROXY')}); e.update(NO_PROXY='',no_proxy='')
+        for k,v in e.items(): a+=['--setenv',k,v]
+        return a+['--seccomp',str(self.text(rules())),'--remount-ro','/','--chdir',self.p if os.path.isdir(self.p) and not whole else x,'--','/usr/bin/python3','-I','/run/pubjail/lib/linux/inside.py',*c]
+    def text(self,t):
+        f=os.memfd_create('pubjail'); os.write(f,t if isinstance(t,bytes) else t.encode()); os.lseek(f,0,0); os.set_inheritable(f,True); self.files.append(f); return f
+    def run(self,*c,whole=False,trusted=False):
+        self.files=[]; ready,told=os.pipe(); os.set_inheritable(told,True)
+        try:
+            a=self.command(*c,whole=whole,trusted=trusted); a[1:1]=['--info-fd',str(told)]
+            a=['/usr/bin/python3','-I',ROOT+'/lib/screen.py','none',*a]
+            p=subprocess.Popen(a,pass_fds=[*self.files,told],stdin=subprocess.DEVNULL,env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','PUBJAIL_PARENT':str(os.getpid())}); os.close(told); told=-1; inside=-1; text=b''
+            try:
+                while part:=os.read(ready,4096):
+                    text+=part
+                    if text.rstrip().endswith(b'}'): break
+                inside=self.first(text); return p.wait()
+            finally:
+                if p.poll() is None:
+                    p.terminate()
+                    try: p.wait(15)
+                    except subprocess.TimeoutExpired: p.kill(); p.wait()
+                if inside<0:
+                    while part:=os.read(ready,4096): text+=part
+                    inside=self.first(text)
+                if inside>=0:
+                    try: signal.pidfd_send_signal(inside,signal.SIGKILL)
+                    except ProcessLookupError: pass
+                    gone=select.select([inside],[],[],30)[0]; os.close(inside)
+                    if not gone: die('a build process is still running, so nothing was copied')
+        finally:
+            for f in (*self.files,ready,told):
+                if f>=0: os.close(f)
+    def first(self,text):
+        try: pid=json.loads(text)['child-pid']
+        except (ValueError,KeyError): return -1
+        try: return os.pidfd_open(pid)
+        except ProcessLookupError: return -1
+        except OSError as e: die(f'could not watch the build ({e}), so it was stopped')
+    def start_proxy(self):
+        path=f'{BASE}/state/proxy'
+        if os.path.lexists(path): os.remove(path)
+        self.proxy=subprocess.Popen(['/usr/bin/python3','-I',ROOT+'/lib/proxy.py',ROOT+'/allow.txt',BASE+'/allow.txt',BASE+'/state/proxy.log',path,BASE+'/store'],stdin=subprocess.DEVNULL,env={'PATH':'/usr/bin:/bin','PUBJAIL_UNIX':'1'})
+        for _ in range(100):
+            if os.path.exists(path): return
+            time.sleep(.1)
+        die('the download proxy did not start')
+    def erase(self,path):
+        if not os.path.lexists(path): return False
+        if os.path.islink(path) or not os.path.isdir(path): os.remove(path); return True
+        subprocess.run(['/usr/bin/chmod','-R','u+rwX','--',path],stderr=subprocess.DEVNULL)
+        if subprocess.run(['/usr/bin/rm','-rf','--',path]).returncode: die(f'could not delete {path}')
+        return True
+def refused():
+    try: sites=sorted({m[1] for l in open(BASE+'/state/proxy.log') if (m:=re.fullmatch(r'DENY ([a-z0-9-]+(?:\.[a-z0-9-]+)+):443\n',l))})[:5]
+    except OSError: sites=[]
+    if sites: say(f'the build asked for sites that are not allowed: {", ".join(sites)}. If it needs one and you trust it, add its name to {BASE}/allow.txt')
+def build(args):
+    if args[2] not in TARGETS: die(f'on Linux, pubjail builds {", ".join(TARGETS)} so far')
+    trouble=trial()
+    if trouble: die(trouble)
+    source,trouble=flutter()
+    if not source: die(trouble)
+    b=Box(os.path.realpath('.')); b.sdk=sdk(); b.java=java()
+    if not b.sdk: die('no Android SDK found; set ANDROID_HOME')
+    if not b.java: die('no Java found; install Android Studio or a JDK, or set JAVA_HOME')
+    for p in (b.sdk,b.java,ROOT):
+        if not outside(HOME,[p]) or not outside(b.w,[p]): die(f'{p} contains your own files, so it cannot be opened to a build')
+    outputs=['build/app/outputs','build/host/outputs']; rest=args[3:]
+    for i,a in enumerate(rest):
+        n,_,v=a.partition('=')
+        if n in ('--split-debug-info','--output','--output-dir','-o'):
+            v=v or (rest[i+1] if i+1<len(rest) else ''); v=os.path.relpath(os.path.join(b.w,v),b.w)
+            if v=='.' or v=='..' or v.startswith('../'): die(f'{n} must be a folder inside your project')
+            outputs.append(v)
+    state=BASE+'/state'; hidden=f'{state}/hidden.json'; note=f'{BASE}/flutter-copies/{b.key}'
+    if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/notice.py',b.w,hidden],stdout=sys.stderr).returncode: die('could not check the project')
+    names=json.load(open(hidden)); old=f'{BASE}/hidden/{b.key}'; os.makedirs(os.path.dirname(old),exist_ok=True); os.makedirs(os.path.dirname(note),exist_ok=True)
+    try: before=set(json.load(open(old)))
+    except (OSError,ValueError): before=set()
+    stamp=source+'\n'+''.join(open(p).read() for p in (source+'/bin/internal/engine.version',source+'/bin/cache/flutter.version.json',source+'/bin/cache/engine.stamp') if os.path.isfile(p))
+    fresh=not os.path.isdir(b.x+'/flutter') or not os.path.isfile(note) or open(note).read()!=stamp
+    if set(names)-before and not fresh: say('you hid more files, so this build starts from a new build folder'); fresh=True
+    if fresh:
+        if os.path.isfile(note): os.remove(note)
+        say(f'copying Flutter from {source}'); b.erase(b.x); os.makedirs(b.x)
+        if subprocess.run(['/usr/bin/cp','-a','--reflink=auto',source,b.x+'/flutter']).returncode: die('could not copy Flutter')
+        for n in ('home','tmp','config','android','gradle','pub'): os.mkdir(f'{b.x}/{n}')
+        with open(note,'w') as f: f.write(stamp)
+    with open(old,'w') as f: json.dump(names,f)
+    b.start_proxy(); code=1; listed=False
+    try:
+        props='android.builder.sdkDownload=false\n'+''.join(f'systemProp.{s}.proxyHost=127.0.0.1\nsystemProp.{s}.proxyPort=3128\n' for s in ('http','https'))+'systemProp.http.nonProxyHosts=\norg.gradle.daemon=false\nkotlin.compiler.execution.strategy=in-process\n'
+        if b.run('/bin/sh','-c','cd "$1" && for d in home tmp config android gradle pub; do [ -d "$d" ] && [ ! -L "$d" ] || rm -rf "$d"; done && rm -rf copied.json gradle/init.d gradle/gradle.properties && mkdir -p home tmp config android gradle/init.d pub && printf %s "$2" > gradle/gradle.properties && cp /run/pubjail/lib/mirror.gradle gradle/init.d/pubjail.gradle','sh',b.x,props,trusted=True): die('could not write Gradle settings')
+        if b.run('/usr/bin/python3','-I','/run/pubjail/lib/run/sync.py',b.w,b.p,b.x+'/copied.json',json.dumps(names),whole=True,trusted=True): die('could not copy the project')
+        if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/changes.py','before',b.p,state+'/before.json']).returncode: die('could not list the project files')
+        listed=True; code=b.run(*[re.sub(re.escape(b.w)+r'(?![A-Za-z0-9._-])',lambda _:b.p,a) for a in args])
+    finally:
+        b.proxy.kill(); b.proxy.wait()
+        if listed and subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/changes.py','after',b.p,state+'/before.json',state+'/changes.txt'],stdout=sys.stderr).returncode: say('could not list the changed project files')
+    if code: refused(); return code
+    return subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/collect.py',BASE,b.key,b.w,*[o for o in outputs if o]]).returncode
+def doctor():
+    bad=False
+    def row(good,name,fix=''):
+        nonlocal bad
+        print(f'  {"ok   " if good else "FIX  "} {name}')
+        if not good: print('        '+fix); bad=True
+    t=trial(); row(not t,'Linux sandbox (bubblewrap)',t or ''); f,t=flutter(); row(f,f'Flutter at {f}' if f else 'Flutter',t)
+    s=sdk(); row(s,f'Android SDK at {s}' if s else 'Android SDK','Install it with Android Studio, or set ANDROID_HOME'); j=java(); row(j,f'Java at {j}' if j else 'Java','Install Android Studio or a JDK, or set JAVA_HOME')
+    if s: row(os.path.isfile(s+'/licenses/android-sdk-license'),'Android SDK licenses','Run: flutter doctor --android-licenses')
+    free=shutil.disk_usage(HOME).free>>30; row(free>=10,f'{free} GB of disk space free','Free up space; a first build can take several GB')
+    print('\nAndroid builds: '+('not ready' if bad else 'ready')); return bad
+def main(args):
+    if args in (['-h'],['--help'],['help']): print(usage()); return 0
+    if args==['--version']: print('pubjail '+VERSION); return 0
+    if args[:2]==['flutter','run']: die('flutter run does not work on Linux yet; use pubjail flutter build apk')
+    known=args in (['doctor'],['clean'],['clean','--all']) or len(args)>2 and args[:2]==['flutter','build']
+    if not known: print(usage(),file=sys.stderr); return 2
+    if platform.machine()!='x86_64': die('on Linux, pubjail needs a 64-bit Intel or AMD machine')
+    if os.getuid()==0: die('do not run pubjail as root')
+    if args==['doctor']: return doctor()
+    if args!=['clean','--all'] and not os.path.isfile('pubspec.yaml'): die('run this from a Flutter project folder (no pubspec.yaml here)')
+    global BASE; os.makedirs(BASE+'/state',mode=0o700,exist_ok=True); os.chmod(BASE,0o700); BASE=os.path.realpath(BASE)
+    lock=open(BASE+'/state/lock','w')
+    try: fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except OSError: die('another pubjail build is running')
+    if args[0]=='clean':
+        b=Box(os.path.realpath('.')); done=False
+        for p in ([f'{BASE}/{n}' for n in ('boxes','store','flutter-copies','hidden')] if args[1:] else [b.x]):
+            if b.erase(p): say('deleted '+p); done=True
+        if not done: say('nothing to delete')
+        return 0
+    return build(args)
+def leave(n,_): signal.signal(n,signal.SIG_IGN); sys.exit(128+n)
+for n in (signal.SIGTERM,signal.SIGHUP): signal.signal(n,leave)
+try: sys.exit(main(sys.argv[1:]))
+except KeyboardInterrupt: sys.exit(130)

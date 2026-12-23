@@ -76,7 +76,7 @@ def linked(p):
     except OSError: return False
     return stat.S_ISREG(s.st_mode) and s.st_nlink>1
 twice={os.path.relpath(f,project) for h in hidden for f in files(os.path.join(project,h)) if linked(f)}
-if twice: print(f'pubjail: WARNING: these hidden files have a second name (a hard link), and package code can still read them there: {show(twice)}')
+if twice and sys.platform=='darwin': print(f'pubjail: WARNING: these hidden files have a second name (a hard link), and package code can still read them there: {show(twice)}')
 if plugins: print(f'pubjail: WARNING: your editor runs these packages outside pubjail, because analysis_options.yaml names them: {show(plugins)}')
 if rules:
     with open(rules,'w') as f: json.dump(hidden,f)

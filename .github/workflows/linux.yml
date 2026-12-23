@@ -1,0 +1,30 @@
+name: linux
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y bubblewrap apparmor-profiles
+      - run: sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/ && sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+      - run: make test
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y bubblewrap apparmor-profiles
+      - run: sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/ && sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+      - run: git clone -q --depth 1 -b 3.44.0 https://github.com/flutter/flutter.git "$HOME/flutter" && echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+      - run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$(sed -nE 's/.*ndkVersion: String = "([0-9.]+)".*/\1/p' "$HOME"/flutter/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt)" "cmake;3.22.1" > /dev/null
+      - run: flutter create "$HOME/app"
+      - run: make install PREFIX="$HOME/.local" && "$HOME/.local/bin/pubjail" doctor
+      - run: cd "$HOME/app" && time "$HOME/.local/bin/pubjail" flutter build apk --debug
+      - if: always()
+        run: grep -hE '^(DENY|ERR)' "$HOME/.pubjail/state/proxy.log" | sort | uniq -c | head -20; ls -l "$HOME"/app/build/app/outputs/flutter-apk
