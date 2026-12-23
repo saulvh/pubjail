@@ -30,6 +30,9 @@ The first run in each project copies your Flutter and downloads packages again. 
 
 ## Known limits
 
+- An earlier prototype built real iPhone and Android apps. This packaged version has only been tested with a stand-in Flutter script so far.
+- Package code can upload anything it can read to an allowed site such as `github.com`. That includes keys or `.env` files inside your project.
+- Package code can change other project files, such as build scripts, that may run later outside the sandbox.
 - iPhone builds can fail when sandboxed and normal builds run close together, because they share an Xcode helper.
 - Whether that shared helper weakens the sandbox is not settled.
 - Android builds are slower than normal ones.
