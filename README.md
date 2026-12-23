@@ -202,7 +202,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **Time:** in a test with new Android apps, the first build took 208 s before downloads were shared, and 108 s once another project had fetched the same files. Repeat builds of a small app took about 40 s.
 - **`pubjail flutter run`** was tested on one Android emulator with new apps. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
 - **`pubjail flutter run` on an iPhone** was tested on one iPhone 15 Pro with iOS 27.2.1, over Wi-Fi, with one new app. Install, logs, an edit with hot reload, hot restart and quit worked. The start took about 80 s.
-- **`make test`** runs 300 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
+- **`make test`** runs 308 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
 
@@ -234,7 +234,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - Builds started by pubjail 0.1.0 wrote into your project. pubjail stops once and tells you what to delete if it finds those files.
 - A file stays in the shared downloads (up to 10 GB) even if its site later removes it. `pubjail clean --all` empties them. A build can also tell from the speed of a download whether another project already fetched it.
 - The XCSSET test copies the steps above, not the whole malware. Its password theft and other parts were not tested.
-- Four rounds of attack tests were run, and every one found something serious, so other ways out may exist. No outside expert has reviewed the rules yet. Use the newest version: a bad package could get out of 0.1.0 and 0.2.0 completely.
+- Five rounds of attack tests were run, and every one found something serious, so other ways out may exist. No outside expert has reviewed the rules yet. Use the newest version: a bad package could get out of 0.1.0 and 0.2.0 completely, and out of 0.4.0 during `flutter run` on an iPhone.
 - A new Xcode version may use new temporary file names, which would make iPhone builds fail until the rules are updated.
 - Signing for the App Store, a physical Android phone and Intel Macs are untested. On an iPhone, flavors and apps with extensions are untested, and so is the faster start with Xcode's saved system files.
 - Apple has deprecated `sandbox-exec`, which pubjail depends on.

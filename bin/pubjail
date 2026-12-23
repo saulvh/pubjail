@@ -1,7 +1,7 @@
 #!/bin/zsh -f
 setopt no_unset pipe_fail
 
-VERSION=0.4.0
+VERSION=0.4.1
 ROOT=${0:A:h:h}
 die() { print -u2 -r -- "pubjail: $1"; exit 1; }
 

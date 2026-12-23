@@ -1,5 +1,5 @@
-import datetime,glob,hashlib,json,os,plistlib,pty,re,select,shutil,signal,socket,stat,subprocess,sys,tempfile,threading,time
-def fail(m): sys.exit('pubjail: '+m)
+import datetime,glob,hashlib,json,os,plistlib,pty,re,select,shutil,signal,socket,stat,struct,subprocess,sys,tempfile,threading,time
+def fail(m): sys.exit('pubjail: '+''.join(c for c in m if c.isprintable()))
 def run(*c,seconds=120,text=False):
     try: return subprocess.run(c,stdin=subprocess.DEVNULL,capture_output=True,text=text,timeout=seconds)
     except subprocess.TimeoutExpired: fail(f'{os.path.basename(c[0])} did not answer. If your Mac shows a question about your keychain or your iPhone asks to trust this computer, answer it and try again')
@@ -54,28 +54,69 @@ def sign(app,bundle,udid):
         inner=sorted((os.path.join(p,n) for p,ds,fs in os.walk(app) for n in ds+fs if n.endswith(('.framework','.dylib','.bundle'))),key=lambda x:-x.count('/'))
         for p in inner:
             if p.endswith('.bundle') and not os.path.exists(os.path.join(p,'Info.plist')): continue
-            r=run('/usr/bin/codesign','--force','--sign',key,'--timestamp=none','--generate-entitlement-der',p,text=True)
+            r=run('/usr/bin/codesign','--force','--sign',key,'--timestamp=none','--generate-entitlement-der',*(['--identifier',bundle+'.'+re.sub('[^A-Za-z0-9]+','-',os.path.basename(p))] if p.endswith('.dylib') else []),p,text=True)
             if r.returncode and not p.endswith('.bundle'): fail('could not sign the app: '+r.stderr.strip().split('\n')[-1][-200:])
         r=run('/usr/bin/codesign','--force','--sign',key,'--timestamp=none','--generate-entitlement-der','--entitlements',rights,app,text=True)
         if r.returncode: fail('could not sign the app: '+r.stderr.strip().split('\n')[-1][-200:])
     finally: shutil.rmtree(d)
 def tool(*c): return run('/usr/bin/xcrun',*c,text=True).stdout.strip()
-def allowed(project,bundle):
-    values=set()
+def settings(project):
+    known={'TARGET_NAME':set()}
     for p in glob.glob(os.path.join(glob.escape(project),'ios','*.xcodeproj','project.pbxproj'))+glob.glob(os.path.join(glob.escape(project),'ios','**','*.xcconfig'),recursive=True):
-        if '/Pods/' in p: continue
-        with open(p,encoding='utf-8',errors='replace') as f: values|={v.strip().strip('"') for v in re.findall(r'^\s*"?PRODUCT_BUNDLE_IDENTIFIER(?:\[[^\]\n]*\])?"?\s*=\s*([^;\n]+)',f.read(),re.M)}
-    for v in values:
-        parts=re.split(r'\$[({][^)}]*[)}]',v)
-        if parts[0].count('.')<1: continue
-        if re.fullmatch('[A-Za-z0-9.-]*'.join(re.escape(x) for x in parts),bundle): return True
-    return False
+        if '/Pods/' in p[len(project):]: continue
+        with open(p,encoding='utf-8',errors='replace') as f: text=f.read()
+        if p.endswith('.pbxproj'): known['TARGET_NAME']|={v.strip('"') for v in re.findall(r'isa = PBXNativeTarget;.*?\bname = ("[^"\n]*"|[^;\n]*);',text,re.S)}
+        for k,v in re.findall(r'^\s*"?([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]\n]*\])?"?\s*=\s*([^;\n]*)',text,re.M): known.setdefault(k,set()).add(v.strip().strip('"'))
+    return known
+def allowed(project,bundle):
+    known=settings(project); count=[0]
+    def expand(v,seen):
+        count[0]+=1
+        if count[0]>5000: return set()
+        m=re.search(r'\$\(([A-Za-z0-9_]+)(?::([a-z0-9]+))?\)|\$\{([A-Za-z0-9_]+)(?::([a-z0-9]+))?\}',v)
+        if not m: return {v}
+        name,how=m[1] or m[3],m[2] or m[4]; out=set()
+        for x in ({''} if name in seen else known.get(name) or {''}):
+            for y in expand(x,seen|{name}):
+                if how=='rfc1034identifier': y=re.sub(r'[^A-Za-z0-9.-]','-',y)
+                elif how=='lower': y=y.lower()
+                elif how: continue
+                out|=expand(v[:m.start()]+y+v[m.end():],seen)
+        return out
+    return any(bundle in expand(v,frozenset({'PRODUCT_BUNDLE_IDENTIFIER'})) for v in known.get('PRODUCT_BUNDLE_IDENTIFIER',()))
+def ios(p):
+    with open(p,'rb') as f:
+        def one(at):
+            f.seek(at); h=f.read(32); wide=h[:4]==b'\xcf\xfa\xed\xfe'
+            if not wide and h[:4]!=b'\xce\xfa\xed\xfe' or len(h)<32: return False
+            n,size=struct.unpack('<II',h[16:24]); f.seek(at+(32 if wide else 28)); c=f.read(min(size,1<<20)); at=0; found=False
+            for _ in range(min(n,10000)):
+                if at+12>len(c): return False
+                kind,step,value=struct.unpack_from('<III',c,at)
+                if kind==0x32:
+                    if value!=2: return False
+                    found=True
+                elif kind==0x25: found=True
+                elif kind in (0x24,0x2f,0x30): return False
+                if step<8: return False
+                at+=step
+            return found
+        h=f.read(8)
+        if h[:4] in (b'\xcf\xfa\xed\xfe',b'\xce\xfa\xed\xfe'): return one(0)
+        if h[:4] in (b'\xfe\xed\xfa\xce',b'\xfe\xed\xfa\xcf',b'\xca\xfe\xba\xbf'): return False
+        if h[:4]!=b'\xca\xfe\xba\xbe': return True
+        n=struct.unpack('>I',h[4:])[0]
+        if not 0<n<20: return False
+        parts=[struct.unpack('>5I',f.read(20))[2] for _ in range(n)]
+        return all(one(x) for x in parts)
 def check(app,project):
     if os.path.islink(app): fail('the built app is a link, so it was not installed')
     for d,ds,fs in os.walk(app):
         for n in ds+fs:
             m=os.lstat(os.path.join(d,n))
             if not (stat.S_ISDIR(m.st_mode) or stat.S_ISREG(m.st_mode) and m.st_nlink==1): fail('the built app contains a link or a special file, so it was not installed')
+            if not n.isprintable(): fail('the built app contains a file with control codes in its name, so it was not installed')
+            if stat.S_ISREG(m.st_mode) and not ios(os.path.join(d,n)): fail(f'the built app contains {n}, a program that is not for iPhone, so it was not installed')
     try:
         with open(os.path.join(app,'Info.plist'),'rb') as f: i=plistlib.load(f)
         bundle,program=i['CFBundleIdentifier'],i['CFBundleExecutable']
@@ -121,7 +162,7 @@ class Phone:
                 ok,r,e=control('device','info','processes','--device',d)
                 self.pid=next((x['processIdentifier'] for x in r.get('runningProcesses',[]) if x.get('executable','').startswith(place) and '.appex/' not in x['executable']),None)
                 if not self.pid: fail('the app closed right after it started')
-                helper=subprocess.Popen([tool('-f','python3'),os.path.join(os.path.dirname(os.path.abspath(__file__)),'debugger.py'),d,str(self.pid),app,program,mode],stdin=subprocess.DEVNULL,stdout=note,stderr=note,env={'PATH':'/usr/bin:/bin','HOME':os.path.expanduser('~'),'PYTHONPATH':tool('lldb','-P')},start_new_session=True); self.children.append(helper)
+                helper=subprocess.Popen([tool('-f','python3'),'-I',os.path.join(os.path.dirname(os.path.abspath(__file__)),'debugger.py'),tool('lldb','-P'),d,str(self.pid),app,program,mode],stdin=subprocess.DEVNULL,stdout=note,stderr=note,cwd='/',env={'PATH':'/usr/bin:/bin','HOME':os.path.expanduser('~')},start_new_session=True); self.children.append(helper)
             if helper and helper.poll():
                 note.seek(0); fail('the debugger could not start the app: '+note.read().decode('utf-8','replace').strip().split('\n')[-1][-300:])
             found=re.search(rb'Dart VM service is listening on http://\[([0-9a-f:]+)\]:(\d{4,5})/([A-Za-z0-9_=-]+)/',text)
@@ -146,7 +187,7 @@ class Phone:
                 *lines,rest=(rest+d).split(b'\n'); rest=rest[-65536:]
                 for line in lines:
                     text=CODES.sub('',line.decode('utf-8','replace')).rstrip()
-                    stamp=re.match(r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+\S* [^\[\]]+\[[0-9:a-fA-Fx]+\] ?',text)
+                    stamp=re.match(r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{1,9}[+-]\d{4} [^\[\]]{1,200}\[[0-9:a-fA-Fx]+\] ?',text)
                     if stamp: text=text[stamp.end():]; shown=text.startswith('flutter: ') and 'Dart VM service is listening on' not in text
                     if shown: print(text,flush=True)
         except OSError: pass
@@ -165,11 +206,12 @@ def relay(c,address,port):
             except OSError: pass
     t=threading.Thread(target=copy,args=(u,c),daemon=True); t.start(); copy(c,u); t.join(); c.close(); u.close()
 if __name__=='__main__':
+    os.chdir('/')
     if sys.argv[1]=='choose': print(choose(sys.argv[2])['udid'])
     elif sys.argv[1]=='start':
         want,folder,project,ready=sys.argv[2:6]; apps=glob.glob(os.path.join(glob.escape(folder),'build','ios','iphoneos','*.app'))
         if len(apps)!=1: fail('expected one built app, found '+str(len(apps)))
-        app=apps[0]; bundle,program=check(app,project); p=choose(want); sign(app,bundle,p['udid']); phone=Phone(p)
+        app=os.path.join(folder,'App.app'); os.rename(apps[0],app); bundle,program=check(app,project); p=choose(want); sign(app,bundle,p['udid']); phone=Phone(p)
         def leave(*_): phone.close(); os._exit(0)
         for n in (signal.SIGTERM,signal.SIGINT,signal.SIGHUP): signal.signal(n,leave)
         print(f"pubjail: installing {bundle} on your iPhone",file=sys.stderr,flush=True)

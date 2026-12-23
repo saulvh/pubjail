@@ -18,12 +18,27 @@ with open(P+'/ios/Pods/Evil.xcodeproj/project.pbxproj','w') as f: f.write('PRODU
 with open(P+'/ios/Pods/x.xcconfig','w') as f: f.write('PRODUCT_BUNDLE_IDENTIFIER = com.example.bank\n')
 check("iPhone: your project's app is accepted",phone.check(app(),P)==('com.example.shop','Runner'))
 check('iPhone: an id in quotes is accepted',phone.allowed(P,'com.example.quoted'))
-check('iPhone: a flavor id with a suffix is accepted',phone.allowed(P,'com.example.paid.dev'))
+with open(P+'/ios/Flutter/Named.xcconfig','w') as f: f.write('SUFFIX = .dev\nPRODUCT_NAME = My Shop\nPRODUCT_BUNDLE_IDENTIFIER = com.example.$(PRODUCT_NAME:rfc1034identifier)\nLOOP = $(LOOP)$(LOOP)\n')
+check('iPhone: an id made from your own settings is accepted',phone.allowed(P,'com.example.My-Shop') and phone.allowed(P,'com.example.paid.dev') and not phone.allowed(P,'com.example.paid.other'))
+check('iPhone: a setting in the id does not open it to other apps',not phone.allowed(P,'com.example.otherapp') and not phone.allowed(P,'com.example.bank.deep'))
 check("iPhone: another app's id is refused","doesn't use that id" in refused(phone.check,app('com.example.bank'),P))
 check('iPhone: an id that only starts the same is refused',not phone.allowed(P,'com.example.shop.evil') and not phone.allowed(P,'com.example.shopping'))
 check('iPhone: a program path outside the app is refused','invalid' in refused(phone.check,app(program='../../x'),P))
 a=app(); os.symlink(T,a+'/Frameworks/x.framework'); check('iPhone: an app with a link is refused','link' in refused(phone.check,a,P))
 a=app(); os.link(P+'/ios/Flutter/Paid.xcconfig',a+'/x'); check('iPhone: an app with a hard link is refused','link' in refused(phone.check,a,P))
+a=app(); shutil.copy('/bin/echo',a+'/Frameworks/tool'); check('iPhone: a Mac program inside the app is refused','not for iPhone' in refused(phone.check,a,P))
+a=app(); open(a+'/a\x1b]0;x\x07','w').close(); check('iPhone: a file name with control codes is refused','control codes' in refused(phone.check,a,P))
+check('iPhone: error messages carry no control codes',refused(phone.fail,'a\x1b[2Jb')=='pubjail: a[2Jb')
+def built(target,name):
+    with open(T+'/m.c','w') as f: f.write('int main(void){return 0;}')
+    r=subprocess.run(['/usr/bin/xcrun','--sdk',target[0],'clang','-target',target[1],T+'/m.c','-o',T+'/'+name],capture_output=True); return r.returncode==0 and phone.ios(T+'/'+name)
+check('iPhone: an iPhone program is recognised',built(('iphoneos','arm64-apple-ios15.0'),'i')); check('iPhone: a simulator program is refused',not built(('iphonesimulator','arm64-apple-ios15.0-simulator'),'s'))
+trap=T+'/trap'; os.makedirs(trap+'/org'); evil='open(%r,"w").close()\n'%(T+'/ran')
+for n in ('org/__init__.py','lldb.py','copy.py','os.py'):
+    with open(trap+'/'+n,'w') as f: f.write(evil)
+a=app(); xcrun=lambda *c:subprocess.run(['/usr/bin/xcrun',*c],capture_output=True,text=True).stdout.strip()
+r=subprocess.run([xcrun('-f','python3'),'-I',os.path.join(root,'lib/run/debugger.py'),xcrun('lldb','-P'),'x','1',a,'Runner','quick'],cwd=trap,capture_output=True,text=True)
+check('iPhone: files left by a build are not loaded by the debugger',not os.path.exists(T+'/ran') and 'could not read the app' in r.stdout)
 m,s=pty.openpty(); out=io.StringIO()
 os.write(s,b'2026-12-23 17:59:16.555-0400 Runner[409:a1f] [UIFocus] system noise\n2026-12-23 17:59:16.555-0400 Runner[409:a1f] flutter: The Dart VM service is listening on http://[fd00::1]:1/secret=/\n2026-12-23 17:59:16.555-0400 Runner[409:a1f] flutter: hel\x1b]0;title\x07lo\x1b[2J\nsecond line\n2026-12-23 17:59:16.555-0400 Runner[409:a1f] [X] noise\n')
 threading.Timer(1,os.close,[s]).start()
@@ -44,12 +59,12 @@ def fake(address,print_address,helper='sleep 60'):
         return True,{},{}
     def popen(c,**k):
         if c[0]=='/usr/bin/xcrun': return real(['/bin/sh','-c',f'echo Waiting for the application to terminate; sleep .5; echo "flutter: The Dart VM service is listening on http://[{print_address}]:{port}/tok_en=/"; exec sleep 60'],**k)
-        k.pop('env'); return real(['/bin/sh','-c',helper],**k)
+        started.append((c,k.pop('cwd',None))); k.pop('env'); return real(['/bin/sh','-c',helper],**k)
     phone.control,phone.tool=control,lambda *c:'/usr/bin/true'; x=phone.Phone({'id':'d','udid':'u','version':'0','build':'none'})
     class Fake:
         def __getattr__(self,n): return popen if n=='Popen' else getattr(subprocess,n)
     phone.subprocess=Fake(); return x,sent,server
-ready=T+'/ready'; x,sent,server=fake('::1','::1'); err=io.StringIO(); problem=[]
+started=[]; ready=T+'/ready'; x,sent,server=fake('::1','::1'); err=io.StringIO(); problem=[]
 def go():
     try: x.start(a,'com.example.shop','Runner',ready)
     except SystemExit as e: problem.append(str(e))
@@ -60,6 +75,7 @@ with contextlib.redirect_stderr(err):
         time.sleep(.1)
 j=json.load(open(ready)) if os.path.exists(ready) else {}
 check('iPhone: the app starts and its debug address is passed on',not problem and j.get('token')=='tok_en=' and j.get('udid')=='u')
+check('iPhone: the debugger starts away from the build folder',bool(started) and all(c[1]=='-I' and d=='/' for c,d in started))
 try: body=urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{j.get('port')}/",timeout=5).read()
 except Exception: body=b''
 check('iPhone: the debug connection reaches the app',body==b'hello')

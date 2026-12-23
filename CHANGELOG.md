@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.1 (2026-12-23)
+
+Security update for `flutter run` on an iPhone. **Upgrade from 0.4.0 before you use it again.** Builds, and `flutter run` on Android, are not affected.
+
+- In 0.4.0, a bad package could run code outside the sandbox when `flutter run` started the app on an iPhone. The helper that starts the app could load a file that the build had left behind. An attack test found this a few hours after the release. It no longer does.
+- The app id must now match your Xcode project exactly. Before, a project with a variable in its id accepted other ids too.
+- Refuses an app that contains programs for other systems, such as a Mac program that would get your signature.
+- File names chosen by a package can't put control codes in pubjail's error messages.
+
 ## 0.4.0 (2026-12-23)
 
 **`flutter run` on a real iPhone**
