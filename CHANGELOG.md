@@ -6,6 +6,14 @@
 - Checks the finished app before copying it back.
 - `pubspec.lock` and `ios/Podfile.lock` no longer update in your project during a build. Run `flutter pub get` yourself.
 - Hot reload copies your latest edits first.
+- Package code no longer gets your terminal, so it can't read what you type or send control codes.
+- Stops every process a build leaves running, and `clean` can only delete build folders.
+- Downloads pub packages in a separate step that can't start package code.
+- The proxy checks that each encrypted connection asks for the site it named.
+- Refuses finished apps that contain a git folder.
+- Blocks shared memory, local servers, disk tools, and Homebrew's data and settings.
+- Starts from a new build folder after a Flutter upgrade.
+- Swift packages that download a prebuilt binary no longer build.
 - Reuses Gradle and Android downloads between projects, through a store that builds can't write to.
 - `flutter run` supports `--flavor`, `-t`, `--dart-define` and `--dart-define-from-file`.
 

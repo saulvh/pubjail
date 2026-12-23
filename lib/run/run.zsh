@@ -46,7 +46,7 @@ run_app() {
     armeabi-v7a) platform=android-arm ;;
     *) die "unsupported device type $abi" ;;
   esac
-  jail flutter build apk --debug --target-platform $platform "${OPTIONS[@]//$W/$P}" </dev/null || return $?
+  package flutter build apk --debug --target-platform $platform "${OPTIONS[@]//$W/$P}" </dev/null || return $?
   cp $STATE/before.json $STATE/before.build.json || die "could not keep the file list"
   list_changes
   mv $STATE/before.build.json $STATE/before.json || die "could not keep the file list"
@@ -60,7 +60,7 @@ run_app() {
   print -u2 -r -- "pubjail: installing $APP_ID on $DEVICE"
   local out; out=$($ADB -s $DEVICE install -r -t $STATE/run.apk </dev/null 2>&1) || {
     [[ $out = *INSTALL_FAILED_UPDATE_INCOMPATIBLE* ]] && die "$APP_ID is already on $DEVICE with a different signing key, usually from a normal flutter run. To replace it and delete its data there, run: $ADB -s $DEVICE uninstall $APP_ID"
-    die "could not install the app: ${${(f)out}[-1]}"
+    die "could not install the app: ${${${(f)out}[-1]}//[^[:print:]]/}"
   }
   $ADB -s $DEVICE shell am force-stop $APP_ID </dev/null
   line=$($ADB -s $DEVICE shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $APP_ID </dev/null | tr -d '\r' | tail -1)
@@ -93,5 +93,6 @@ run_app() {
   local -a command
   command=(/usr/bin/env ANDROID_HOME=$X/run/sdk NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 flutter run -d $DEVICE --use-application-binary=$apk --no-dds --no-devtools "${OPTIONS[@]//$W/$P}")
   if [[ -t 0 ]]; then TTY=$(stty -g <&0); stty -icanon -echo min 1 time 0 <&0; fi
-  jail $PYTHON -I $ROOT/lib/run/sync.py $W $P $X/copied.json $command
+  KEYS=keys
+  package $PYTHON -I $ROOT/lib/run/sync.py $W $P $X/copied.json $command
 }

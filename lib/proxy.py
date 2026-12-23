@@ -12,6 +12,26 @@ def ok(h):
         except FileNotFoundError: pass
     return False
 mirror=Mirror(store,ok,log)
+def exact(c,n):
+    b=b''
+    while len(b)<n:
+        d=c.recv(n-len(b))
+        if not d: raise OSError('closed early')
+        b+=d
+    return b
+def hello(c):
+    raw=body=b''
+    while len(body)<4 or len(body)<4+int.from_bytes(body[1:4],'big'):
+        head=exact(c,5); size=int.from_bytes(head[3:5],'big')
+        if head[0]!=22 or not 0<size<=16640 or len(body)>65536: raise ValueError('not TLS')
+        part=exact(c,size); raw+=head+part; body+=part
+    if body[0]!=1: raise ValueError('not TLS')
+    p=38; p+=1+body[p]; p+=2+int.from_bytes(body[p:p+2],'big'); p+=1+body[p]; end=p+2+int.from_bytes(body[p:p+2],'big'); p+=2
+    names=[]
+    while p+4<=end:
+        kind=int.from_bytes(body[p:p+2],'big'); size=int.from_bytes(body[p+2:p+4],'big'); data=body[p+4:p+4+size]; p+=4+size
+        if kind==0: names.append(data[5:5+int.from_bytes(data[3:5],'big')].decode('ascii').lower())
+    return names,raw
 def pipe(a,b):
     try:
         while True:
@@ -38,8 +58,11 @@ def h(c):
         host,p=t.rsplit(':',1)
         if p!='443' or not ok(host.lower()):
             log.write(f'DENY {host}:{p}\n'); c.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'); return c.close()
+        c.settimeout(60); c.sendall(b'HTTP/1.1 200 OK\r\n\r\n')
+        names,first=hello(c)
+        if names!=[host.lower()]: log.write(f'DENY {host}: asked for {names}\n'); return c.close()
         log.write(f'ALLOW {host}\n')
-        u=socket.create_connection((host,443),20); c.sendall(b'HTTP/1.1 200 OK\r\n\r\n'); pipe(c,u)
+        u=socket.create_connection((host,443),20); c.settimeout(None); u.settimeout(None); u.sendall(first); pipe(c,u)
     except Exception as e: log.write(f'ERR {e}\n'); c.close()
 s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(256)
 with open(port_file+'.new','w') as f: f.write(str(s.getsockname()[1]))

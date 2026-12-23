@@ -1,6 +1,7 @@
 import ctypes,fnmatch,os,shutil,stat,sys,unicodedata
 base,box,project=sys.argv[1:4]; wanted=sys.argv[4:]
 BLOCKED={'analysis_options.yaml','pubspec.yaml','pubspec_overrides.yaml','pubspec.lock','package_config.json','package_graph.json','.dart_tool','.git','.vscode','.idea','.cursor','.zed','.fleet','.packages'}
+DOTS={'.last_build_id','.well-known','.nojekyll','.htaccess','.ds_store'}
 ENDS=('.dart','.code-workspace','.iml')
 FOLDER=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
 libc=ctypes.CDLL(None,use_errno=True)
@@ -8,7 +9,7 @@ class Refused(Exception): pass
 def plain(n): return ''.join(c for c in unicodedata.normalize('NFKD',n).casefold() if unicodedata.category(c)!='Cf')
 def check(n):
     p=plain(n)
-    if p in BLOCKED or p.endswith(ENDS): raise Refused(f'it contains {n!r}, which an editor could load')
+    if p in BLOCKED or p=='head' or p.startswith('.') and not (p in DOTS or p.startswith('.env') and p!='.envrc') or p.endswith(ENDS): raise Refused(f'it contains {n!r}, which an editor or git could load')
 def descend(fd,parts,make=False):
     fd=os.dup(fd)
     for n in parts:
@@ -39,7 +40,7 @@ def take(src,dst,name,to,inside,count):
                 b=os.open(to,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=dst)
                 with os.fdopen(os.dup(a),'rb') as r,os.fdopen(b,'wb') as w: shutil.copyfileobj(r,w,1<<20)
             b=os.open(to,os.O_RDONLY|os.O_NOFOLLOW,dir_fd=dst)
-            try: os.fchmod(b,s.st_mode&0o755|0o600)
+            try: libc.fchflags(b,0); os.fchmod(b,s.st_mode&0o755|0o600)
             finally: os.close(b)
         finally: os.close(a)
     elif stat.S_ISLNK(s.st_mode):
@@ -80,7 +81,7 @@ for w in wanted:
             part='pubjail-partial'; wipe(b,part)
             try: take(a,b,found[-1],part,[],[0]); wipe(b,found[-1]); os.rename(part,found[-1],src_dir_fd=b,dst_dir_fd=b)
             finally: wipe(b,part)
-            print(f'pubjail: copied {rel} into your project')
+            print(f'pubjail: copied {rel if rel.isprintable() else ascii(rel)} into your project')
         except (Refused,OSError) as e:
             failed=1; print(f'pubjail: WARNING: did not copy {rel!r}: {e}. It is still in {base}/boxes/{box}/project',file=sys.stderr)
         finally:

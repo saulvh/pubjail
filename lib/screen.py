@@ -1,0 +1,41 @@
+import codecs,os,re,select,signal,subprocess,sys,time
+keys=sys.argv[1]=='keys'; command=sys.argv[2:]
+CODES=re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x07\x0b\x0c\x0e-\x1f\x7f-\x9f]')
+child=subprocess.Popen(command,stdin=subprocess.PIPE if keys else subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
+stops=[]
+def stop(number,frame):
+    stops.append(time.monotonic())
+    try: os.killpg(child.pid,signal.SIGKILL if len(stops)>2 else number)
+    except ProcessLookupError: pass
+for n in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP): signal.signal(n,stop)
+outputs={p.fileno():(t,codecs.getincrementaldecoder('utf-8')('replace')) for p,t in ((child.stdout,1),(child.stderr,2))}
+inputs=[0] if keys else []
+ended=None
+def write(fd,data):
+    while data: data=data[os.write(fd,data):]
+while outputs:
+    if ended is None and child.poll() is not None:
+        ended=time.monotonic(); inputs=[]
+        try: os.killpg(child.pid,signal.SIGKILL)
+        except (ProcessLookupError,PermissionError): pass
+    if ended is None and stops and time.monotonic()-stops[0]>10:
+        try: os.killpg(child.pid,signal.SIGKILL)
+        except (ProcessLookupError,PermissionError): pass
+    ready=select.select([*outputs,*inputs],[],[],0.2)[0]
+    if ended is not None and (not ready or time.monotonic()-ended>3): break
+    for fd in ready:
+        data=os.read(fd,65536)
+        if fd==0:
+            try:
+                if data: write(child.stdin.fileno(),data)
+                else: inputs=[]; child.stdin.close()
+            except BrokenPipeError: inputs=[]
+        elif not data: del outputs[fd]
+        else:
+            target,decoder=outputs[fd]
+            try: write(target,CODES.sub('',decoder.decode(data)).encode())
+            except BrokenPipeError: stop(signal.SIGTERM,None); del outputs[fd]
+code=child.wait()
+try: os.killpg(child.pid,signal.SIGKILL)
+except (ProcessLookupError,PermissionError): pass
+sys.exit(code if code>=0 else 128-code)

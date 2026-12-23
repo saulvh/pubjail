@@ -1,0 +1,5 @@
+(version 1)
+(allow default)
+(deny file-write* file-link)
+(allow file-write* (subpath (param "TARGET")))
+(allow file-write-data (literal "/dev/null"))

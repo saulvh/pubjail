@@ -232,6 +232,24 @@ for BAD in "--flavor" "--machine" "--use-application-binary=x.apk"; do
   (cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 $TOOL flutter run ${=BAD} >/dev/null 2>&1); check "flutter run refuses $BAD" 1 $?
 done
 /usr/bin/python3 -I ${0:A:h}/mirror.py || FAILED=1
+R2=$T/hole; mkdir -p $T/sdk4/bin $T/sdk4/packages/flutter_tools $T/hole; print 'name: hole' > $T/hole/pubspec.yaml; cp ${0:A:h}/reach.py ${0:A:h}/fronting.py $T/hole/; mkdir -p $T/home5; print example.com > $T/home5/allow.txt
+PY=$(/usr/bin/xcrun -f python3)
+print "#!/bin/sh\necho \$PUBJAIL_PORT > port\n$PY -I fronting.py port\n$PY -I reach.py inside ." > $T/sdk4/bin/flutter; chmod +x $T/sdk4/bin/flutter
+load "$(cd $T/hole && PUBJAIL_HOME=$T/home5 PATH=$T/sdk4/bin:$PATH /usr/bin/python3 -I $HERE/reach.py outside $R2 $TOOL flutter build apk 2>&1)"
+check "reach: the dummy memory is open outside the sandbox" yes ${R[outside_memory]:-missing}
+for K in other_terminal own_terminal terminal_handed_over control_codes sysv_memory posix_memory service_trustd service_trustd_agent service_DiskArbitration service_FSEvents listen homebrew_data homebrew_settings tcl_files; do check "reach: $K" no ${R[$K]:-missing}; done
+check "proxy: a listed name works" yes ${R[name_example.com]:-missing}
+check "proxy: another name through a listed one is refused" no ${R[name_example.org]:-missing}
+LEFT=$(cat $T/home5/boxes/*/leftover); check "a leftover process was started" 1 $(( LEFT > 1 )); kill -0 $LEFT 2>/dev/null; check "a leftover build process is stopped" 1 $?
+mkdir -p $T/home5/boxes/swap $T/keep; print x > $T/keep/file; for i in {1..40}; do mkdir -p $T/home5/boxes/swap/d$i; ln -s $T/keep $T/home5/boxes/swap/d$i/l; done
+/usr/bin/sandbox-exec -D TARGET=$T/home5/boxes/swap -f ${0:A:h:h}/lib/clean.sb /bin/rm -rf $T/keep/file $T/home5/boxes/swap 2>/dev/null
+check "clean can only delete its own folder" x "$(cat $T/keep/file 2>/dev/null)"; [[ -e $T/home5/boxes/swap ]]; check "clean deletes that folder" 1 $?
+mkdir -p $T/fetch/x $T/fetch/dart; cp /bin/echo $T/fetch/dart/dart; codesign -f -s - $T/fetch/dart/dart 2>/dev/null; print x > $T/fetch/x/f; cp /bin/echo $T/fetch/x/planted; codesign -f -s - $T/fetch/x/planted 2>/dev/null
+fetching() { /usr/bin/sandbox-exec -D W=$T/hole -D X=$T/fetch/x -D SDK=$T/hole -D SHIM=$T/hole -D DEV=$(/usr/bin/xcode-select -p) -D UT=$T/fetch/x -D ST=$T/fetch/x -D PROXY=1 -D TRUST=1 -D FETCH=1 -D DART=$T/fetch/dart -f $HERE/../lib/sandbox.sb "$@" >/dev/null 2>&1; print $?; }
+check "package download: the package tool starts" 0 $(fetching $T/fetch/dart/dart hi); check "package download: chmod starts" 0 $(fetching /bin/chmod 600 $T/fetch/x/f)
+check "package download: a shell does not start" 71 $(fetching /bin/sh -c true); check "package download: a planted program does not start" 71 $(fetching $T/fetch/x/planted hi); check "package download: python does not start" 71 $(fetching $PY -c 1)
+mkdir -p $T/home5/boxes/locked; print x > $T/home5/boxes/locked/f; chflags uchg $T/home5/boxes/locked/f; (cd $T/hole && PUBJAIL_HOME=$T/home5 $TOOL clean --all >/dev/null 2>&1); [[ -e $T/home5/boxes ]]; check "clean deletes locked files" 1 $?
+check "clean never deletes outside a sandbox" 0 $(grep -c 'rm -rf "\${TARGET\|rm -rf "\${SHARED' ${0:A:h:h}/bin/pubjail)
 check "shared Xcode files allowed: only the reviewed list" "$(cat ${0:A:h}/shared-xcode-files.txt)" "$(grep 'param "ST"' ${0:A:h:h}/lib/sandbox.sb)"
 $TOOL --help >/dev/null; check "help works" 0 $?
 ln -s $TOOL $T/link; check "works through a symlink" "$($TOOL --version)" "$($T/link --version)"
