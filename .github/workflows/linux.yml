@@ -10,16 +10,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get install -y bubblewrap
-      - run: printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n}\n' | sudo tee /etc/apparmor.d/bwrap && sudo apparmor_parser -r /etc/apparmor.d/bwrap
+      - run: sudo apt-get install -y bubblewrap apparmor-profiles
+      - run: sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/ && sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
       - run: make test
   app:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get install -y bubblewrap
-      - run: printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n}\n' | sudo tee /etc/apparmor.d/bwrap && sudo apparmor_parser -r /etc/apparmor.d/bwrap
+      - run: sudo apt-get install -y bubblewrap apparmor-profiles
+      - run: sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/ && sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
       - run: git clone -q --depth 1 -b 3.44.0 https://github.com/flutter/flutter.git "$HOME/flutter" && echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
       - run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$(sed -nE 's/.*ndkVersion: String = "([0-9.]+)".*/\1/p' "$HOME"/flutter/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt)" "cmake;3.22.1" > /dev/null

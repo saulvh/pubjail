@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-import fcntl,glob,hashlib,json,os,platform,pwd,re,select,shutil,signal,subprocess,sys,tempfile,time
+import fcntl,glob,hashlib,json,os,platform,pwd,re,select,shutil,signal,stat,subprocess,sys,tempfile,time
 ROOT=os.path.dirname(os.path.dirname(os.path.realpath(__file__))); sys.dont_write_bytecode=True; sys.path.insert(0,ROOT+'/lib/linux')
 from calls import rules
 VERSION=re.search(r'^VERSION=(\S+)',open(ROOT+'/bin/pubjail').read(),re.M)[1]
@@ -37,7 +37,7 @@ def java():
 def trial():
     try: r=subprocess.run(['/usr/bin/bwrap','--unshare-all','--ro-bind','/','/','/usr/bin/true'],stdin=subprocess.DEVNULL,capture_output=True,text=True)
     except FileNotFoundError: return 'bubblewrap is missing. Install the package called bubblewrap'
-    if r.returncode: return 'Linux did not allow a sandbox ('+r.stderr.strip()[-200:]+'). Ubuntu 24.04 and later need a small AppArmor rule for this: see "Linux" in the README'
+    if r.returncode: return 'Linux did not allow a sandbox ('+r.stderr.strip()[-200:]+'). Ubuntu 24.04 and later may need an AppArmor rule for this: see "Linux" in the README'
 def outside(p,parents): return not any(p==q or p.startswith(q.rstrip('/')+'/') for q in parents)
 class Box:
     def __init__(self,project):
@@ -57,7 +57,11 @@ class Box:
         for p in (self.sdk,self.java):
             if outside(p,['/usr']): a+=['--ro-bind',p,p]
         if whole: a+=['--ro-bind',self.w,self.w]
-        elif os.path.isdir(self.w+'/.git') and not os.path.islink(self.w+'/.git'): a+=['--ro-bind',self.w+'/.git',self.w+'/.git']
+        elif os.path.isdir(self.w+'/.git') and not os.path.islink(self.w+'/.git'):
+            a+=['--dir',self.w+'/.git']
+            for n in sorted(os.listdir(self.w+'/.git')):
+                p=f'{self.w}/.git/{n}'; m=os.lstat(p).st_mode
+                if stat.S_ISREG(m) or stat.S_ISDIR(m): a+=['--ro-bind-try',p,p]
         proxy='http://127.0.0.1:3128'; options=f'-Djava.net.preferIPv4Stack=true -Duser.home={x}/home -Djava.io.tmpdir={x}/tmp -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=3128 -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=3128'
         e=dict(PATH=('' if trusted else x+'/flutter/bin:')+'/usr/bin:/bin:/usr/sbin:/sbin',LANG='C.UTF-8',USER=user,LOGNAME=user,TERM='dumb',SHELL='/bin/sh',HOME=x+'/home',TMPDIR=x+'/tmp',XDG_CONFIG_HOME=x+'/config',JAVA_HOME=self.java,ANDROID_HOME=self.sdk,ANDROID_USER_HOME=x+'/android',JAVA_TOOL_OPTIONS=options,GRADLE_USER_HOME=x+'/gradle',PUB_CACHE=x+'/pub',FLUTTER_SUPPRESS_ANALYTICS='true',GIT_CONFIG_GLOBAL='/dev/null',GIT_TERMINAL_PROMPT='0',GIT_ALLOW_PROTOCOL='https:file')
         e.update({n:proxy for n in ('https_proxy','http_proxy','HTTPS_PROXY','HTTP_PROXY')}); e.update(NO_PROXY='',no_proxy='')
@@ -70,21 +74,20 @@ class Box:
         try:
             a=self.command(*c,whole=whole,trusted=trusted); a[1:1]=['--info-fd',str(told)]
             a=['/usr/bin/python3','-I',ROOT+'/lib/screen.py','none',*a]
-            p=subprocess.Popen(a,pass_fds=[*self.files,told],stdin=subprocess.DEVNULL,env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'}); os.close(told); told=-1; inside=-1
+            p=subprocess.Popen(a,pass_fds=[*self.files,told],stdin=subprocess.DEVNULL,env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','PUBJAIL_PARENT':str(os.getpid())}); os.close(told); told=-1; inside=-1; text=b''
             try:
-                text=b''
-                while inside<0:
-                    part=os.read(ready,4096); text+=part
-                    if not part: break
-                    try: inside=os.pidfd_open(json.loads(text)['child-pid'])
-                    except (ValueError,KeyError): continue
-                    except OSError: break
-                return p.wait()
+                while part:=os.read(ready,4096):
+                    text+=part
+                    if text.rstrip().endswith(b'}'): break
+                inside=self.first(text); return p.wait()
             finally:
                 if p.poll() is None:
                     p.terminate()
                     try: p.wait(15)
                     except subprocess.TimeoutExpired: p.kill(); p.wait()
+                if inside<0:
+                    while part:=os.read(ready,4096): text+=part
+                    inside=self.first(text)
                 if inside>=0:
                     try: signal.pidfd_send_signal(inside,signal.SIGKILL)
                     except ProcessLookupError: pass
@@ -93,6 +96,12 @@ class Box:
         finally:
             for f in (*self.files,ready,told):
                 if f>=0: os.close(f)
+    def first(self,text):
+        try: pid=json.loads(text)['child-pid']
+        except (ValueError,KeyError): return -1
+        try: return os.pidfd_open(pid)
+        except ProcessLookupError: return -1
+        except OSError as e: die(f'could not watch the build ({e}), so it was stopped')
     def start_proxy(self):
         path=f'{BASE}/state/proxy'
         if os.path.lexists(path): os.remove(path)
@@ -104,12 +113,9 @@ class Box:
     def erase(self,path):
         if not os.path.lexists(path): return False
         if os.path.islink(path) or not os.path.isdir(path): os.remove(path); return True
-        os.chmod(path,0o700)
-        for d,ds,_ in os.walk(path):
-            for n in ds:
-                p=os.path.join(d,n)
-                if not os.path.islink(p): os.chmod(p,0o700)
-        shutil.rmtree(path); return True
+        subprocess.run(['/usr/bin/chmod','-R','u+rwX','--',path],stderr=subprocess.DEVNULL)
+        if subprocess.run(['/usr/bin/rm','-rf','--',path]).returncode: die(f'could not delete {path}')
+        return True
 def refused():
     try: sites=sorted({m[1] for l in open(BASE+'/state/proxy.log') if (m:=re.fullmatch(r'DENY ([a-z0-9-]+(?:\.[a-z0-9-]+)+):443\n',l))})[:5]
     except OSError: sites=[]
@@ -125,6 +131,13 @@ def build(args):
     if not b.java: die('no Java found; install Android Studio or a JDK, or set JAVA_HOME')
     for p in (b.sdk,b.java,ROOT):
         if not outside(HOME,[p]) or not outside(b.w,[p]): die(f'{p} contains your own files, so it cannot be opened to a build')
+    outputs=['build/app/outputs','build/host/outputs']; rest=args[3:]
+    for i,a in enumerate(rest):
+        n,_,v=a.partition('=')
+        if n in ('--split-debug-info','--output','--output-dir','-o'):
+            v=v or (rest[i+1] if i+1<len(rest) else ''); v=os.path.relpath(os.path.join(b.w,v),b.w)
+            if v=='.' or v=='..' or v.startswith('../'): die(f'{n} must be a folder inside your project')
+            outputs.append(v)
     state=BASE+'/state'; hidden=f'{state}/hidden.json'; note=f'{BASE}/flutter-copies/{b.key}'
     if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/notice.py',b.w,hidden],stdout=sys.stderr).returncode: die('could not check the project')
     names=json.load(open(hidden)); old=f'{BASE}/hidden/{b.key}'; os.makedirs(os.path.dirname(old),exist_ok=True); os.makedirs(os.path.dirname(note),exist_ok=True)
@@ -146,16 +159,11 @@ def build(args):
         if b.run('/bin/sh','-c','cd "$1" && for d in home tmp config android gradle pub; do [ -d "$d" ] && [ ! -L "$d" ] || rm -rf "$d"; done && rm -rf copied.json gradle/init.d gradle/gradle.properties && mkdir -p home tmp config android gradle/init.d pub && printf %s "$2" > gradle/gradle.properties && cp /run/pubjail/lib/mirror.gradle gradle/init.d/pubjail.gradle','sh',b.x,props,trusted=True): die('could not write Gradle settings')
         if b.run('/usr/bin/python3','-I','/run/pubjail/lib/run/sync.py',b.w,b.p,b.x+'/copied.json',json.dumps(names),whole=True,trusted=True): die('could not copy the project')
         if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/changes.py','before',b.p,state+'/before.json']).returncode: die('could not list the project files')
-        listed=True; code=b.run(*[a.replace(b.w,b.p) for a in args])
+        listed=True; code=b.run(*[re.sub(re.escape(b.w)+r'(?![A-Za-z0-9._-])',lambda _:b.p,a) for a in args])
     finally:
         b.proxy.kill(); b.proxy.wait()
         if listed and subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/changes.py','after',b.p,state+'/before.json',state+'/changes.txt'],stdout=sys.stderr).returncode: say('could not list the changed project files')
     if code: refused(); return code
-    outputs=['build/app/outputs','build/host/outputs']; rest=args[3:]
-    for i,a in enumerate(rest):
-        n,_,v=a.partition('=')
-        if n in ('--split-debug-info','--output','--output-dir','-o'):
-            v=v or (rest[i+1] if i+1<len(rest) else ''); outputs.append(os.path.relpath(v,b.w) if v.startswith('/') else v)
     return subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/collect.py',BASE,b.key,b.w,*[o for o in outputs if o]]).returncode
 def doctor():
     bad=False

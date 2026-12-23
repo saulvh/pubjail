@@ -130,14 +130,15 @@ Package code can't read those files, and they aren't copied into the build. Fold
 On Linux, pubjail builds Android apps. It uses [bubblewrap](https://github.com/containers/bubblewrap), the sandbox tool that Flatpak uses.
 
 1. Install it. On Ubuntu and Debian: `sudo apt install bubblewrap`.
-2. On Ubuntu 24.04 and later, allow it to make sandboxes:
+2. Clone pubjail and run `make install`, as in the [quick start](#quick-start). Then run `pubjail doctor` in your project.
+3. If it says that Linux did not allow a sandbox, which happens on Ubuntu 24.04, turn on Ubuntu's own rule for bubblewrap and run `pubjail doctor` again:
 
    ```sh
-   printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n}\n' | sudo tee /etc/apparmor.d/bwrap
-   sudo apparmor_parser -r /etc/apparmor.d/bwrap
+   sudo apt install apparmor-profiles
+   sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+   sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
    ```
 
-3. Clone pubjail and run `make install`, as in the [quick start](#quick-start). Then run `pubjail doctor` in your project.
 4. Build with `pubjail flutter build apk`, `appbundle` or `aar`.
 
 You also need Flutter from its own folder (not snap), the Android SDK and Java, on a 64-bit Intel or AMD machine.
@@ -146,7 +147,7 @@ You also need Flutter from its own folder (not snap), the Android SDK and Java, 
 |---|---|---|
 | Your private files and other projects | blocked | not there at all: the build only sees system files, the Android SDK, Java and its own folder |
 | Your project | can be read, except hidden files | only the private copy and your `.git` folder |
-| Hidden files | blocked | never copied in, so a second name doesn't help. Copies in `.git` can still be read |
+| Hidden files | blocked, but a second name (a hard link) still works | never copied in, also not under a second name. Copies in `.git` can still be read |
 | Network | only the download proxy | only the download proxy, and nothing on your own computer |
 | Your other programs | blocked, but their names can be seen | can't be seen |
 | Background services | Android: blocked. iPhone: warning | can't be reached |
@@ -173,7 +174,7 @@ The proxy's log of the last run is `~/.pubjail/state/proxy.log`.
 **Your project**
 
 - **A private copy:** pubjail copies your project into its own build folder and builds there. The build can read your project but can't write to it.
-- **Clean start:** every build starts from your real project files and a Flutter copy that builds can't change.
+- **Clean start:** every build starts from your real project files. On a Mac, builds also can't change their Flutter copy.
 - **The finished app:** after a successful build, pubjail copies the app back to the usual place, such as `build/app/outputs`. It refuses anything that contains Dart code, editor settings, instruction files for AI assistants, git folders or links that point elsewhere. Folders you name with `--split-debug-info` or `--output` are copied too.
 - **Your project stays as it was:** files that Flutter normally updates, such as `pubspec.lock` and `ios/Podfile.lock`, change only in the copy. Run `flutter pub get` yourself when you change dependencies.
 - **Changed files:** after each build, pubjail lists the project files that the build added, changed or deleted in its copy, as a sign of what package code tried. The full list is in `~/.pubjail/state/changes.txt`.
@@ -191,7 +192,7 @@ The proxy's log of the last run is `~/.pubjail/state/proxy.log`.
 **Downloads**
 
 - **Network:** the only way out is a local proxy that accepts HTTPS to the sites in `allow.txt`. It also checks that each encrypted connection asks for the same site.
-- **Package downloads:** pub packages are downloaded in a separate step before the build, using your own Flutter's Dart. It runs only when your package lists change.
+- **Package downloads:** on a Mac, pub packages are downloaded in a separate step before the build, using your own Flutter's Dart. It runs only when your package lists change. On Linux, the build downloads them itself, inside the sandbox.
 - **Separate projects:** each project gets its own copy of Flutter and its own package caches. On Linux, a package can change that project's copy, and the change stays until you run `pubjail clean`.
 - **Shared downloads:** Gradle and Android libraries are downloaded once and reused by your other pubjail projects. Only the proxy, outside the sandbox, can write to that store. It fetches each file itself over HTTPS from the listed site, so a build can ask for a file but can't change what another project gets. Your normal builds don't use the store.
 - **Swift packages:** the prebuilt parts of packages such as Firebase are downloaded through the same proxy, and Swift checks each one against the package's checksum.
