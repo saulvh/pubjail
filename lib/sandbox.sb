@@ -11,7 +11,7 @@
   (subpath "/Applications/Xcode.app") (subpath "/Applications/Android Studio.app")
   (literal "/Applications") (literal "/Users") (literal "/private") (literal "/private/var") (literal "/private/tmp") (literal "/private/var/run/resolv.conf"))
 (deny file-read-data (subpath "/Library/Keychains"))
-(allow file-read* (subpath (param "SDK")) (subpath (param "SHIM")))
+(allow file-read* (subpath (param "SDK")) (subpath (param "SHIM")) (subpath (param "DEV")))
 (allow file-read* (subpath (param "W")))
 (allow file-read* file-write* (subpath (param "X")))
 (allow file-read* file-write* (subpath (param "UT")))

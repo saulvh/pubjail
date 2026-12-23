@@ -94,7 +94,11 @@ trap 'exit 129' HUP
 
 [[ -e $STATE/swap ]] && die "a previous run did not restore android/gradlew in $(cat $STATE/swap/project); the original, if there was one, is in $STATE/swap. Put it back, then delete that folder"
 
-PYTHON=$(/usr/bin/xcrun -f python3 2>/dev/null) || die "python3 not found; run pubjail doctor"
+DEV=$(/usr/bin/xcode-select -p 2>/dev/null) || die "Apple's command line tools are missing; run xcode-select --install"
+DEV=${DEV:A}
+[[ $DEV = (*.app/Contents/Developer|/Library/Developer/CommandLineTools) ]] || die "unexpected developer tools folder $DEV"
+PYTHON=$(/usr/bin/env DEVELOPER_DIR=$DEV /usr/bin/xcrun -f python3 2>/dev/null) || die "python3 not found in $DEV"
+PYTHON=${PYTHON:A}; DEV=${DEV%/Contents/Developer}
 if /usr/bin/grep -qsF "$BASE/boxes/" .dart_tool/package_config.json; then
   die "this project was built with an older pubjail, which left files here that an editor could load. Run this once, then try again: rm -rf .dart_tool build && flutter pub get"
 fi
@@ -134,7 +138,7 @@ E=(
   https_proxy=$PROXY http_proxy=$PROXY HTTPS_PROXY=$PROXY HTTP_PROXY=$PROXY NO_PROXY=
 )
 jail() {
-  /usr/bin/env -i "${E[@]}" /usr/bin/sandbox-exec -D W=$W -D X=$X -D SDK=$SDK -D SHIM=$ROOT/lib/shims -D UT=$UT -D ST=$ST -D RUN=$ROOT/lib/run ${APP_PORT:+-D} ${APP_PORT:+APP=$APP_PORT} -D PROXY=$PORT -f $ROOT/lib/sandbox.sb "$@"
+  /usr/bin/env -i "${E[@]}" /usr/bin/sandbox-exec -D W=$W -D X=$X -D SDK=$SDK -D SHIM=$ROOT/lib/shims -D DEV=$DEV -D UT=$UT -D ST=$ST -D RUN=$ROOT/lib/run ${APP_PORT:+-D} ${APP_PORT:+APP=$APP_PORT} -D PROXY=$PORT -f $ROOT/lib/sandbox.sb "$@"
 }
 
 jail /bin/sh -c 'cd "$1" && mkdir -p home tmp config android gradle pub pods-home pods-cache modcache spm-cache dd && mkdir -p "$2" && chmod 700 "$2"' sh $X $UT || die "could not prepare $X"

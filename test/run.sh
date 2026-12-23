@@ -81,7 +81,8 @@ export PATH=$T/sdk/bin:$PATH
 typeset -A R
 load() { R=(); local l; for l in ${(f)1}; do [[ $l = *=* ]] && R[${l%%=*}]=${l#*=}; done; }
 
-OUT=$(cd $T/one && $TOOL flutter build apk 2>/dev/null); check "exit code is passed on" 7 $?
+OUT=$(cd $T/one && $TOOL flutter build apk 2>$T/first-error); CODE=$?; check "exit code is passed on" 7 $CODE
+[[ $CODE = 7 ]] || cat $T/first-error
 load "$OUT"
 check "private copy is writable" yes ${R[write_copy]:-missing}
 for A in new change delete link rename editor_config analyzer folder build; do check "your project: a build cannot write to it ($A)" no ${R[project_$A]:-missing}; done
