@@ -6,11 +6,8 @@ case "$*" in
   "shell getprop") cat "$D/props" ;;
   "forward --list") ;;
   "forward tcp:"*) cat "$D/port" ;;
-  "install "*) echo Success ;;
-  "shell am start "*) echo "Starting: Intent" ;;
-  "shell pm list packages "*) echo "package:$(cat "$D/app")" ;;
   *"logcat -v time -t 1"*) ;;
-  *"logcat -v time"*) exec tail -n +1 -F "$D/log" 2>/dev/null ;;
+  *"logcat -v time"*) exec tail -f /dev/null ;;
   version) echo "Android Debug Bridge version 1.0.41" ;;
 esac
 exit 0
