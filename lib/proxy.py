@@ -30,6 +30,7 @@ def hello(c):
     names=[]
     while p+4<=end:
         kind=int.from_bytes(body[p:p+2],'big'); size=int.from_bytes(body[p+2:p+4],'big'); data=body[p+4:p+4+size]; p+=4+size
+        if kind in (0xfe0d,0xffce): raise ValueError('hidden site name')
         if kind==0: names.append(data[5:5+int.from_bytes(data[3:5],'big')].decode('ascii').lower())
     return names,raw
 def pipe(a,b):

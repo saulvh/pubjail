@@ -24,6 +24,11 @@ if sys.argv[1]=='inside':
     if os.fork(): time.sleep(.3); sys.exit(0)
     os.setsid(); open(os.environ['PUBJAIL_BOX']+'/leftover','w').write(str(os.getpid()))
     for f in range(3): os.close(f)
+    if os.fork()==0:
+        end=time.time()+40
+        while time.time()<end:
+            if os.fork(): os._exit(0)
+            time.sleep(.002); open(os.environ['PUBJAIL_BOX']+'/alive','a').write('x')
     time.sleep(60); sys.exit()
 import pty
 lab=sys.argv[2]; command=sys.argv[3:]; m,t=pty.openpty(); key=0x70000000+os.getpid(); name='/pj%d'%os.getpid()
