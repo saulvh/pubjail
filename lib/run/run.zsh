@@ -41,8 +41,10 @@ run_app() {
   esac
   jail flutter build apk --debug --target-platform $platform </dev/null || return $?
   restore_gradlew
+  cp $STATE/before.json $STATE/before.build.json || die "could not keep the file list"
   list_changes
-  start_listing
+  mv $STATE/before.build.json $STATE/before.json || die "could not keep the file list"
+  LISTED=1
 
   tools=($SDK/build-tools/*(/nOn))
   (( $#tools )) || die "no Android build-tools in $SDK"

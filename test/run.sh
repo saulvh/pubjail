@@ -151,6 +151,42 @@ check "doctor says how to fix it" 1 $(print -r -- $DOC | grep -c 'Install it fro
 (cd $T/three && $TOOL flutter run -d iPhone >/dev/null 2>&1); check "flutter run refuses projects without Android" 1 $?
 mkdir -p $T/three/android; (cd $T/three && $TOOL flutter run --release >/dev/null 2>&1); check "flutter run refuses unknown options" 1 $?
 check "a refused flutter run releases the lock" 1 $([[ -e $T/home/state/lock ]]; print $?)
+S=$T/fakesdk; mkdir -p $S/platform-tools $S/build-tools/1 $T/phone/android $T/sdk3/bin $T/sdk3/packages/flutter_tools
+print 'name: phone' > $T/phone/pubspec.yaml; print a > $T/phone/one.gradle; print a > $T/phone/two.gradle; print original > $T/phone/android/gradlew
+cat > $S/platform-tools/adb <<ADB
+#!/bin/sh
+echo "\$*" >> $T/adb-calls
+[ "\$1" = -s ] && shift 2
+case "\$*" in
+  devices) printf 'List of devices attached\nfake\tdevice\n' ;;
+  "shell getprop ro.product.cpu.abi") echo arm64-v8a ;;
+  "shell cmd package resolve-activity"*) echo com.example.phone/.Main ;;
+  "shell pidof"*) echo 123 ;;
+  "logcat -d"*) echo 'The Dart VM service is listening on http://127.0.0.1:40000/abc=/' ;;
+  "logcat -v tag"*) echo 'I/flutter : hello from app' ;;
+  "forward tcp:0"*) echo 45678 ;;
+esac
+ADB
+print '#!/bin/sh\necho com.example.phone' > $S/build-tools/1/aapt2
+cat > $T/sdk3/bin/flutter <<'STUB'
+#!/bin/sh
+case "$1" in
+  build) mkdir -p build/app/outputs/flutter-apk; echo apk > build/app/outputs/flutter-apk/app-debug.apk; echo b > one.gradle ;;
+  attach) echo b > two.gradle; echo "attach=$*"; echo "adb_devices=$("$ANDROID_HOME/platform-tools/adb" devices -l | tail -1)"
+    "$ANDROID_HOME/platform-tools/adb" -s fake shell rm -rf /sdcard; echo x > "$OUTSIDE" 2>/dev/null; exit 0 ;;
+esac
+STUB
+sed -i '' "s#\$OUTSIDE#$T/private/from-attach#" $T/sdk3/bin/flutter
+chmod +x $S/platform-tools/adb $S/build-tools/1/aapt2 $T/sdk3/bin/flutter
+OUT=$(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run </dev/null 2>$T/run-err); check "flutter run finishes" 0 $?
+check "flutter run: attaches inside the sandbox" 1 $(print -r -- $OUT | grep -c 'attach=attach -d fake --debug-url=http://127.0.0.1:40000/abc=/')
+check "flutter run: package code sees only the stand-in adb" 1 $(print -r -- $OUT | grep -c 'adb_devices=fake device')
+check "flutter run: package code cannot send device commands" 0 $(grep -c sdcard $T/adb-calls)
+check "flutter run: attach cannot write outside" 1 $([[ -e $T/private/from-attach ]]; print $?)
+check "flutter run: app log is shown" 1 $(print -r -- $OUT | grep -c 'hello from app')
+check "flutter run: final list keeps the build's changes" 2 $(grep -cE 'changed (one|two).gradle' $T/home4/state/changes.txt)
+check "flutter run: gradlew is restored" original "$(cat $T/phone/android/gradlew)"
+check "flutter run: app is stopped and port closed" 2 $(grep -cE 'am force-stop com.example.phone|forward --remove tcp:45678' <(tail -2 $T/adb-calls))
 check "shared Xcode files allowed: only the reviewed list" "$(cat ${0:A:h}/shared-xcode-files.txt)" "$(grep 'param "ST"' ${0:A:h:h}/lib/sandbox.sb)"
 $TOOL --help >/dev/null; check "help works" 0 $?
 ln -s $TOOL $T/link; check "works through a symlink" "$($TOOL --version)" "$($T/link --version)"
