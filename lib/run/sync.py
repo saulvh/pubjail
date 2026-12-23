@@ -55,7 +55,7 @@ def sync(reset):
             remove(b)
             if stat.S_ISLNK(m[0]): os.symlink(os.readlink(a),b)
             else:
-                if libc.clonefile(os.fsencode(a),os.fsencode(b),0): shutil.copyfile(a,b)
+                if sys.platform!='darwin' or libc.clonefile(os.fsencode(a),os.fsencode(b),0): shutil.copyfile(a,b)
                 os.chmod(b,m[0]&0o777|0o600); os.utime(b)
             new[r]=[m,mark(b)]
     for r in old:

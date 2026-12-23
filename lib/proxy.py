@@ -83,8 +83,11 @@ def h(c):
         log.write(f'ALLOW {host}\n')
         u=socket.create_connection((host,443),20); c.settimeout(None); u.settimeout(None); u.sendall(first); pipe(c,u,host.lower())
     except Exception as e: log.write(f'ERR {e}\n'); c.close()
-s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(256)
-with open(port_file+'.new','w') as f: f.write(str(s.getsockname()[1]))
+if os.environ.get('PUBJAIL_UNIX'):
+    s=socket.socket(socket.AF_UNIX); s.bind(port_file+'.new'); s.listen(256)
+else:
+    s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(256)
+    with open(port_file+'.new','w') as f: f.write(str(s.getsockname()[1]))
 os.rename(port_file+'.new',port_file)
 while True:
     try: c,_=s.accept(); threading.Thread(target=h,args=(c,),daemon=True).start()

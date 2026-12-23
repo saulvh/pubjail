@@ -1,7 +1,7 @@
 import codecs,os,re,select,signal,subprocess,sys,time
 keys=sys.argv[1]=='keys'; command=sys.argv[2:]
 CODES=re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x07\x0b\x0c\x0e-\x1f\x7f-\x9f]')
-child=subprocess.Popen(command,stdin=subprocess.PIPE if keys else subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
+child=subprocess.Popen(command,stdin=subprocess.PIPE if keys else subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True,close_fds=sys.platform=='darwin')
 stops=[]
 def stop(number,frame):
     stops.append(time.monotonic())

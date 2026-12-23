@@ -5,6 +5,7 @@ DOTS={'.last_build_id','.well-known','.nojekyll','.htaccess','.ds_store'}
 ENDS=('.dart','.code-workspace','.iml')
 FOLDER=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
 libc=ctypes.CDLL(None,use_errno=True)
+MAC=sys.platform=='darwin'
 class Refused(Exception): pass
 def plain(n): return ''.join(c for c in unicodedata.normalize('NFKD',n).casefold() if unicodedata.category(c)!='Cf')
 def check(n):
@@ -36,11 +37,11 @@ def take(src,dst,name,to,inside,count):
         a=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=src)
         try:
             if not stat.S_ISREG(os.fstat(a).st_mode): raise Refused('it changed while it was copied')
-            if libc.fclonefileat(a,dst,os.fsencode(to),0):
+            if not MAC or libc.fclonefileat(a,dst,os.fsencode(to),0):
                 b=os.open(to,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=dst)
                 with os.fdopen(os.dup(a),'rb') as r,os.fdopen(b,'wb') as w: shutil.copyfileobj(r,w,1<<20)
             b=os.open(to,os.O_RDONLY|os.O_NOFOLLOW,dir_fd=dst)
-            try: libc.fchflags(b,0); os.fchmod(b,s.st_mode&0o755|0o600)
+            try: MAC and libc.fchflags(b,0); os.fchmod(b,s.st_mode&0o755|0o600)
             finally: os.close(b)
         finally: os.close(a)
     elif stat.S_ISLNK(s.st_mode):
