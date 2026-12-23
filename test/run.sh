@@ -237,14 +237,14 @@ done
 /usr/bin/python3 -I ${0:A:h}/mirror.py || FAILED=1
 R2=$T/hole; mkdir -p $T/sdk4/bin $T/sdk4/packages/flutter_tools $T/hole; print 'name: hole' > $T/hole/pubspec.yaml; cp ${0:A:h}/reach.py ${0:A:h}/fronting.py $T/hole/; mkdir -p $T/home5; print example.com > $T/home5/allow.txt
 PY=$(/usr/bin/xcrun -f python3)
-print "#!/bin/sh\necho \$PUBJAIL_PORT > port\n$PY -I fronting.py port\nfor n in com org; do swift-binary https://example.\$n/a.b >/dev/null 2>&1; swift-binary https://example.\$n/ >/dev/null 2>&1; [ -s \$PUBJAIL_BOX/spm-cache/artifacts/https___example_\${n}_ ] && echo swift_\$n=yes || echo swift_\$n=no; done\n$PY -I reach.py inside ." > $T/sdk4/bin/flutter; chmod +x $T/sdk4/bin/flutter
-load "$(cd $T/hole && PUBJAIL_HOME=$T/home5 PATH=$T/sdk4/bin:$PATH /usr/bin/python3 -I $HERE/reach.py outside $R2 $TOOL flutter build apk 2>&1)"
+print "#!/bin/sh\necho \$PUBJAIL_PORT > port\n$PY -I fronting.py port\nfor n in com org; do swift-binary https://example.\$n/a.b >/dev/null 2>&1; swift-binary https://example.\$n/ 2>&1 | sed \"s/^/swift_error_\$n: /\"; [ -s \$PUBJAIL_BOX/spm-cache/artifacts/https___example_\${n}_ ] && echo swift_\$n=yes || echo swift_\$n=no; done\n$PY -I reach.py inside ." > $T/sdk4/bin/flutter; chmod +x $T/sdk4/bin/flutter
+REACHED=$(cd $T/hole && PUBJAIL_HOME=$T/home5 PATH=$T/sdk4/bin:$PATH /usr/bin/python3 -I $HERE/reach.py outside $R2 $TOOL flutter build apk 2>&1); load $REACHED
 check "reach: the dummy secret is readable outside the sandbox" yes ${R[outside_secret]:-missing}
 check "reach: the dummy memory is open outside the sandbox" yes ${R[outside_memory]:-missing}
 for K in other_terminal own_terminal terminal_handed_over control_codes process_secrets process_secrets_old process_path sysv_memory posix_memory service_trustd service_trustd_agent service_DiskArbitration service_FSEvents listen homebrew_data homebrew_settings tcl_files; do check "reach: $K" no ${R[$K]:-missing}; done
 check "proxy: a listed name works" yes ${R[name_example.com]:-missing}
 check "proxy: another name through a listed one is refused" no ${R[name_example.org]:-missing}
-check "swift download: a listed site works" yes ${R[swift_com]:-missing}; check "swift download: another site is refused" no ${R[swift_org]:-missing}
+check "swift download: a listed site works" yes ${R[swift_com]:-missing}; [[ ${R[swift_com]:-} = yes ]] || print -r -- $REACHED | grep swift_error_com; check "swift download: another site is refused" no ${R[swift_org]:-missing}
 check "proxy: a plain connection is answered" yes ${R[hello_plain]:-missing}
 for K in hello_hidden hello_hidden_old hello_second_name; do check "proxy: a hidden site name is refused ($K)" no ${R[$K]:-missing}; done
 LEFT=$(cat $T/home5/boxes/*/leftover); check "a leftover process was started" 1 $(( LEFT > 1 )); kill -0 $LEFT 2>/dev/null; check "a leftover build process is stopped" 1 $?
@@ -261,9 +261,10 @@ chmod +x $T/sdk6/bin/flutter; again() { (cd $K && PUBJAIL_HOME=$T/home7 PATH=$T/
 check "a build can't change its Flutter copy" 0 $(again | grep -c flutter_changed); check "the next build starts from your real files" 1 $(again | grep -c 'main=original extra=0')
 H=$T/hidden; mkdir -p "$H/android" "$H/keys dir" $H/tool/lib $H/.dart_tool $T/sdk5/bin $T/sdk5/packages/flutter_tools; print 'name: hidden' > $H/pubspec.yaml; print s > $H/android/key.properties; print s > "$H/keys dir/a.p8"; print s > $H/.env; print s > $H/.env.example; print 'plugins:\n  custom_lint: ^1.0.0\ninclude: package:rules/all.yaml' > $H/analysis_options.yaml; print 'analyzer:\n  plugins:\n    - old_plugin' > $H/tool/lib/all.yaml
 print '{"packages":[{"name":"rules","rootUri":"../tool","packageUri":"lib/"}]}' > $H/.dart_tool/package_config.json; print '# keys\nandroid/key.properties\nkeys dir\nnothing.txt' > $H/.pubjailhide
-print "#!/bin/sh\nfor d in . '$H'; do for f in android/key.properties 'keys dir/a.p8' .env; do cat \"\$d/\$f\" >/dev/null 2>&1 && echo \"saw \$f\"; done; done; exit 0" > $T/sdk5/bin/flutter; chmod +x $T/sdk5/bin/flutter
+print "#!/bin/sh\nfor d in . '$H'; do for f in android/key.properties 'keys dir/a.p8' build/x/deep.key tool/real.txt .env; do cat \"\$d/\$f\" >/dev/null 2>&1 && echo \"saw \$f\"; done; done; exit 0" > $T/sdk5/bin/flutter; chmod +x $T/sdk5/bin/flutter
+mkdir -p $H/build/x; print s > $H/build/x/deep.key; ln -s ../tool/real.txt $H/android/link.txt; print s > $H/tool/real.txt; print "deep.key\nandroid/link.txt" >> $H/.pubjailhide; git -C $H init -q; git -C $H add -f android/key.properties; git -C $H -c user.name=t -c user.email=t@t commit -qm x; git -C $H rm -q --cached android/key.properties; git -C $H -c user.name=t -c user.email=t@t commit -qm y
 O=$(cd $H && PUBJAIL_HOME=$T/home6 PATH=$T/sdk5/bin:$PATH $TOOL flutter build apk 2>&1)
-check "hidden files can't be read" 0 $(print -r -- $O | grep -c 'saw android/key\|saw keys'); check "other project files can" 2 $(print -r -- $O | grep -c 'saw .env')
+check "hidden files can't be read" 0 $(print -r -- $O | grep -c 'saw android/key\|saw keys\|saw build\|saw tool'); check "a hidden file in git history is named" 1 $(print -r -- $O | grep -c 'from your git history: android/key.properties$'); check "other project files can" 2 $(print -r -- $O | grep -c 'saw .env')
 check "a readable secret file is named" 1 $(print -r -- $O | grep -c 'secret files in your project: [.]env[.] '); check "a useless hide line is named" 1 $(print -r -- $O | grep -c "nothing matches 'nothing.txt'"); check "editor plugins are named" 1 $(print -r -- $O | grep -c 'names them: custom_lint, old_plugin$')
 mkdir -p $T/home5/boxes/swap $T/keep; print x > $T/keep/file; for i in {1..40}; do mkdir -p $T/home5/boxes/swap/d$i; ln -s $T/keep $T/home5/boxes/swap/d$i/l; done
 /usr/bin/sandbox-exec -D TARGET=$T/home5/boxes/swap -f ${0:A:h:h}/lib/clean.sb /bin/rm -rf $T/keep/file $T/home5/boxes/swap 2>/dev/null

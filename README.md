@@ -105,7 +105,7 @@ android/key.properties
 .env.production
 ```
 
-Package code can't read those files, and they aren't copied into the build. Folders work too. Before each build, pubjail names the secret files that package code can still read. If the build itself needs a file, such as an `.env` that your app loads or the key that signs a release, it can't be hidden for that build. Copies in your git history are not hidden.
+Package code can't read those files, and they aren't copied into the build. Folders work too. Before each build, pubjail names the secret files that package code can still read. If the build itself needs a file, such as an `.env` that your app loads or the key that signs a release, it can't be hidden for that build. Copies in your git history are not hidden, and pubjail warns you when there are any.
 
 ## How it works
 
@@ -161,7 +161,7 @@ The two Zulip builds ran at the same time, which slowed both. The iPhone builds 
 
 `pubjail flutter run` was tested on one Android emulator with a new app, using unmodified Flutter. Install, app logs, hot reload, hot restart and quit worked, also for an app with two flavors. A dummy build hook that ran during hot reload was blocked from reading or writing outside the project. A physical phone is untested.
 
-`make test` runs 231 checks of the rules and commands in about a minute, using a stand-in Flutter script.
+`make test` runs 232 checks of the rules and commands in about a minute, using a stand-in Flutter script.
 
 ## Project layout
 
