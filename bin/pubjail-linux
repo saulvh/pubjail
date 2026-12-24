@@ -153,7 +153,7 @@ def build(args):
             if v=='.' or v=='..' or v.startswith('../'): die(f'{n} must be a folder inside your project')
             outputs.append(v)
     state=BASE+'/state'; hidden=f'{state}/hidden.json'; note=f'{BASE}/flutter-copies/{b.key}'
-    if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/notice.py',b.w,hidden],stdout=sys.stderr).returncode: die('could not check the project')
+    if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/notice.py',b.w,hidden],stdout=sys.stderr,env={**os.environ,'LC_ALL':'C.UTF-8'}).returncode: die('could not check the project')
     names=json.load(open(hidden)); old=f'{BASE}/hidden/{b.key}'; os.makedirs(os.path.dirname(old),exist_ok=True); os.makedirs(os.path.dirname(note),exist_ok=True)
     try: before=set(json.load(open(old)))
     except (OSError,ValueError): before=set()
@@ -177,7 +177,7 @@ def build(args):
         if b.run('/usr/bin/python3','-I','/run/pubjail/lib/run/sync.py',b.w,b.p,b.x+'/copied.json',json.dumps(names),whole=True,trusted=True): die('could not copy the project')
         if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/changes.py','before',b.p,state+'/before.json']).returncode: die('could not list the project files')
         listed=True; code=b.run(*b.inner(args))
-        if phone and not code: changed(); listed=False; code=phones.run(b,phone,flavor,options,names)
+        if phone and not code: changed(); code=phones.run(b,phone,flavor,options,names)
     finally:
         try:
             if phone: phone.close()

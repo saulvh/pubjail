@@ -32,7 +32,8 @@ def prune(wanted,folders):
         ds[:]=keep
 def sync(reset):
     try:
-        with open(state) as f: old=json.load(f)
+        with open(os.open(state,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)) as f: old=json.load(f) if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else {}
+        if not isinstance(old,dict) or not all(isinstance(v,list) and len(v)==2 for v in old.values()): old={}
     except (OSError,ValueError): old={}
     new={}; folders=set(); filecmp.clear_cache()
     def fail(e): raise e
@@ -63,10 +64,11 @@ def sync(reset):
     for r in old:
         if r not in new and not skipped(r,os.path.basename(r),set()): remove(os.path.join(copy,r))
     if reset: prune(new,folders)
-    if os.path.lexists(os.path.join(source,'.git')):
-        g=os.path.join(copy,'.git')
-        if not os.path.islink(g): remove(g); os.symlink(os.path.join(source,'.git'),g)
-    with open(state,'w') as f: json.dump(new,f)
+    g=os.path.join(copy,'.git'); own=os.path.join(source,'.git')
+    if not os.path.lexists(own): remove(g)
+    elif not os.path.islink(g) or os.readlink(g)!=own: remove(g); os.symlink(own,g)
+    remove(state)
+    with open(os.open(state,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600),'w') as f: json.dump(new,f)
 if command in ([],['--changes']):
     sync(not command); sys.exit()
 signal.signal(signal.SIGINT,signal.SIG_IGN)

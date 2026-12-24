@@ -187,7 +187,7 @@ jobs:
 **What it protects during the build**
 - Keys and passwords in the environment, in the home folder and in the runner's temporary folder can't be read.
 - A build can't become administrator, or add variables and programs to later steps. Text that it prints can't give GitHub commands.
-- If pubjail finds an access token in `.git`, or a sign-in file from Google's `auth` action, it stops before the build.
+- If pubjail finds an access token in a `.git` folder in the project, or a sign-in file from Google's `auth` action, it stops before the build.
 
 **What it doesn't protect**
 - **Other steps.** `flutter pub get`, `flutter test`, `dart run` or Gradle without pubjail run package code with everything that step can reach. After a build, treat the project folder as changed by packages, and don't run its code in the step that has your keys.
@@ -231,7 +231,7 @@ The proxy's log of the last run is `~/.pubjail/state/proxy.log`.
 
 **Downloads**
 
-- **Network:** the only way out is a local proxy that accepts HTTPS to the sites in `allow.txt`. It also checks that each encrypted connection asks for the same site.
+- **Network:** the only way out is a local proxy that accepts HTTPS to the sites in `allow.txt`. It also checks that each encrypted connection asks for the same site. During `pubjail flutter run` there is one more way: the debug connection to your app, see [Known limits](#known-limits).
 - **Package downloads:** on a Mac, pub packages are downloaded in a separate step before the build, using your own Flutter's Dart. It runs only when your package lists change. On Linux, the build downloads them itself, inside the sandbox.
 - **Separate projects:** each project gets its own copy of Flutter and its own package caches. On Linux, a package can change that project's copy, and the change stays until you run `pubjail clean`.
 - **Shared downloads:** Gradle and Android libraries are downloaded once and reused by your other pubjail projects. Only the proxy, outside the sandbox, can write to that store. It fetches each file itself over HTTPS from the listed site, so a build can ask for a file but can't change what another project gets. Your normal builds don't use the store.
@@ -274,14 +274,14 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **`pubjail flutter run`** was tested on one Android emulator with new apps. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
 - **`pubjail flutter run` on an iPhone** was tested on one iPhone 15 Pro with iOS 27.2.1, over Wi-Fi, with one new app. Install, logs, an edit with hot reload, hot restart and quit worked. The start took about 80 s.
 - **GitHub Actions:** on every push, the action builds an app with planted code that looks for a dummy key, on Ubuntu (Android) and Mac (Android and iPhone). The signing example above is tested on Ubuntu.
-- **Linux:** GitHub's Ubuntu 24.04 machines run 90 checks and build a new Flutter 3.44.0 app on every push. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
-- **`make test`** on a Mac runs 340 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
+- **Linux:** GitHub's Ubuntu 24.04 machines run 91 checks and build a new Flutter 3.44.0 app on every push. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
+- **`make test`** on a Mac runs 356 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
 
 **What a bad package can still do**
 
-- Run through your editor, without any build. The Dart analyzer in VS Code and other editors runs outside pubjail. It loads the plugins named in your `analysis_options.yaml`, so a bad package named there can run code as soon as the project is open. pubjail warns you before each build, and in `pubjail doctor`, when it finds one or can't check the file. In a test, a dependency that wasn't named there was not loaded.
+- Run through your editor, without any build. The Dart analyzer in VS Code and other editors runs outside pubjail. It loads the plugins named in your `analysis_options.yaml`, so a bad package named there can run code as soon as the project is open. pubjail warns you before each build, and in `pubjail doctor`, when it finds one or can't read the file. In a test, a dependency that wasn't named there was not loaded.
 - Upload anything it can read to an allowed site such as `github.com`. That includes signing keys and `.env` files inside your project, unless you hide them.
 - Hide code in the finished app. pubjail doesn't check what the app does when you open it.
 - During iPhone builds, affect some of your Mac's background services. pubjail warns you when one was switched on or off during the build. Android builds are cut off from them.
@@ -290,12 +290,13 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - Stay in the build folder's caches after you remove it from your project. Run `pubjail clean` when you remove a package you don't trust.
 - During iPhone builds, open or change other programs' temporary files that match those Xcode naming patterns. If a normal Xcode build runs at the same time, that includes its temporary scripts, so don't run both at once.
 - With `flutter run`, the app itself runs on your phone or emulator, outside pubjail. In an emulator it can reach services running on your Mac.
-- With `flutter run` on an iPhone, Apple's signing tool and debugger read the built app outside the sandbox. A bad app that attacks a flaw in those tools could get out.
+- With `flutter run` on an iPhone, Apple's tools for signing, installing and debugging read the built app outside the sandbox. The debugger may also open other files on your Mac that the app names. A bad app that attacks a flaw in those tools could get out.
 
 **What the changed-file list misses**
 
 - It can't tell package code from Flutter, which changes some of the same files itself.
 - With `flutter run`, it also shows your own edits that were copied for a hot reload.
+- During `flutter run`, package code is connected to your app on the phone, and that app has its own network. A bad package can use it to send your project files to any server.
 - It skips `build`, `.dart_tool`, `ios/Pods`, `ios/.symlinks` and Android's build caches.
 - It shows at most 30 added files and says how many it left out. If the search for added files takes over a minute, it stops and warns you.
 - Files over 64 MB are compared by size and time, not content.

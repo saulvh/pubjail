@@ -114,6 +114,7 @@ case "$*" in
   *"list packages -U"*) echo "package:com.example.app uid:10123" ;;
   "shell cat /proc/net/tcp"*) echo "  0: 0100007F:9C40 00000000:0000 0A 00000000:00000000 00:00000000 00000000 $(cat {T}/uid) 0" ;;
   "forward tcp:0 tcp:40000") echo {port} ;;
+  "forward --list") [ -e {T}/gone ] || echo "phone1 tcp:{port} tcp:40000" ;;
   "logcat -d"*) echo 'The Dart VM service is listening on http://127.0.0.1:40000/abc=/' ;;
   "logcat -v time"*) echo 'hello from the phone'; exec sleep 200 ;;
 esac
@@ -156,7 +157,7 @@ END
         stop.cancel(); return p.wait(),seen
     code,seen=drive(); print(seen) if code else None; check('flutter run: the built app is installed',(0,'built\n'),(code,open(T+'/installed').read() if os.path.exists(T+'/installed') else ''))
     check('flutter run: the debug connection and the app log arrive',['APP service ADBSERVER refused FAKE True LOG hello from the phone'],[l for l in seen.split('\n') if l.startswith('APP ')]); check('flutter run: package code sees neither your real files nor hidden ones',True,'REAL False SECRET False' in seen); check('flutter run: your edit arrives on reload',True,'KEY r two False' in seen); check('flutter run: quitting stops the app and the connection',True,all(x in open(T+'/adb.log').read() for x in ('forward --remove tcp:','shell am force-stop com.example.app')))
-    check('flutter run: package code never reaches the phone',False,'shell id' in open(T+'/adb.log').read()); put(T+'/uid','10999'); check("flutter run: another app's debug connection is refused",True,'does not belong to the app' in drive(False)[1]); check('flutter run: nothing keeps running',1,subprocess.run(['pgrep','-f',A+'/platform-tools/adb'],capture_output=True).returncode)
+    check('flutter run: package code never reaches the phone',False,'shell id' in open(T+'/adb.log').read()); put(T+'/gone'); seen=drive()[1]; os.remove(T+'/gone'); check('flutter run: a lost phone connection leads to no other program',(True,False),('APP ' in seen,'APP service' in seen)); put(T+'/uid','10999'); check("flutter run: another app's debug connection is refused",True,'does not belong to the app' in drive(False)[1]); check('flutter run: nothing keeps running',1,subprocess.run(['pgrep','-f',A+'/platform-tools/adb'],capture_output=True).returncode)
     E['ANDROID_HOME']=T; put(T+'/platforms/x'); check('an SDK folder that contains your files is refused',True,'contains your own files' in go('flutter','build','apk').stderr); E['ANDROID_HOME']=A
     check('an output folder outside the project is refused',True,'inside your project' in go('flutter','build','apk','--split-debug-info=../out').stderr)
     go('flutter','build','apk') if not os.path.isdir(X) else None; subprocess.run(['/usr/bin/python3','-c','import os,sys\nos.chdir(sys.argv[1])\nfor i in range(3000): os.mkdir("dddd"); os.chdir("dddd")',X],check=True); os.chmod(X+'/home',0o000); os.chmod(X,0o000); check('clean deletes the build folder',(0,False),(go('clean').returncode,os.path.exists(X))); go('clean','--all'); check('clean --all deletes the rest',False,os.path.exists(B+'/store')); check('the version matches',True,go('--version').stdout.startswith('pubjail '))

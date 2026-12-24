@@ -255,6 +255,7 @@ print "{\"rootUri\":\"file://$T/home4/boxes/0/pub\"}" > $T/ok/.dart_tool/package
 /usr/bin/python3 -I ${0:A:h}/collect.py || FAILED=1
 /usr/bin/python3 -I ${0:A:h}/phone.py || FAILED=1
 /usr/bin/python3 -I ${0:A:h}/terminal.py || FAILED=1
+/usr/bin/python3 -I ${0:A:h}/files.py || FAILED=1
 for BAD in "--flavor" "--machine" "--use-application-binary=x.apk"; do
   (cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 $TOOL flutter run ${=BAD} >/dev/null 2>&1); check "flutter run refuses $BAD" 1 $?
 done

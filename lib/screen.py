@@ -13,7 +13,7 @@ stops=[]
 def stop(number,frame):
     stops.append(time.monotonic())
     try: os.killpg(child.pid,signal.SIGKILL if len(stops)>2 else number)
-    except ProcessLookupError: pass
+    except (ProcessLookupError,PermissionError): pass
 for n in STOPS: signal.signal(n,stop)
 signal.pthread_sigmask(signal.SIG_UNBLOCK,STOPS)
 outputs={p.fileno():(t,codecs.getincrementaldecoder('utf-8')('replace')) for p,t in ((child.stdout,1),(child.stderr,2))}
@@ -26,7 +26,7 @@ def clean(target,text,last=False):
     text=held[target]+''.join(c for c in text if unicodedata.category(c)!='Cf'); end=max(text.rfind('\n'),text.rfind('\r'))+1
     if last or len(text)-end>65536: end=len(text); text+='' if text.endswith('\n') or not text else '\n'; end=len(text)
     held[target]=text[end:]
-    return re.sub(r'(^|[\r\n])(\s*)::',r'\1\2: :',text[:end]).replace('##[','# #[')
+    return re.sub(r'(^|[\r\n])([^\S\r\n]*)::',r'\1\2: :',text[:end]).replace('##[','# #[')
 def write(fd,data):
     while data: data=data[os.write(fd,data):]
 while outputs:

@@ -33,10 +33,11 @@ phone.profile=lambda *_:(P+'/ios/Flutter/Paid.xcconfig','-','TEAM','TEAM')
 def signed(place,key,value,test_check,victim='/bin/echo'):
     a=app(); test_check or shutil.copy('/bin/echo',a+'/Runner'); v=T+'/victim'; shutil.copy(victim,v); before=open(v,'rb').read(); folder=os.path.join(a,os.path.dirname(place)); os.makedirs(folder,exist_ok=True)
     i={'CFBundleIdentifier':'com.example.shop','CFBundleExecutable':'Runner','CFBundlePackageType':'APPL' if '/' not in place else 'FMWK'}; i[key]=value.replace('VICTIM',v)
+    if key.startswith('NSExecutable'): del i['CFBundleExecutable']
     with open(os.path.join(a,place),'wb') as f: plistlib.dump(i,f)
     if test_check: return 'somewhere else' in refused(phone.check,a,P)
     refused(phone.sign,a,'com.example.shop','u'); return open(v,'rb').read()==before
-PLACES=[(f'Frameworks/Evil.{e}/{d}Info.plist','CFBundleExecutable') for e in ('framework','bundle','dylib') for d in ('','Resources/','Contents/')]+[('Info.plist','CFBundleExecutable-macos'),('Info.plist','CFBundleExecutable~iphone'),('Info-macos.plist','CFBundleExecutable'),('Support Files/Info.plist','CFBundleExecutable'),('Frameworks/Evil.framework/INFO.PLI\u017fT','CFBundleExecutable')]
+PLACES=[(f'Frameworks/Evil.{e}/{d}Info.plist','CFBundleExecutable') for e in ('framework','bundle','dylib') for d in ('','Resources/','Contents/')]+[('Info.plist','CFBundleExecutable-macos'),('Info.plist','CFBundleExecutable~iphone'),('Frameworks/Evil.framework/Info.plist','NSExecutable'),('Frameworks/Evil.framework/Info.plist','NSExecutable-macos'),('Info-macos.plist','CFBundleExecutable'),('Support Files/Info.plist','CFBundleExecutable'),('Frameworks/Evil.framework/INFO.PLI\u017fT','CFBundleExecutable')]
 check('iPhone: a settings file that names a program elsewhere is refused',all(signed(p,k,v,True) for p,k in PLACES for v in ('VICTIM','../../victim')))
 check('iPhone: signing changes nothing outside the app',all([signed(p,k,'VICTIM',False) for p,k in PLACES]))
 a=app(); shutil.copy('/bin/echo',a+'/Runner'); why=refused(phone.sign,a,'com.example.shop','u'); check('iPhone: a normal app is still signed',not why and subprocess.run(['/usr/bin/codesign','--verify',a],capture_output=True).returncode==0)
@@ -52,18 +53,24 @@ for n in ('org/__init__.py','lldb.py','copy.py','os.py'):
 a=app(); xcrun=lambda *c:subprocess.run(['/usr/bin/xcrun',*c],capture_output=True,text=True).stdout.strip()
 r=subprocess.run([xcrun('-f','python3'),'-I',os.path.join(root,'lib/run/debugger.py'),xcrun('lldb','-P'),'x','1',a,'Runner','quick'],cwd=trap,capture_output=True,text=True)
 check('iPhone: files left by a build are not loaded by the debugger',not os.path.exists(T+'/ran') and 'could not read the app' in r.stdout)
+copied=T+'/debugger.py'
+with open(os.path.join(root,'lib/run/debugger.py')) as f: text=f.read()
+with open(copied,'w') as f: f.write(text.replace('target.load-script-from-symbol-file','target.not-a-setting'))
+r=subprocess.run([xcrun('-f','python3'),'-I',copied,xcrun('lldb','-P'),'x','1',a,'Runner','quick'],cwd='/',capture_output=True,text=True)
+check('iPhone: the debugger stops when a safety setting is missing','safety setting' in r.stdout)
 m,s=pty.openpty(); out=io.StringIO()
 os.write(s,b'2026-12-23 17:59:16.555-0400 Runner[409:a1f] [UIFocus] system noise\n2026-12-23 17:59:16.555-0400 Runner[409:a1f] flutter: The Dart VM service is listening on http://[fd00::1]:1/secret=/\n2026-12-23 17:59:16.555-0400 Runner[409:a1f] flutter: hel\x1b]0;title\x07lo\x1b[2J\nsecond line\n2026-12-23 17:59:16.555-0400 Runner[409:a1f] [X] noise\n')
 threading.Timer(1,os.close,[s]).start()
 with contextlib.redirect_stdout(out): phone.Phone({}).drain(m)
 os.close(m); print(repr(out.getvalue())) if out.getvalue()!='flutter: hello\nsecond line\n' else None; check("iPhone: only the app's own messages are shown, without control codes",out.getvalue()=='flutter: hello\nsecond line\n')
-def fake(address,print_address,helper='sleep 60'):
-    server=socket.socket(socket.AF_INET6); server.bind(('::1',0)); server.listen(4); port=server.getsockname()[1]
+ANSWER='{"jsonrpc":"2.0","result":{"type":"Version","major":4,"minor":0},"id":""}'
+def fake(address,print_address,helper='sleep 60',other=0,answer=ANSWER):
+    server=socket.socket(socket.AF_INET6)
     def serve():
         with contextlib.suppress(OSError):
             while True:
-                c=server.accept()[0]; c.recv(4096); c.sendall(b'HTTP/1.0 200 OK\r\nContent-Length: 5\r\n\r\nhello'); c.close()
-    threading.Thread(target=serve,daemon=True).start(); sent=[]; real=subprocess.Popen
+                c=server.accept()[0]; c.recv(4096); c.sendall(f'HTTP/1.0 200 OK\r\nContent-Length: {len(answer)}\r\n\r\n{answer}'.encode()); c.close()
+    sent=[]; real=subprocess.Popen
     def control(*c,seconds=120):
         sent.append(c)
         if 'install' in c: return True,{'installedApplications':[{'installationURL':'file:///phone/Runner.app/'}]},{}
@@ -71,7 +78,9 @@ def fake(address,print_address,helper='sleep 60'):
         if 'processes' in c: return True,{'runningProcesses':[{'processIdentifier':7,'executable':'file:///phone/Runner.app/Runner'}]},{}
         return True,{},{}
     def popen(c,**k):
-        if c[0]=='/usr/bin/xcrun': return real(['/bin/sh','-c',f'echo Waiting for the application to terminate; sleep .5; echo "flutter: The Dart VM service is listening on http://[{print_address}]:{port}/tok_en=/"; exec sleep 60'],**k)
+        if c[0]=='/usr/bin/xcrun':
+            port=int(next(v for v in c if v.startswith('--vm-service-port=')).split('=')[1])+other; server.bind(('::1',port)); server.listen(4); threading.Thread(target=serve,daemon=True).start()
+            return real(['/bin/sh','-c',f'echo Waiting for the application to terminate; sleep .5; echo "flutter: The Dart VM service is listening on http://[{print_address}]:{port}/tok_en=/"; exec sleep 60'],**k)
         started.append((c,k.pop('cwd',None))); k.pop('env'); return real(['/bin/sh','-c',helper],**k)
     phone.control,phone.tool=control,lambda *c:'/usr/bin/true'; x=phone.Phone({'id':'d','udid':'u','version':'0','build':'none'})
     class Fake:
@@ -91,9 +100,13 @@ check('iPhone: the app starts and its debug address is passed on',not problem an
 check('iPhone: the debugger starts away from the build folder',bool(started) and all(c[1]=='-I' and d=='/' for c,d in started))
 try: body=urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{j.get('port')}/",timeout=5).read()
 except Exception: body=b''
-check('iPhone: the debug connection reaches the app',body==b'hello')
+check('iPhone: the debug connection reaches the app',body==ANSWER.encode())
 x.close(); time.sleep(.3); check('iPhone: quitting closes the app and every helper',all(c.poll() is not None for c in x.children) and len(x.children)==2 and any('terminate' in c and '7' in c for c in sent)); server.close()
 x,sent,server=fake('::1','fd00::2')
 with contextlib.redirect_stderr(err): why=refused(x.start,a,'com.example.shop','Runner',T+'/r2')
 x.close(); server.close(); check('iPhone: a debug connection outside the private link is refused','not on the private connection' in why and not os.path.exists(T+'/r2'))
+for name,change in (('another port than the one asked for',{'other':1}),('something that is not a Dart app',{'answer':'hello'})):
+    x,sent,server=fake('::1','::1',**change)
+    with contextlib.redirect_stderr(err): why=refused(x.start,a,'com.example.shop','Runner',T+'/r3')
+    x.close(); server.close(); check(f'iPhone: a debug connection to {name} is refused','not the one that pubjail asked for' in why and not os.path.exists(T+'/r3'))
 shutil.rmtree(T); sys.exit(failed)

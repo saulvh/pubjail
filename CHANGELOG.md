@@ -14,6 +14,9 @@
 **Also**
 
 - Packages that look for `cargo` before they choose a Rust version now find stable Rust.
+- On an iPhone, pubjail now chooses the port of the app's debug connection, and checks that a Dart app answers there.
+- An app id in a comment of your Gradle file no longer counts as yours.
+- The editor-plugin warning says when a file includes one from a package that is missing.
 
 ## 0.6.0 (2026-12-23)
 
@@ -27,7 +30,7 @@
 
 - New action: `uses: saulvh/pubjail@v0.6.0` installs pubjail on GitHub's Ubuntu and Mac machines. The README shows how to build without keys and sign afterwards.
 - Text printed by a build, and file names chosen by a package, can't give commands to GitHub.
-- pubjail stops on GitHub when it finds an access token in `.git`, or a saved Google sign-in in the project.
+- pubjail stops on GitHub when it finds an access token in a `.git` folder in the project, or a saved Google sign-in in the project.
 
 **Also**
 

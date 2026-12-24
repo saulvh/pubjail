@@ -1,4 +1,4 @@
-import datetime,glob,hashlib,json,os,plistlib,pty,re,select,shutil,signal,socket,stat,struct,subprocess,sys,tempfile,threading,time
+import datetime,glob,hashlib,http.client,json,os,plistlib,pty,random,re,select,shutil,signal,socket,stat,struct,subprocess,sys,tempfile,threading,time
 def fail(m): sys.exit('pubjail: '+''.join(c for c in m if c.isprintable()))
 def run(*c,seconds=120,text=False):
     try: return subprocess.run(c,stdin=subprocess.DEVNULL,capture_output=True,text=text,timeout=seconds)
@@ -117,8 +117,8 @@ def settle(p,name):
         if not isinstance(i,dict): raise ValueError
     except Exception: fail(f'the built app contains a settings file that could not be read ({name}), so it was not installed')
     for k,v in list(i.items()):
-        if k.startswith('CFBundleExecutable') and (not isinstance(v,str) or '/' in v or v in ('','.','..') or not v.isprintable()): fail(f'the built app contains a settings file ({name}) that points to a program somewhere else, so it was not installed')
-        if k=='CFBundleResourceSpecification': del i[k]
+        if k.startswith(('CFBundleExecutable','NSExecutable')) and (not isinstance(v,str) or '/' in v or v in ('','.','..') or not v.isprintable()): fail(f'the built app contains a settings file ({name}) that points to a program somewhere else, so it was not installed')
+        if k.startswith('CFBundleResourceSpecification'): del i[k]
     os.chmod(p,0o644)
     with open(p,'wb') as f: plistlib.dump(i,f,fmt=plistlib.FMT_BINARY)
 def check(app,project):
@@ -162,8 +162,8 @@ class Phone:
         have=glob.glob(os.path.expanduser('~/Library/Developer/Xcode/iOS DeviceSupport/*'+glob.escape(f"{self.phone['version']} ({self.phone['build']})")+'*/Symbols'))
         mode='full' if have else 'quick'
         if mode=='quick': print('pubjail: this Mac has no saved system files for the iPhone\'s iOS version, so the app starts quickly but runs slower than usual. To save them, open Xcode with the iPhone connected and let it finish preparing the phone',file=sys.stderr)
-        m,s=pty.openpty()
-        q=subprocess.Popen(['/usr/bin/xcrun','devicectl','device','process','launch','--device',d,'--start-stopped','--terminate-existing','--console','--environment-variables','{"OS_ACTIVITY_DT_MODE": "enable"}',bundle,'--enable-dart-profiling','--enable-checked-mode','--verify-entry-points',f'--vm-service-host={address}'],stdin=s,stdout=s,stderr=s,start_new_session=True); os.close(s); self.children.append(q)
+        port=random.SystemRandom().randint(20000,48000); m,s=pty.openpty()
+        q=subprocess.Popen(['/usr/bin/xcrun','devicectl','device','process','launch','--device',d,'--start-stopped','--terminate-existing','--console','--environment-variables','{"OS_ACTIVITY_DT_MODE": "enable"}',bundle,'--enable-dart-profiling','--enable-checked-mode','--verify-entry-points',f'--vm-service-host={address}',f'--vm-service-port={port}'],stdin=s,stdout=s,stderr=s,start_new_session=True); os.close(s); self.children.append(q)
         text=b''; helper=None; found=None; end=time.monotonic()+(300 if mode=='full' else 90); note=tempfile.TemporaryFile()
         while not found:
             if time.monotonic()>end: fail('the app started but did not open its debug connection')
@@ -181,7 +181,8 @@ class Phone:
                 note.seek(0); fail('the debugger could not start the app: '+note.read().decode('utf-8','replace').strip().split('\n')[-1][-300:])
             found=re.search(rb'Dart VM service is listening on http://\[([0-9a-f:]+)\]:(\d{4,5})/([A-Za-z0-9_=-]+)/',text)
         if found.group(1).decode()!=address: fail("the app's debug connection is not on the private connection")
-        port=int(found.group(2)); l=socket.socket(); l.bind(('127.0.0.1',0)); l.listen(16)
+        if int(found.group(2))!=port or not dart(address,port,found.group(3).decode()): fail("the app's debug connection is not the one that pubjail asked for, so it was not used")
+        l=socket.socket(); l.bind(('127.0.0.1',0)); l.listen(16)
         with open(ready+'.new','w') as f: json.dump({'port':l.getsockname()[1],'token':found.group(3).decode(),'udid':self.phone['udid'],'version':self.phone['version'],'build':self.phone['build']},f)
         os.rename(ready+'.new',ready)
         threading.Thread(target=self.drain,args=(m,),daemon=True).start()
@@ -205,6 +206,16 @@ class Phone:
                     if stamp: text=text[stamp.end():]; shown=text.startswith('flutter: ') and 'Dart VM service is listening on' not in text
                     if shown: print(text,flush=True)
         except OSError: pass
+def dart(address,port,token):
+    for _ in range(10):
+        c=http.client.HTTPConnection(address,port,timeout=5)
+        try:
+            c.request('GET',f'/{token}/getVersion'); r=c.getresponse(); j=json.loads(r.read(1<<16))
+            return r.status==200 and j['result']['type']=='Version'
+        except OSError: time.sleep(.3)
+        except (http.client.HTTPException,ValueError,KeyError,TypeError): return False
+        finally: c.close()
+    return False
 def relay(c,address,port):
     try: u=socket.create_connection((address,port),10); u.settimeout(None)
     except OSError: return c.close()

@@ -1,4 +1,4 @@
-import glob,json,os,re,select,shutil,socket,subprocess,sys,tempfile,termios,threading
+import glob,json,os,re,select,shutil,socket,subprocess,sys,tempfile,termios,threading,time
 ROOT=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 VALUED=('--flavor','-t','--target','--dart-define','-D','--dart-define-from-file')
 PLATFORMS={'arm64-v8a':'android-arm64','x86_64':'android-x64','armeabi-v7a':'android-arm'}
@@ -22,7 +22,7 @@ def parse(args):
     return device,flavor,options
 class Phone:
     def __init__(self,sdk,state):
-        self.adb=sdk+'/platform-tools/adb'; self.state=state; self.device=self.app=self.port=''; self.log=self.writer=self.terminal=self.server=None
+        self.adb=sdk+'/platform-tools/adb'; self.state=state; self.device=self.app=self.port=''; self.log=self.writer=self.terminal=self.server=None; self.pair=''; self.over=False; self.free=threading.Semaphore(32)
         if not os.access(self.adb,os.X_OK): die(f'adb not found at {self.adb}; install Android SDK Platform-Tools')
     def ask(self,*a,seconds=60):
         try: r=subprocess.run([self.adb,*(['-s',self.device] if self.device else []),*a],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace',timeout=seconds)
@@ -60,7 +60,7 @@ class Phone:
         if not uid or int(uid[1])<10000 or not owners or any(o!=uid[1] for o in owners): die("the app's debug connection does not belong to the app")
         port=self.ask('forward','tcp:0',f'tcp:{found}')[1].strip()
         if not port.isdigit() or not 1024<=int(port)<=65535: die('could not connect to the app')
-        self.port=port; self.log=subprocess.Popen([self.adb,'-s',self.device,'logcat','-v','time','--pid='+pid],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+        self.port=port; self.pair=f'{self.device} tcp:{port} tcp:{found}'; self.log=subprocess.Popen([self.adb,'-s',self.device,'logcat','-v','time','--pid='+pid],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
         path=self.state+'/app'
         if os.path.lexists(path): os.remove(path)
         self.server=socket.socket(socket.AF_UNIX); self.server.bind(path); self.server.listen(16); threading.Thread(target=self.serve,daemon=True).start()
@@ -72,12 +72,26 @@ class Phone:
             for x in (a,b):
                 try: x.shutdown(socket.SHUT_RDWR)
                 except OSError: pass
+        def pass_on(c):
+            try:
+                with c:
+                    if not self.connected(): return
+                    with socket.create_connection(('127.0.0.1',int(self.port)),10) as d:
+                        d.settimeout(None); back=threading.Thread(target=copy,args=(d,c),daemon=True); back.start(); copy(c,d); back.join()
+            except (OSError,RuntimeError): pass
+            finally: self.free.release()
         while True:
+            self.free.acquire()
             try: c=self.server.accept()[0]
-            except OSError: return
-            try: d=socket.create_connection(('127.0.0.1',int(self.port)),10); d.settimeout(None)
-            except OSError: c.close(); continue
-            for a,b in ((c,d),(d,c)): threading.Thread(target=copy,args=(a,b),daemon=True).start()
+            except OSError:
+                self.free.release()
+                if self.over: return
+                time.sleep(.1); continue
+            threading.Thread(target=pass_on,args=(c,),daemon=True).start()
+    def connected(self):
+        try: r=subprocess.run([self.adb,'forward','--list'],stdin=subprocess.DEVNULL,capture_output=True,text=True,errors='replace',timeout=10)
+        except (OSError,subprocess.TimeoutExpired): return False
+        return self.pair in [' '.join(l.split()) for l in r.stdout.splitlines()]
     def talk(self,p,reload):
         if os.isatty(0):
             self.terminal=termios.tcgetattr(0); t=termios.tcgetattr(0); t[3]&=~(termios.ICANON|termios.ECHO); t[6][termios.VMIN]=1; t[6][termios.VTIME]=0; termios.tcsetattr(0,termios.TCSANOW,t)
@@ -95,11 +109,13 @@ class Phone:
         if self.terminal:
             try: termios.tcsetattr(0,termios.TCSANOW,self.terminal)
             except termios.error: pass
+        self.over=True
         if self.log: self.log.kill(); self.log.wait()
         if self.writer: self.writer.join(40)
         if self.server: self.server.close()
-        if self.port: subprocess.run([self.adb,'-s',self.device,'forward','--remove','tcp:'+self.port],stdin=subprocess.DEVNULL,capture_output=True,timeout=20)
-        if self.app: subprocess.run([self.adb,'-s',self.device,'shell','am','force-stop',self.app],stdin=subprocess.DEVNULL,capture_output=True,timeout=20)
+        for needed,*command in ((self.port,'forward','--remove','tcp:'+self.port),(self.app,'shell','am','force-stop',self.app)):
+            try: needed and subprocess.run([self.adb,'-s',self.device,*command],stdin=subprocess.DEVNULL,capture_output=True,timeout=20)
+            except (OSError,subprocess.TimeoutExpired): say(f'could not run adb {" ".join(command)}')
         shutil.rmtree(self.state+'/run',ignore_errors=True)
 PUT='''import json,os,shutil,sys
 x,sdk,files=sys.argv[1:]; d=x+'/run'
@@ -123,6 +139,6 @@ def run(b,phone,flavor,options,names):
     phone.writer=threading.Thread(target=b.run,args=('/bin/sh','-c','cat > "$1"','sh',b.x+'/run/log'),kwargs={'trusted':True,'stdin':phone.log.stdout},daemon=True); phone.writer.start()
     def reload():
         try: code=b.run('/usr/bin/python3','-I','/run/pubjail/lib/run/sync.py',b.w,b.p,b.x+'/copied.json',json.dumps(names),'--changes',whole=True,trusted=True,seconds=60)
-        except subprocess.TimeoutExpired: code=1
+        except (OSError,subprocess.TimeoutExpired): code=1
         if code: say('could not copy your latest changes')
     return b.run('/usr/bin/env','ANDROID_HOME='+b.x+'/run/sdk','NO_PROXY=127.0.0.1','no_proxy=127.0.0.1','flutter','run','-d',phone.device,'--use-application-binary='+apk,'--no-dds','--no-devtools',*b.inner(options),port=phone.port,talk=lambda p:phone.talk(p,reload))
