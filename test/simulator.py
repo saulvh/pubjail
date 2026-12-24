@@ -47,7 +47,16 @@ try:
     killed=place+'/pubjail-kill-test'; shutil.copy(quiet,killed); mine=place+'/Containers/Bundle/Application/x'; os.makedirs(mine); name=f'pubjail-app-test{os.getpid()}'; shutil.copy(quiet,mine+'/'+name)
     ended=[subprocess.run(['/usr/bin/xcrun','simctl','spawn',sim.udid,x,'killed'],stdin=subprocess.DEVNULL,capture_output=True,timeout=60).returncode for x in (killed,mine+'/'+name)]; time.sleep(15); written=[n for n in os.listdir(reports) if n.startswith(name)]; [os.remove(reports+'/'+n) for n in written]
     check('simulator: a crash inside shows no crash window on your Mac',crash==133 and not [n for n in os.listdir(reports) if n.startswith('pubjail-crash-test')])
-    check('simulator: nor does a program that the simulator kills',ended[0]==137 and not [n for n in os.listdir(reports) if n.startswith('pubjail-kill-test')]); check('simulator: a crash of your own app is still reported',ended[1]==137 and len(written)==1)
+    check('simulator: nor does a program that the simulator kills',ended[0]==137 and not [n for n in os.listdir(reports) if n.startswith('pubjail-kill-test')]); check('simulator: nor does a crash of your own app',ended[1]==137 and not written)
+    app=place+'/swap.app'; os.makedirs(app); scheme=f'pubjailswap{os.getpid()}'; bundle='com.example.'+scheme; shutil.copy(T+'/mac',app+'/mac')
+    for name,system,least in (('Info.plist','iPhoneSimulator','MinimumOSVersion'),('mac.plist','MacOSX','LSMinimumSystemVersion')):
+        with open(app+'/'+name,'wb') as f: plistlib.dump({'CFBundleIdentifier':bundle,'CFBundleExecutable':'swap','CFBundleName':'swap','CFBundlePackageType':'APPL','CFBundleVersion':'1','CFBundleShortVersionString':'1','CFBundleSupportedPlatforms':[system],least:'14.0','CFBundleURLTypes':[{'CFBundleURLName':'x','CFBundleURLSchemes':[scheme]}]},f)
+    subprocess.run(['/usr/bin/xcrun','--sdk','iphonesimulator','clang','-arch','arm64','-arch','x86_64','-mios-simulator-version-min=14.0',os.path.join(root,'test/swap.c'),'-o',app+'/swap'],check=True)
+    simulator.simctl('install',sim.udid,app); inside=simulator.simctl('get_app_container',sim.udid,bundle)[1]; simulator.simctl('launch',sim.udid,bundle); time.sleep(20)
+    with open(inside+'/result') as f: result=f.read().split('\n')
+    check('simulator: an app cannot get its crashes reported or its files unmarked '+' '.join(result),result==['remove 0','change 0','unmark 0','report 0','swap 1',''])
+    bare=subprocess.run(['/usr/bin/find',inside,'!','-xattrname','com.apple.quarantine'],capture_output=True,text=True).stdout; check('simulator: everything an app writes is marked as downloaded '+bare,not bare and len(os.listdir(inside))>8)
+    known=subprocess.run(['/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister','-dump'],capture_output=True).stdout; check('simulator: an app that turns into a Mac program and crashes is not registered on your Mac',scheme.encode() not in known and len(known)>9999)
     udid=sim.udid; data=os.path.join(simulator.FOLDER,udid,'data'); logs=f'{simulator.HOME}/Library/Logs/CoreSimulator/{udid}'; os.makedirs(F+'/tmp'); open(F+'/tmp/keep','w').close()
     r=dict(l.split('=',1) for l in subprocess.run(['/usr/bin/xcrun','simctl','spawn',udid,place+'/inside','folders',data,logs,F],stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=60).stdout.split('\n') if '=' in l)
     check('simulator: its folders cannot be replaced with links',r=={'make_link':'yes','swap_data':'no','swap_temporary':'no','move_temporary':'no','swap_logs':'no'})

@@ -113,6 +113,14 @@ class Simulator:
         if not select.select([self.holder.stdout],[],[],60)[0] or self.holder.stdout.readline().strip()!='ready': fail("could not close the simulator's connections to your Mac, so the app was not installed")
         code,text=simctl('spawn',u,'launchctl','bootstrap',domain,given,seconds=30)
         if code: fail('the simulator did not restart its helper: '+last(text))
+        self.mark(os.path.join(device,'data'))
+    def mark(self,place):
+        unmarked=['/usr/bin/find',place,'!','-xattrname','com.apple.quarantine']
+        for _ in range(5):
+            subprocess.run([*unmarked,'-exec','/usr/bin/xattr','-s','-w','com.apple.quarantine','0081;00000000;pubjail;','{}','+'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            left=subprocess.run(unmarked,stdin=subprocess.DEVNULL,capture_output=True).stdout
+            if not left: return
+        fail("could not mark the simulator's files as downloaded, so the app was not installed: "+last(ascii(left.decode(errors='replace').strip())))
     def check(self):
         first,every=programs(self.udid)
         if len(first)!=1 or len(every)<20 or not all(locked(p,'/Users') for p in every if alive(p)): fail("the simulator is not in pubjail's sandbox, so the app was not installed")

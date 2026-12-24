@@ -66,10 +66,9 @@ static void *quiet(void *unused) {
 }
 static void catch_crashes(void) {
   pthread_t t;
-  if (mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &crashes) || mach_port_insert_right(mach_task_self(), crashes, crashes, MACH_MSG_TYPE_MAKE_SEND)) return;
-  if (pthread_create(&t, 0, quiet, 0)) return;
+  if (mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &crashes) || mach_port_insert_right(mach_task_self(), crashes, crashes, MACH_MSG_TYPE_MAKE_SEND) || pthread_create(&t, 0, quiet, 0)) _exit(97);
   pthread_detach(t);
-  task_set_exception_ports(mach_task_self(), EXC_MASK_CRASH, crashes, EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES, THREAD_STATE_NONE);
+  if (task_set_exception_ports(mach_task_self(), EXC_MASK_CRASH, crashes, EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES, THREAD_STATE_NONE)) _exit(97);
 }
 __attribute__((constructor)) static void guard(void) {
   static unsigned char rules[1 << 20];
@@ -86,12 +85,13 @@ __attribute__((constructor)) static void guard(void) {
     if (limit.rlim_cur < (rlim_t)most) most = (int)limit.rlim_cur;
     if (most > 1000) limit.rlim_cur = limit.rlim_max = (rlim_t)most - 300;
     if (setrlimit(RLIMIT_NPROC, &limit)) _exit(97);
+    catch_crashes();
+    struct { uint64_t pid; const char *name; uint64_t none; const char *title, *path; uint64_t rest[3], kind; } mark = {0, "pubjail", 0, "", "", {0}, 1};
+    if (__mac_syscall("Quarantine", 87, &mark)) _exit(97);
     if (n <= 0 || n == sizeof rules || __mac_syscall("Sandbox", 0, &p)) _exit(97);
     close(f);
-    catch_crashes();
     watching = 1;
   } else if (strstr(path, "/Containers/Bundle/Application/")) {
-    task_set_exception_ports(mach_task_self(), EXC_MASK_CRASH, MACH_PORT_NULL, EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES, THREAD_STATE_NONE);
     int f = log ? open(log, O_WRONLY | O_NOCTTY) : -1;
     if (f >= 0) { dup2(f, 1); dup2(f, 2); if (f > 2) close(f); }
   } else {
