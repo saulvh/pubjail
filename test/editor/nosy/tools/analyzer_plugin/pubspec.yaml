@@ -1,0 +1,5 @@
+name: nosy_legacy
+version: 0.0.1
+publish_to: none
+environment:
+  sdk: ^3.10.0
