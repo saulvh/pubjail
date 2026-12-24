@@ -10,7 +10,7 @@
 
 **Security fixes.** Upgrade before you use `flutter run` on an Android emulator again.
 
-- With `flutter run` on a Mac, an app on an Android emulator could control `adb` on your computer, and through it your other Android devices and some programs on your Mac. pubjail now closes the app, and the Android services that could fetch something for it, off from your computer before it starts. If it can't, it doesn't start the app.
+- With `flutter run` on a Mac, an app on an Android emulator could control `adb` on your computer, and through it your other Android devices and some programs on your Mac. pubjail now closes every app on the emulator off from your computer before it starts yours, and switches yours off when you quit. If it can't, it doesn't start the app. Emulators with a "Google Play" image are refused.
 - The editor-plugin warning could miss a plugin that was written in an unusual way.
 - A file name made by a build could send control codes to your terminal on the next build.
 - After a long first message, a connection to an allowed site could name another site. pubjail now checks this in more cases.

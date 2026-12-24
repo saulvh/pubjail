@@ -118,6 +118,7 @@ class Phone:
         for needed,*command in ((self.port,'forward','--remove','tcp:'+self.port),(self.app,'shell','am','force-stop',self.app)):
             try: needed and subprocess.run([self.adb,'-s',self.device,*command],stdin=subprocess.DEVNULL,capture_output=True,timeout=20)
             except (OSError,subprocess.TimeoutExpired): say(f'could not run adb {" ".join(command)}')
+        if self.app: subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/run/emulator.py','off',self.adb,self.device,self.app],stdin=subprocess.DEVNULL)
         shutil.rmtree(self.state+'/run',ignore_errors=True)
 PUT='''import json,os,shutil,sys
 x,sdk,files=sys.argv[1:]; d=x+'/run'

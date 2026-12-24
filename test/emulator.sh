@@ -15,4 +15,5 @@ D=$("$ADB" -s "$E" shell cmd package list packages -U com.android.providers.down
 check "emulator: nor does the download service" closed "$(try "$D" 10.0.2.2 "$PORT")"
 check "emulator: nor adb on this computer" closed "$(try "$U" 10.0.2.2 5037)"
 check "emulator: nor adb in the emulator" closed "$(try "$U" 127.0.0.1 5555)"
+check "emulator: the app is switched off after you quit" 1 "$("$ADB" -s "$E" shell cmd package list packages -d "$APP" | grep -c "package:$APP")"
 "$ADB" -s "$E" unroot > /dev/null; kill $S; exit $bad
