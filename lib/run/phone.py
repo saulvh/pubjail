@@ -217,7 +217,7 @@ def dart(address,port,token):
             c.request('GET',f'/{token}/getVersion'); r=c.getresponse(); j=json.loads(r.read(1<<16))
             return r.status==200 and j['result']['type']=='Version'
         except OSError: time.sleep(.3)
-        except (http.client.HTTPException,ValueError,KeyError,TypeError): return False
+        except (http.client.HTTPException,ValueError,KeyError,TypeError,RecursionError): return False
         finally: c.close()
     return False
 def relay(c,address,port):

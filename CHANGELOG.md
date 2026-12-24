@@ -1,10 +1,21 @@
 # Changelog
 
-## 0.7.0 (unreleased)
+## 0.8.0 (unreleased)
 
 **iPhone simulator**
 
 - `pubjail flutter run` works on an iPhone simulator, with hot reload and hot restart. pubjail makes a new simulator for each run, puts all of it in a sandbox, and deletes it afterwards. When one of the simulator's own programs crashes, your Mac shows no window for it; a crash of your app is still reported.
+
+## 0.7.0 (2026-12-24)
+
+**Security fixes.** Upgrade before you use `flutter run` on an Android emulator again.
+
+- With `flutter run` on a Mac, an app on an Android emulator could control `adb` on your computer, and through it your other Android devices and some programs on your Mac. pubjail now closes the app off from your computer before it starts. If it can't, it doesn't start the app.
+- The editor-plugin warning could miss a plugin that was written in an unusual way.
+- A file name made by a build could send control codes to your terminal on the next build.
+- After a long first message, a connection to an allowed site could name another site. pubjail now checks this in more cases.
+- On Linux, builds could reach sockets in folders inside `.git`.
+- Copying a finished app now also refuses more files that editors, assistants and build tools load on their own.
 
 **Linux**
 
@@ -22,6 +33,7 @@
 - Packages that look for `cargo` before they choose a Rust version now find stable Rust.
 - On an iPhone, pubjail now chooses the port of the app's debug connection, and checks that a Dart app answers there.
 - Apple's signing tool now runs in its own strict sandbox: it can read only the app, your keychain and system files, and has no network.
+- Damaged notes from an earlier build no longer stop the next one.
 - An app id in a comment of your Gradle file no longer counts as yours.
 - The editor-plugin warning says when a file includes one from a package that is missing.
 

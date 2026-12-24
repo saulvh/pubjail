@@ -19,4 +19,5 @@
   (global-name "com.apple.securityd.xpc")
   (global-name "com.apple.trustd")
   (global-name "com.apple.trustd.agent"))
+(deny mach-lookup (with no-report) (xpc-service-name-prefix "") (global-name "com.apple.diagnosticd") (global-name "com.apple.logd.events") (global-name "com.apple.runningboard") (global-name "com.apple.secinitd") (global-name "com.apple.analyticsd"))
 (deny network* (with no-report))

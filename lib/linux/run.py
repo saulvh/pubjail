@@ -37,14 +37,16 @@ class Phone:
         self.device=want or found[0]; kind=self.shell('getprop','ro.product.cpu.abi')
         if kind not in PLATFORMS: die('unsupported device type '+kind)
         return PLATFORMS[kind]
+    def emulator(self,step,app):
+        if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/run/emulator.py',step,self.adb,self.device,app],stdin=subprocess.DEVNULL).returncode: sys.exit(1)
     def install(self,apk,app,ours):
         if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*([.][A-Za-z][A-Za-z0-9_]*)+',app): die('the built app has an invalid id')
         if not ours: say(f"WARNING: the built app calls itself {app}, and pubjail did not find that id in android/app/build.gradle. If you don't know it, a package may have changed it")
-        say(f'installing {app} on {self.device}'); code,out=self.ask('install','-r','-t',apk,seconds=600)
+        say(f'installing {app} on {self.device}'); self.emulator('before',app); code,out=self.ask('install','-r','-t',apk,seconds=600)
         if code:
             if 'INSTALL_FAILED_UPDATE_INCOMPATIBLE' in out: die(f'{app} is already on {self.device} with a different signing key, usually from a normal flutter run. To replace it and delete its data there, run: {self.adb} -s {self.device} uninstall {app}' if ours else f'another app with the id {app} is already on {self.device}, so nothing was installed')
             die('could not install the app: '+(out.strip().split('\n')[-1])[:300])
-        self.app=app; self.shell('am','force-stop',app); start=self.shell('cmd','package','resolve-activity','--brief','-c','android.intent.category.LAUNCHER',app).split('\n')[-1]
+        self.app=app; self.shell('am','force-stop',app); self.emulator('after',app); start=self.shell('cmd','package','resolve-activity','--brief','-c','android.intent.category.LAUNCHER',app).split('\n')[-1]
         if not re.fullmatch(re.escape(app)+r'/[A-Za-z0-9_.]+',start): die("could not find the app's start screen")
         if self.ask('shell','am','start','-n',start)[0]: die('could not start the app')
     def connect(self):

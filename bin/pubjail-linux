@@ -68,6 +68,11 @@ class Box:
             for n in sorted(os.listdir(self.w+'/.git')):
                 p=f'{self.w}/.git/{n}'; m=os.lstat(p).st_mode
                 if stat.S_ISREG(m) or stat.S_ISDIR(m): a+=['--ro-bind-try',p,p]
+                for d,_,fs in os.walk(p) if stat.S_ISDIR(m) else ():
+                    for q in (os.path.join(d,f) for f in fs):
+                        try: k=os.lstat(q).st_mode
+                        except OSError: continue
+                        if not (stat.S_ISREG(k) or stat.S_ISLNK(k)): a+=['--ro-bind','/dev/null',q]
         proxy='http://127.0.0.1:3128'; options=f'-Djava.net.preferIPv4Stack=true -Duser.home={x}/home -Djava.io.tmpdir={x}/tmp -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=3128 -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=3128'
         e=dict(PATH=('' if trusted else x+'/flutter/bin:'+(x+'/home/.cargo/bin:' if self.rustup else ''))+'/usr/bin:/bin:/usr/sbin:/sbin',LANG='C.UTF-8',USER=user,LOGNAME=user,TERM='dumb',SHELL='/bin/sh',HOME=x+'/home',TMPDIR=x+'/tmp',XDG_CONFIG_HOME=x+'/config',JAVA_HOME=self.java,ANDROID_HOME=self.sdk,ANDROID_USER_HOME=x+'/android',JAVA_TOOL_OPTIONS=options,GRADLE_USER_HOME=x+'/gradle',PUB_CACHE=x+'/pub',FLUTTER_SUPPRESS_ANALYTICS='true',GIT_CONFIG_GLOBAL='/dev/null',GIT_CONFIG_NOSYSTEM='1',GIT_TERMINAL_PROMPT='0',GIT_ALLOW_PROTOCOL='https:file',RUSTUP_AUTO_SELF_UPDATE='disable',PUBJAIL_BOX=x)
         if port: e['PUBJAIL_APP_PORT']=str(port)
@@ -177,7 +182,7 @@ def build(args):
         if b.run('/usr/bin/python3','-I','/run/pubjail/lib/run/sync.py',b.w,b.p,b.x+'/copied.json',json.dumps(names),whole=True,trusted=True): die('could not copy the project')
         if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/changes.py','before',b.p,state+'/before.json']).returncode: die('could not list the project files')
         listed=True; code=b.run(*b.inner(args))
-        if phone and not code: changed(); code=phones.run(b,phone,flavor,options,names)
+        if phone and not code: shutil.copyfile(state+'/before.json',state+'/before.build.json'); changed(); os.replace(state+'/before.build.json',state+'/before.json'); code=phones.run(b,phone,flavor,options,names)
     finally:
         try:
             if phone: phone.close()
