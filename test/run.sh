@@ -267,6 +267,8 @@ print x > $T/ok/extra; check "an app folder with editor settings is refused" 1 $
 print "{\"rootUri\":\"file://$T/home4/boxes/0/pub\"}" > $T/ok/.dart_tool/package_config.json; check "files left by an older pubjail are caught" 1 $(ok | grep -c "rm -rf .dart_tool build")
 /usr/bin/python3 -I ${0:A:h}/collect.py || FAILED=1
 /usr/bin/python3 -I ${0:A:h}/phone.py || FAILED=1
+REPORTED=$(cat ${0:A:h:h}/bin/pubjail ${0:A:h:h}/lib/*.sb ${0:A:h:h}/lib/run/*.sb | grep -oE '\(deny [a-z*-]+( [a-z*-]+)*( \(with no-report\))?' | grep -vc 'no-report')
+check "macOS writes no report for each refusal, which can freeze a build" 0 $REPORTED
 /usr/bin/python3 -I ${0:A:h}/terminal.py || FAILED=1
 /usr/bin/python3 -I ${0:A:h}/files.py || FAILED=1
 for BAD in "--flavor" "--machine" "--use-application-binary=x.apk"; do

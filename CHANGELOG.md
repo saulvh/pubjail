@@ -4,6 +4,7 @@
 
 **Linux**
 
+- Fixed: a build could freeze on some Macs. macOS paused programs while it wrote a report for each thing the sandbox refused; pubjail now turns those reports off. What is refused has not changed.
 - `pubjail flutter run` works on an Android device or emulator, with hot reload and hot restart.
 - Packages with parts written in Rust now build.
 
