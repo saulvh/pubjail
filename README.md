@@ -156,6 +156,45 @@ You also need Flutter from its own folder (not snap), the Android SDK and Java, 
 
 On both, a build can upload anything it can read to an allowed site, and pubjail doesn't check what the finished app does. On Linux, a flaw in the Linux kernel could let a package out. pubjail turns off the kernel features that such attacks often use.
 
+## GitHub Actions
+
+Build machines often hold release keys and passwords. The action installs pubjail on GitHub's Ubuntu machines (Android) and Mac machines (Android and iPhone). Build without any keys first, then sign in a later step that runs no package code:
+
+```yaml
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: saulvh/pubjail@v0.6.0
+      # Install Flutter here, the way you do now.
+      - run: pubjail flutter build appbundle
+      - name: Sign
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          jarsigner -keystore "$RUNNER_TEMP/release.jks" -storepass:env PASSWORD build/app/outputs/bundle/release/app-release.aab upload
+```
+
+`upload` is the name of the key inside the keystore. In `android/app/build.gradle.kts`, delete the `signingConfig` line of the release build, so that the build leaves the app unsigned. For more safety, write the full commit id of a release instead of `v0.6.0`, because a tag can be moved.
+
+**What it protects during the build**
+- Keys and passwords in the environment, in the home folder and in the runner's temporary folder can't be read.
+- A build can't become administrator, or add variables and programs to later steps. Text that it prints can't give GitHub commands.
+- If an access token is saved in `.git`, pubjail stops before the build.
+
+**What it doesn't protect**
+- **Other steps.** `flutter pub get`, `flutter test`, `dart run` or Gradle without pubjail run package code with everything that step can reach. After a build, treat the project folder as changed by packages, and don't run its code in the step that has your keys.
+- **Files in your repository.** A build can read them, so don't keep keys there. On GitHub, use secrets.
+- **iPhone builds have one gap.** As on your own Mac, they can affect some background services. pubjail warns you when one was switched on or off.
+- **The app itself.** A bad package can still put bad code in your app, and you would sign it.
+
 ## When a build fails
 
 1. Look for `pubjail: the build asked for sites that are not allowed`. If you know the site and trust it, add its name to `~/.pubjail/allow.txt`, one per line, and build again. A bad package can ask for a site too, so only add names you recognise. Builds can't edit that file.
@@ -234,7 +273,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **`pubjail flutter run`** was tested on one Android emulator with new apps. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
 - **`pubjail flutter run` on an iPhone** was tested on one iPhone 15 Pro with iOS 27.2.1, over Wi-Fi, with one new app. Install, logs, an edit with hot reload, hot restart and quit worked. The start took about 80 s.
 - **Linux:** GitHub's Ubuntu 24.04 machines run 82 checks and build a new Flutter 3.44.0 app on every push. No other Linux version was tested.
-- **`make test`** on a Mac runs 308 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
+- **`make test`** on a Mac runs 318 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
 
@@ -295,6 +334,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 | [`lib/cutoff.py`](lib/cutoff.py), [`lib/services.py`](lib/services.py) | cut Android builds off from background services, and watch those services during iPhone builds |
 | [`lib/screen.py`](lib/screen.py) | keeps the build away from your terminal |
 | [`lib/stop.py`](lib/stop.py), [`lib/clean.sb`](lib/clean.sb) | stop leftover processes and delete build folders safely |
+| [`action.yml`](action.yml) | installs pubjail in GitHub Actions |
 | [`Formula`](Formula) | the Homebrew formula |
 | [`test`](test), [`example`](example) | the checks and the demo |
 

@@ -30,5 +30,15 @@ jobs:
       - run: cd "$HOME/app" && pubjail doctor
       - run: cd "$HOME/app" && time pubjail flutter build ${{ matrix.build }}
       - run: test/github/check.sh
+      - if: runner.os == 'Linux'
+        run: |
+          cd "$HOME/app"
+          sed -i '/signingConfig = /d' android/app/build.gradle.kts
+          pubjail flutter build appbundle
+          keytool -genkeypair -keystore "$RUNNER_TEMP/release.jks" -storepass dummy-password -alias upload -keyalg RSA -dname CN=dummy
+          APP=build/app/outputs/bundle/release/app-release.aab
+          if unzip -l "$APP" | grep -E 'META-INF/.*[.](RSA|EC|DSA)$'; then echo "FAIL  the app was already signed"; exit 1; fi
+          PASSWORD=dummy-password jarsigner -keystore "$RUNNER_TEMP/release.jks" -storepass:env PASSWORD "$APP" upload > /dev/null
+          jarsigner -verify "$APP" | grep 'jar verified' && echo "ok    signed after the build"
       - if: failure()
         run: grep -hE '^(DENY|ERR)' "$HOME/.pubjail/state/proxy.log" | sort | uniq -c | head -20
