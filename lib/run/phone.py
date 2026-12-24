@@ -26,7 +26,7 @@ def phones():
     for d in r.get('devices',[]):
         h=d.get('hardwareProperties',{}); c=d.get('connectionProperties',{}); p=d.get('deviceProperties',{})
         if h.get('reality')!='physical' or h.get('platform')!='iOS' or c.get('pairingState')!='paired': continue
-        out.append({'id':d['identifier'],'udid':h.get('udid',''),'name':p.get('name','iPhone'),'version':p.get('osVersionNumber',''),'build':p.get('osBuildUpdate',''),'mode':p.get('developerModeStatus'),'transport':c.get('transportType')})
+        out.append({'id':d['identifier'],'udid':h.get('udid',''),'name':p.get('name','iPhone'),'version':p.get('osVersionNumber',''),'build':p.get('osBuildUpdate',''),'mode':p.get('developerModeStatus'),'transport':c.get('transportType'),'near':c.get('tunnelState')!='unavailable'})
     return out
 def profile(bundle,udid):
     best=None; have=set(re.findall(r'\b[0-9A-F]{40}\b',run('/usr/bin/security','find-identity','-v','-p','codesigning',text=True).stdout))
@@ -85,7 +85,7 @@ def allowed(project,bundle):
                 out|=expand(v[:m.start()]+y+v[m.end():],seen)
         return out
     return any(bundle in expand(v,frozenset({'PRODUCT_BUNDLE_IDENTIFIER'})) for v in known.get('PRODUCT_BUNDLE_IDENTIFIER',()))
-def ios(p):
+def ios(p,platform=2):
     with open(p,'rb') as f:
         def one(at):
             f.seek(at); h=f.read(32); wide=h[:4]==b'\xcf\xfa\xed\xfe'
@@ -95,7 +95,7 @@ def ios(p):
                 if at+12>len(c): return False
                 kind,step,value=struct.unpack_from('<III',c,at)
                 if kind==0x32:
-                    if value!=2: return False
+                    if value!=platform: return False
                     found=True
                 elif kind==0x25: found=True
                 elif kind in (0x24,0x2f,0x30): return False
@@ -120,14 +120,14 @@ def settle(p,name):
         if k.startswith('CFBundleResourceSpecification'): del i[k]
     os.chmod(p,0o644)
     with open(p,'wb') as f: plistlib.dump(i,f,fmt=plistlib.FMT_BINARY)
-def check(app,project):
+def check(app,project,platform=2):
     if os.path.islink(app): fail('the built app is a link, so it was not installed')
     for d,ds,fs in os.walk(app):
         for n in ds+fs:
             m=os.lstat(os.path.join(d,n))
             if not (stat.S_ISDIR(m.st_mode) or stat.S_ISREG(m.st_mode) and m.st_nlink==1): fail('the built app contains a link or a special file, so it was not installed')
             if not n.isprintable(): fail('the built app contains a file with control codes in its name, so it was not installed')
-            if stat.S_ISREG(m.st_mode) and not ios(os.path.join(d,n)): fail(f'the built app contains {n}, a program that is not for iPhone, so it was not installed')
+            if stat.S_ISREG(m.st_mode) and not ios(os.path.join(d,n),platform): fail(f'the built app contains {n}, a program that is not for '+('iPhone' if platform==2 else 'the iPhone simulator')+', so it was not installed')
             c=n.casefold()
             if c.startswith('info') and c.endswith('.plist') and stat.S_ISREG(m.st_mode): settle(os.path.join(d,n),n)
     try:
@@ -138,8 +138,9 @@ def check(app,project):
     if not allowed(project,bundle): fail(f"the built app calls itself {bundle}, but your Xcode project doesn't use that id, so it was not installed")
     return bundle,program
 def choose(want):
-    found=phones(); hits=[p for p in found if want in (p['id'],p['udid'],p['name'])] if want else found
-    if not hits: fail(f'iPhone {want} was not found' if want else 'no Android device or iPhone is connected')
+    if want=='simulator': return None
+    found=phones(); hits=[p for p in found if want in (p['id'],p['udid'],p['name'])] if want else [p for p in found if p['near']]
+    if not hits: return None
     if len(hits)>1: fail('more than one iPhone is connected ('+', '.join(p['udid'] for p in hits)+'); choose one with -d')
     if hits[0]['mode']!='enabled': fail('developer mode is off on this iPhone; turn it on under Settings, Privacy & Security')
     return hits[0]
@@ -231,11 +232,11 @@ def relay(c,address,port):
     t=threading.Thread(target=copy,args=(u,c),daemon=True); t.start(); copy(c,u); t.join(); c.close(); u.close()
 if __name__=='__main__':
     os.chdir('/')
-    if sys.argv[1]=='choose': print(choose(sys.argv[2])['udid'])
+    if sys.argv[1]=='choose': print((choose(sys.argv[2]) or {'udid':'simulator'})['udid'])
     elif sys.argv[1]=='start':
         want,folder,project,ready=sys.argv[2:6]; apps=glob.glob(os.path.join(glob.escape(folder),'build','ios','iphoneos','*.app'))
         if len(apps)!=1: fail('expected one built app, found '+str(len(apps)))
-        app=os.path.join(folder,'App.app'); os.rename(apps[0],app); bundle,program=check(app,project); p=choose(want); sign(app,bundle,p['udid']); phone=Phone(p)
+        app=os.path.join(folder,'App.app'); os.rename(apps[0],app); bundle,program=check(app,project); p=choose(want) or fail('the iPhone is no longer connected'); sign(app,bundle,p['udid']); phone=Phone(p)
         def leave(*_): phone.close(); os._exit(0)
         for n in (signal.SIGTERM,signal.SIGINT,signal.SIGHUP): signal.signal(n,leave)
         print(f"pubjail: installing {bundle} on your iPhone",file=sys.stderr,flush=True)
