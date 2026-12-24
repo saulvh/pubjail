@@ -3,7 +3,7 @@ sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); import phone
 from phone import fail
 HERE=os.path.dirname(os.path.abspath(__file__)); HOME=os.path.realpath(os.path.expanduser('~')); FOLDER=HOME+'/Library/Developer/CoreSimulator/Devices'
 KEEP={'com.apple.metal.simulator','com.apple.metal.simulator.SpringBoard','com.apple.metal.simulator.backboardd','com.apple.metal.simulator.SBRendererService','com.apple.IOSurface.Remote','IndigoHIDRegistrationPort'}
-CLIPBOARD=('com.apple.coredevice.dtpasteboardd','com.apple.coredevice.feature.pasteboard'); BRIDGE='com.apple.CoreSimulator.bridge'; OLD_CLIPBOARD='com.apple.CoreSimulator.SimPasteboardInterface'
+CLIPBOARD='com.apple.coredevice.dtpasteboardd'; BRIDGE='com.apple.CoreSimulator.bridge'; OLD_CLIPBOARD='com.apple.CoreSimulator.SimPasteboardInterface'
 ID=re.compile(r'[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')
 def simctl(*c,seconds=120,env={}):
     try: r=subprocess.run(['/usr/bin/xcrun','simctl',*c],stdin=subprocess.DEVNULL,capture_output=True,text=True,errors='replace',timeout=seconds,env={'PATH':'/usr/bin:/bin:/usr/sbin:/sbin','HOME':HOME,'LANG':'en_US.UTF-8',**env})
@@ -100,7 +100,7 @@ class Simulator:
         code,text=simctl('bootstatus',u,seconds=180)
         if code: fail('the simulator did not finish starting: '+last(text))
         self.check()
-        simctl('spawn',u,'launchctl','bootout',f'user/{os.getuid()}/{CLIPBOARD[0]}',seconds=30)
+        simctl('spawn',u,'launchctl','bootout',f'user/{os.getuid()}/{CLIPBOARD}',seconds=30)
         given=os.path.join(device,'bridge.plist'); domain=f'user/{os.getuid()}'
         try:
             with open(os.path.join(device,'data/Library/LaunchDaemons',BRIDGE+'.plist'),'rb') as f: bridge=plistlib.load(f)
@@ -108,19 +108,16 @@ class Simulator:
             with open(given,'wb') as f: plistlib.dump(bridge,f)
         except (OSError,ValueError,KeyError,TypeError,plistlib.InvalidFileException): fail("could not close the simulator's clipboard, so the app was not installed")
         if simctl('spawn',u,'launchctl','bootout',f'{domain}/{BRIDGE}',seconds=30)[0]: fail("could not close the simulator's clipboard, so the app was not installed")
-        shut=host(u)-KEEP|{CLIPBOARD[1],OLD_CLIPBOARD,'com.apple.CoreSimulator.host.bootstrap_port'}
+        shut=host(u)-KEEP|{'com.apple.CoreSimulator.host.bootstrap_port'}
         self.holder=subprocess.Popen([hold,phone.run('/usr/bin/xcode-select','-p',text=True).stdout.strip(),u,str(programs(u)[0][0]),*sorted(shut)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,start_new_session=True)
         if not select.select([self.holder.stdout],[],[],60)[0] or self.holder.stdout.readline().strip()!='ready': fail("could not close the simulator's connections to your Mac, so the app was not installed")
         code,text=simctl('spawn',u,'launchctl','bootstrap',domain,given,seconds=30)
         if code: fail('the simulator did not restart its helper: '+last(text))
-        with open(given,'wb') as f: plistlib.dump({'Label':'com.example.pubjail','MachServices':{CLIPBOARD[1]:True,OLD_CLIPBOARD:True},'ProgramArguments':['/usr/libexec/none']},f)
-        simctl('spawn',u,'launchctl','bootstrap',domain,given,seconds=30); simctl('spawn',u,'launchctl','bootout',domain+'/com.example.pubjail',seconds=30); time.sleep(.2)
-        if self.holder.poll() is not None: fail("could not close the simulator's clipboard, so the app was not installed")
     def check(self):
         first,every=programs(self.udid)
         if len(first)!=1 or len(every)<20 or not all(locked(p,'/Users') for p in every if alive(p)): fail("the simulator is not in pubjail's sandbox, so the app was not installed")
     def broken(self):
-        if self.holder.poll()==7: fail('a program in the simulator tried to take over the clipboard or another closed connection to your Mac, so the simulator was stopped')
+        if self.holder.poll()==7: fail('a program in the simulator tried to take over a closed connection to your Mac, so the simulator was stopped')
     def start(self,app,bundle,ready):
         u=self.udid; place=os.path.join(FOLDER,u,'incoming'); os.makedirs(place); inside=os.path.join(place,'App.app'); shutil.copytree(app,inside,symlinks=True)
         code,text=simctl('install',u,inside,seconds=300)

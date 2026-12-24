@@ -43,14 +43,19 @@ int main(int n, char **a) { @autoreleasepool {
   if (pthread_create(&t, 0, refuse, 0)) return 6;
   first = atoi(a[3]);
   seen = time(0);
+  NSArray *clipboard = @[@"com.apple.CoreSimulator.SimPasteboardInterface", @"com.apple.coredevice.feature.pasteboard"];
+  for (NSString *name in clipboard) {
+    ((BOOL (*)(id, SEL, id, NSError **))objc_msgSend)(device, sel_registerName("unregisterService:error:"), name, &e);
+    if (!((BOOL (*)(id, SEL, mach_port_t, id, NSError **))objc_msgSend)(device, sel_registerName("registerPort:service:error:"), own[4], name, &e) || ((mach_port_t (*)(id, SEL, id, NSError **))objc_msgSend)(device, sel_registerName("lookup:error:"), name, &e) != own[4]) { printf("%s\n", name.UTF8String); return 5; }
+  }
   ((mach_port_t (*)(id, SEL, id, NSError **))objc_msgSend)(device, sel_registerName("lookup:error:"), @"com.example.pubjail.close", &e);
+  for (NSString *name in clipboard) if (((mach_port_t (*)(id, SEL, id, NSError **))objc_msgSend)(device, sel_registerName("lookup:error:"), name, &e)) { printf("%s\n", name.UTF8String); return 8; }
   if (pthread_create(&t, 0, watch, 0)) return 6;
   printf("ready\n"); fflush(stdout);
   struct pollfd end = {0, POLLIN, 0};
-  for (int turn = 0; !poll(&end, 1, 20); turn++) @autoreleasepool {
+  for (; !poll(&end, 1, 500);) @autoreleasepool {
     seen = time(0);
     for (int i = 4; i < n; i++) {
-      if (!strstr(a[i], "asteboard") && turn % 50) continue;
       mach_port_t p = ((mach_port_t (*)(id, SEL, id, NSError **))objc_msgSend)(device, sel_registerName("lookup:error:"), @(a[i]), &e);
       if (p == own[i]) { mach_port_deallocate(mach_task_self(), p); continue; }
       kill(first, SIGKILL);

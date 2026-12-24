@@ -1,5 +1,4 @@
 #include <dispatch/dispatch.h>
-#include <errno.h>
 #include <fcntl.h>
 #include <mach-o/dyld.h>
 #include <mach/mach.h>
@@ -14,16 +13,13 @@
 extern int __mac_syscall(const char *, int, void *);
 static void leave(int n) { _exit(128 + n); }
 extern mach_msg_header_t *dispatch_mach_msg_get_msg(void *, size_t *);
-extern void *xpc_create_from_plist(const void *, size_t);
-extern char *xpc_copy_description(void *);
 static const char *CLOSED[] = {"com.apple.CoreSimulator.SimPasteboardInterface", "com.apple.coredevice.feature.pasteboard"}, *CLOSE = "com.example.pubjail.close";
 static int watching;
 static volatile int closed;
-static unsigned mac[2];
 static int holds(char *p, size_t n, const char *name, int spoil) {
   int found = 0;
   size_t length = strlen(name);
-  for (char *end = p + n; (p = memmem(p, (size_t)(end - p), name, length)); p += length) { found = 1; if (spoil) *p = 'x'; }
+  for (char *end = p + n; (p = memmem(p, (size_t)(end - p), name, length)); p += length) { found = 1; for (size_t i = 0; spoil && i < length; i++) p[i] = (char)('a' + arc4random_uniform(26)); }
   return found;
 }
 static int holds_apart(void *address, size_t size, const char *name, int spoil) {
@@ -49,33 +45,14 @@ static int holds_message(mach_msg_header_t *m, const char *name, int spoil) {
   }
   return found;
 }
-static int from_mac(mach_msg_header_t *m, int first) {
-  mach_msg_audit_trailer_t *t = (void *)((char *)m + round_msg(m->msgh_size));
-  if (t->msgh_trailer_type != MACH_MSG_TRAILER_FORMAT_0 || t->msgh_trailer_size < sizeof *t) return 0;
-  unsigned *sender = t->msgh_audit.val;
-  if (!first) return sender[5] == mac[0] && sender[7] == mac[1];
-  if (!kill((pid_t)sender[5], 0) || errno != EPERM) return 0;
-  mac[0] = sender[5];
-  mac[1] = sender[7];
-  return 1;
-}
 static mach_msg_header_t *receive(void *message, size_t *size) {
   mach_msg_header_t *m = dispatch_mach_msg_get_msg(message, size);
   if (!watching || !m || m->msgh_size < sizeof *m) return m;
-  if (!closed) { if (holds_message(m, CLOSE, 0) && from_mac(m, 1)) closed = 1; return m; }
-  for (int i = 0; i < 2; i++) if (holds_message(m, CLOSED[i], 0) && !from_mac(m, 0)) holds_message(m, CLOSED[i], 1);
+  if (!closed) closed = holds_message(m, CLOSE, 0);
+  else for (int i = 0; i < 2; i++) holds_message(m, CLOSED[i], 1);
   return m;
 }
-static void *load(const void *bytes, size_t size) {
-  void *made = xpc_create_from_plist(bytes, size);
-  if (!watching || !closed || !made) return made;
-  char *text = xpc_copy_description(made);
-  int found = !text;
-  for (int i = 0; text && i < 2; i++) found |= !!strstr(text, CLOSED[i]);
-  free(text);
-  return found ? 0 : made;
-}
-__attribute__((used, section("__DATA,__interpose"))) static const struct { const void *mine, *theirs; } swaps[] = {{receive, dispatch_mach_msg_get_msg}, {load, xpc_create_from_plist}};
+__attribute__((used, section("__DATA,__interpose"))) static const struct { const void *mine, *theirs; } swaps[] = {{receive, dispatch_mach_msg_get_msg}};
 static mach_port_t crashes;
 static void *quiet(void *unused) {
   for (;;) {

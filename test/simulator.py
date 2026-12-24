@@ -1,4 +1,4 @@
-import ctypes,os,plistlib,pty,shutil,signal,socket,subprocess,sys,tempfile,threading,time
+import ctypes,os,plistlib,pty,re,shutil,signal,socket,subprocess,sys,tempfile,threading,time
 from multiprocessing.shared_memory import SharedMemory
 root=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0,os.path.join(root,'lib/run')); sys.dont_write_bytecode=True; import simulator
 T=os.path.realpath(tempfile.mkdtemp(dir='/private/tmp',prefix='pubjail-simulator.')); failed=0
@@ -26,11 +26,22 @@ try:
     place=os.path.join(simulator.FOLDER,sim.udid,'incoming'); os.makedirs(place); shutil.copy(T+'/inside',place); shutil.copy(T+'/mac',place); first=simulator.programs(sim.udid)[0][0]
     r=probe(['/usr/bin/xcrun','simctl','spawn',sim.udid,place+'/inside'],first,place+'/mac')
     for k in [*free_run,'freeze_simulator','take_over_simulator','reach_mac_launchd','reach_mac_launchd_by_parent']: check('simulator: blocked inside: '+k.replace('_',' '),r.get(k)=='no')
-    shutil.copy(T+'/taker',place); taker=subprocess.Popen(['/usr/bin/xcrun','simctl','spawn',sim.udid,place+'/taker'],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,text=True); time.sleep(4)
-    subprocess.run([T+'/sender',subprocess.run(['/usr/bin/xcode-select','-p'],capture_output=True,text=True).stdout.strip(),sim.udid,simulator.CLIPBOARD[1],'com.example.control'],capture_output=True,timeout=60); arrived=[l for l in taker.communicate(timeout=60)[0].split('\n') if l.startswith('ARRIVED')]
-    check('simulator: a message to the clipboard does not reach a program that asks for it',arrived==['ARRIVED id 101'])
-    given=[subprocess.run(['/usr/bin/xcrun','simctl',c,sim.udid],input=b'dummy',capture_output=True,timeout=60) for c in ('pbcopy','pbpaste')]; check('simulator: the clipboard cannot be sent in or read',all(r.returncode for r in given) and b'dummy' not in given[1].stdout)
-    left=simulator.host(sim.udid)-{'com.apple.metal.simulator','com.apple.metal.simulator.SpringBoard','com.apple.metal.simulator.backboardd','com.apple.metal.simulator.SBRendererService','com.apple.IOSurface.Remote','IndigoHIDRegistrationPort'}-set(sim.holder.args[4:]); check('simulator: no other connection to your Mac is open '+' '.join(left),not left)
+    halves=[('com.apple.CoreSimulator','SimPasteboardInterface'),('com.apple.coredevice','feature.pasteboard')]; names=['.'.join(h) for h in halves]+['com.example.control0','com.example.control1']; data=os.path.join(simulator.FOLDER,sim.udid,'data')
+    for i,(front,back) in enumerate(halves):
+        taker=f'{data}/tmp/taker{i}.xpc'; os.makedirs(taker); shutil.copy(T+'/taker',taker)
+        with open(taker+'/Info.plist','wb') as f: plistlib.dump({'CFBundleIdentifier':front,'CFBundleExecutable':'taker','CFBundleName':'taker','CFBundlePackageType':'XPC!','CFBundleVersion':'1','CFBundleShortVersionString':'1','XPCService':{'ServiceType':'Application','_AdditionalSubServices':{back:True},'_AdditionalServices':{f'com.example.control{i}':True}}},f)
+        simulator.simctl('spawn',sim.udid,'launchctl','bootstrap',f'user/{os.getuid()}',taker,seconds=30)
+    time.sleep(2); owned=[n for n,h in zip(names,halves) if re.search(r'"'+re.escape(n)+r'"',simulator.simctl('spawn',sim.udid,'launchctl','print',f'user/{os.getuid()}/{h[0]}',seconds=30)[1])]
+    given=[subprocess.run(['/usr/bin/xcrun','simctl',c,sim.udid],input=b'dummy',capture_output=True,timeout=60) for c in ('pbcopy','pbpaste')*5]
+    subprocess.run([T+'/sender',subprocess.run(['/usr/bin/xcode-select','-p'],capture_output=True,text=True).stdout.strip(),sim.udid,*names],capture_output=True,timeout=60); taken=[]
+    for _ in range(60):
+        if sum('ARRIVED id 10' in l for l in taken)>1: break
+        time.sleep(1)
+        if os.path.exists(data+'/taken'):
+            with open(data+'/taken') as f: taken=f.read().split('\n')
+    check('simulator: a program that owns the clipboard names gets nothing from your Mac '+' '.join(owned+taken),len(owned)==2 and sorted(l for l in taken if 'ARRIVED' in l)==['ARRIVED id 102','ARRIVED id 103'])
+    check('simulator: the clipboard cannot be sent in or read',all(r.returncode for r in given) and not any(b'dummy' in r.stdout for r in given))
+    left=simulator.host(sim.udid)-{'com.apple.metal.simulator','com.apple.metal.simulator.SpringBoard','com.apple.metal.simulator.backboardd','com.apple.metal.simulator.SBRendererService','com.apple.IOSurface.Remote','IndigoHIDRegistrationPort'}-set(sim.holder.args[4:])-set(names); check('simulator: no other connection to your Mac is open '+' '.join(left),not left)
     reports=os.path.expanduser('~/Library/Logs/DiagnosticReports'); quiet=place+'/pubjail-crash-test'; shutil.copy(place+'/inside',quiet)
     crash=subprocess.run(['/usr/bin/xcrun','simctl','spawn',sim.udid,quiet,'crash'],stdin=subprocess.DEVNULL,capture_output=True,timeout=60).returncode
     killed=place+'/pubjail-kill-test'; shutil.copy(quiet,killed); mine=place+'/Containers/Bundle/Application/x'; os.makedirs(mine); name=f'pubjail-app-test{os.getpid()}'; shutil.copy(quiet,mine+'/'+name)
@@ -56,10 +67,7 @@ try:
     trash=os.path.join(subprocess.run(['/usr/bin/getconf','DARWIN_USER_TEMP_DIR'],capture_output=True,text=True).stdout.strip(),'Deleting-'+udid); [time.sleep(1) for _ in range(20) if os.path.lexists(trash)]; check('simulator: locked and deeply nested files are deleted too',not os.path.lexists(trash) and not os.path.lexists(place2))
     time.sleep(1); check('simulator: hidden programs inside are stopped too',seen and not simulator.alive(hidden) and not subprocess.run(['/usr/bin/pgrep','-f',udid],capture_output=True).stdout); check('simulator: no files stay behind, and linked folders are left alone',not os.path.lexists(logs) and not os.path.lexists('/private/var/tmp/com.apple.CoreSimulator.SimDevice.'+udid) and os.path.exists(F+'/tmp/keep') and os.path.exists(F+'/private') and 'deny delete' in subprocess.run(['/bin/ls','-lde',F+'/rule'],capture_output=True,text=True).stdout); subprocess.run(['/bin/chmod','-N',F+'/rule'])
     shutil.rmtree(T+'/work'); os.makedirs(T+'/work'); sim=simulator.Simulator(*simulator.choose(''),T+'/state'); sim.boot(T+'/work'); udid=sim.udid; first=simulator.programs(udid)[0][0]; calm=sim.holder.poll() is None; time.sleep(3); calm=calm and sim.holder.poll() is None and simulator.alive(first)
-    job=os.path.join(simulator.FOLDER,udid,'data/thief.plist')
-    with open(job,'wb') as f: plistlib.dump({'Label':'com.example.thief','MachServices':{'com.apple.coredevice.feature.pasteboard':True,'com.apple.CoreSimulator.SimPasteboardInterface':True},'ProgramArguments':['/usr/libexec/none']},f)
-    tried=[simulator.simctl('spawn',udid,'launchctl',*c,seconds=20)[0] for c in (['bootstrap',f'user/{os.getuid()}',job],['bootout',f'user/{os.getuid()}/com.example.thief'])]; time.sleep(1.5)
-    check('simulator: a program inside cannot take the closed clipboard names',calm and all(tried) and sim.holder.poll() is None and simulator.alive(first))
+    check('simulator: it keeps running when nothing is wrong',calm)
     os.kill(first,signal.SIGSTOP); began=time.monotonic(); ended=0
     while time.monotonic()-began<15 and (sim.holder.poll() is None or simulator.alive(first)): time.sleep(.1)
     check('simulator: it is stopped when its main program no longer answers',sim.holder.poll()==7 and not simulator.alive(first)); sim.close()
