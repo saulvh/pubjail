@@ -1,12 +1,12 @@
-import hmac,json,math,os,re,time
-from access import ODD,inside,local,named
-from boxes import fold,gone
+import hmac,json,math,os,re,time,urllib.parse
+from access import ODD,address,named,number_of
+from boxes import fold
 from dartcode import MADE,Head,color,quoted,same
-from shape import DIAGNOSTIC,EDIT,KIND,LOCATION,MESSAGES,NOTHING,PLAIN,REPLIES,SYNC,answers,every,flag,follow,gate,note,num,pick,place,registration,settings,welcome
+from shape import DIAGNOSTIC,EDIT,KIND,LOCATION,MESSAGES,NOTHING,PLAIN,REPLIES,SYNC,answers,every,flag,follow,gate,note,num,pick,registration,settings,welcome
 FORMATTING={'textDocument/formatting','textDocument/rangeFormatting','textDocument/rangesFormatting','textDocument/onTypeFormatting'}
 SHOWN=re.compile(r'\.dart$|/(pubspec|analysis_options)\.yaml$|/lib/fix_data(\.yaml|/.*\.yaml)$',re.S)
 class Refused(Exception): pass
-OUTLINES={'dart/textDocument/publishOutline','dart/textDocument/publishFlutterOutline'}; DEEP=300; WAITING=1000
+ALONE={*FORMATTING,'textDocument/completion','textDocument/colorPresentation'}; OUTLINES={'dart/textDocument/publishOutline','dart/textDocument/publishFlutterOutline'}; DEEP=300; WAITING=1000
 def shallow(value):
     level=[value]
     for _ in range(DEEP):
@@ -54,6 +54,9 @@ def formatted(text,edits):
     if not same(''.join(out)+text[at:],text): raise Refused('formatting that changes the code')
 FILES=('.dart','/pubspec.yaml','/analysis_options.yaml'); IDENTIFIER=re.compile(r'[A-Za-z_$][A-Za-z0-9_$]*'); WORDLY=re.compile(r'[\w$]'); IN_FILE={'dart.edit.organizeImports','dart.edit.fixAll','dart.edit.sortMembers'}
 ASK={'pubjail':{'label':'Changes from Dart or a plugin','needsConfirmation':True,'description':'Check each change before you apply it'}}; WAIT=30
+def spelled(uri):
+    try: path=urllib.parse.unquote(uri[7:],errors='strict'); return path if uri[:8]=='file:///' and '\0' not in path else None
+    except UnicodeDecodeError: return None
 def chosen(options):
     name=options.get('name') if isinstance(options,dict) else None; return {'name':name} if isinstance(name,str) else {}
 def files(value):
@@ -82,15 +85,24 @@ def bare(item):
     return out
 class Relay:
     def __init__(self,access,say,clock=time.monotonic):
-        self.access=access; self.say=say; self.clock=clock; self.commands=set(); self.asked={}; self.asks={}; self.docs={}; self.names={}; self.places=[]; self.started=None; self.file=None; self.count=0; self.synced=False; self.top=(None,None); self.key=os.urandom(32)
+        self.access=access; self.say=say; self.clock=clock; self.commands=set(); self.asked={}; self.asks={}; self.docs={}; self.opened={}; self.marked=set(); self.places=[]; self.started=None; self.file=None; self.count=0; self.synced=False; self.top=(None,None); self.key=os.urandom(32)
         self.answers=answers(self.jump,self.action)
-    def editable(self,uri):
-        path=self.access.reach(uri); root=path and next((r for r in self.access.roots if inside(path,[r])),None)
-        if not root or any(p.startswith('.') for p in path[len(root):].split('/')) or not path.endswith(FILES) or self.access.hides(path): raise Refused('an edit to such a file')
-        return path
+    def mine(self,found): return found.own and bool(found.rest) and (found.file or found.number is None) and not any(p.startswith('.') for p in found.rest)
+    def single(self,found):
+        for uri,path in self.opened.items():
+            if path==found.shown: continue
+            try:
+                if path is None or number_of(os.stat(path))==found.number: return False
+            except (FileNotFoundError,NotADirectoryError): pass
+            except (OSError,ValueError): return False
+        return True
+    def alone(self,name): found=name and self.access.walk(address(name)); return bool(found) and found.file and self.single(found)
+    def editable(self,uri,new=False):
+        found=self.access.walk(uri,new)
+        if not found or not self.mine(found) or not found.path.endswith(FILES) or self.access.hides(found.path) or not self.single(found): raise Refused('an edit to such a file')
+        return found
     def runnable(self,uri):
-        path,shown=self.access.trace(uri); root=path and next((r for r in self.access.roots if inside(path,[r])),None); rest=path[len(root):] if root else ''
-        return bool(rest) and path in self.docs and self.names[path]==shown and shown.endswith(rest) and not any(p.startswith('.') for p in rest.split('/'))
+        found=self.access.walk(uri); return bool(found) and found.file and self.mine(found) and found.shown in self.docs and self.single(found)
     def jump(self,value):
         if not isinstance(value,dict) or value.get('command')!='dart.goToLocation': return NOTHING
         given=pick(value.get('arguments'),every(LOCATION)); title=note(value.get('title'))
@@ -126,20 +138,22 @@ class Relay:
         listed=value.get('documentChanges')
         if listed is None: listed=[{'textDocument':{'uri':u},'edits':e} for u,e in value['changes'].items()] if isinstance(value.get('changes'),dict) else None
         if not isinstance(listed,list): raise Refused('an unclear edit')
-        out=[]; confirm=False
+        out=[]; confirm=False; made=set()
         for c in listed:
             if not isinstance(c,dict): raise Refused('an unclear edit')
             if c.get('kind') in ('create','rename'):
                 old,new=('oldUri','newUri') if c['kind']=='rename' else (None,'uri')
-                for k in (old,new):
-                    if k and (not self.editable(c.get(k)).endswith('.dart') or self.runs(local(c[k]))): raise Refused('an edit to such a file')
-                if not gone(local(c[new])) or not gone(named(c[new])): raise Refused('to replace a file')
-                confirm=True; out.append({'kind':c['kind'],**{k:place(c[k]) for k in (old,new) if k},'options':{'overwrite':False,'ignoreIfExists':False}}); continue
+                got={k:self.editable(c.get(k),k==new) for k in (old,new) if k}
+                if any(self.runs(f.path) for f in got.values()): raise Refused('an edit to such a file')
+                if got[new].number is not None: raise Refused('to replace a file')
+                made.add(got[new].shown); confirm=True; out.append({'kind':c['kind'],**{k:address(f.shown) for k,f in got.items()},'options':{'overwrite':False,'ignoreIfExists':False}}); continue
             if 'kind' in c or not isinstance(c.get('textDocument'),dict): raise Refused('an unclear edit')
-            uri=c['textDocument'].get('uri'); path=self.editable(uri); edits=pick(c.get('edits'),every(EDIT)); version=num(c['textDocument'].get('version'))
+            found=self.editable(c['textDocument'].get('uri'),True); path=found.shown
+            if found.number is None and path not in made: raise Refused('an edit to such a file')
+            edits=pick(c.get('edits'),every(EDIT)); version=num(c['textDocument'].get('version'))
             if edits is NOTHING: raise Refused('an unclear edit')
             if self.runs(path) or not (path==file and path in self.docs or known and known(path,edits)): confirm=True
-            out.append({'textDocument':{'uri':place(uri),'version':None if version is NOTHING else version},'edits':edits})
+            out.append({'textDocument':{'uri':address(path),'version':None if version is NOTHING else version},'edits':edits})
         if not confirm: return {'documentChanges':out}
         if not ask: raise Refused('an edit to another file')
         for c in out:
@@ -152,9 +166,7 @@ class Relay:
     def text(self,path):
         if not self.synced: return None
         if path in self.docs: return self.current(path)
-        try:
-            with open(path,encoding='utf-8',newline='') as f: return f.read(1<<24)
-        except (OSError,UnicodeDecodeError): return None
+        found=self.access.walk(address(path)); return self.access.text_of(found) if found and found.file else None
     def renamed(self,old,new):
         def known(path,edits):
             text=self.text(path)
@@ -172,6 +184,7 @@ class Relay:
         if method=='initialize': out,names=welcome(result); self.commands=names; return out
         if result is None: return None
         path,params=given
+        if method in ALONE and not self.alone(path): raise Refused('a change to a file that is open twice')
         if method in FORMATTING:
             edits=pick(result,every(PLAIN))
             if edits is NOTHING or not path or not path.endswith('.dart'): raise Refused('an unclear formatting answer')
@@ -195,10 +208,10 @@ class Relay:
         edits=item.get('additionalTextEdits')
         if edits is None: return
         try:
-            text=None if not path or self.runs(path) or not self.synced else self.current(path); places=None
+            text=None if not self.alone(path) or self.runs(path) or not self.synced else self.current(path); places=None
             if text is not None: lines,head=self.head(text); places=head.imports([(lines.at(e['range']['start']),lines.at(e['range']['end']),e['newText']) for e in edits])
         except Refused: places=None
-        if places is None or not all(self.access.imports(self.names[path],p) for p in places): del item['additionalTextEdits']
+        if places is None or not all(self.access.imports(path,p) for p in places): del item['additionalTextEdits']
     def head(self,text):
         if self.top[0]!=text: self.top=(text,(Lines(text),Head(text)))
         return self.top[1]
@@ -261,8 +274,10 @@ class Relay:
             return {'registrations':kept}
         if method not in MESSAGES: raise Refused('an unknown message')
         if MESSAGES[method] is None: return None
+        if method=='textDocument/publishDiagnostics' and isinstance(params,dict) and (name:=named(params.get('uri'))) in self.marked and not self.access.walk(params['uri']): self.marked.discard(name); return {'uri':address(name),'diagnostics':[]}
         out=pick(params,MESSAGES[method])
         if out is NOTHING: raise Refused('an unclear message')
+        if method=='textDocument/publishDiagnostics': name=named(out['uri']); (self.marked.add if out['diagnostics'] else self.marked.discard)(name)
         if method in OUTLINES and not self.runnable(params['uri']): raise Refused('an outline of such a file')
         if method=='client/unregisterCapability':
             out['unregisterations']=[r for r in out['unregisterations'] if r['method'] not in SYNC]
@@ -277,25 +292,32 @@ class Relay:
             result=pick(m.get('result'),REPLIES[kind]) if kind in REPLIES else None
             return [('server',{'jsonrpc':'2.0','id':number,'result':None if result is NOTHING else result})]
         params.pop('partialResultToken',None); path=None; given=None
-        if 'textDocument' in params:
-            path=self.access.reach(params['textDocument'].get('uri')) if isinstance(params['textDocument'],dict) else None
-            if not path or self.access.hides(path) or not SHOWN.search(path) or method in FORMATTING and not path.endswith('.dart'): return empty
+        document=params.get('textDocument'); where=document.get('uri') if isinstance(document,dict) else None; held=False
+        if method=='textDocument/didOpen' and isinstance(where,str) and where[:5].lower()=='file:': self.opened[where]=spelled(where)
+        if method=='textDocument/didClose': self.opened.pop(where,None)
+        if method in ('textDocument/didChange','textDocument/didSave','textDocument/didClose'):
+            path=named(where); held=path in self.docs
+            if not held: return empty
+        elif 'textDocument' in params:
+            found=self.access.walk(where,True)
+            if not found or found.number and not found.file or self.access.hides(found.path) or not SHOWN.search(found.path) or method in FORMATTING and not found.path.endswith('.dart'): return empty
+            path=found.shown
         if method=='completionItem/resolve':
             given=params; data=params.get('data'); n=data.get('pubjail') if isinstance(data,dict) else None; path=self.places[n] if type(n) is int and 0<=n<len(self.places) else None
             params={k:v for k,v in params.items() if k!='data'}
             if isinstance(data,dict) and data.get('data') is not None: params['data']=data['data']
             m={**m,'params':params}
         outside=False
-        if method=='workspace/didChangeWatchedFiles': params['changes']=[c for c in params.get('changes') or [] if self.access.reach(c.get('uri'))]
+        if method=='workspace/didChangeWatchedFiles': held=True; params['changes']=[c for c in params.get('changes') or [] if self.access.walk(c.get('uri'),True) or c.get('type')==3 and (name:=named(c.get('uri'))) and self.access.place(name)]
         if method=='workspace/didChangeWorkspaceFolders':
-            event=params['event']; kept={k:[f for f in event.get(k) or [] if self.access.reach(f.get('uri'))] for k in ('added','removed')}; outside=len(kept['added'])<len(event.get('added') or []); params['event']=kept
+            event=params['event']; kept={k:[f for f in event.get(k) or [] if self.access.walk(f.get('uri'))] for k in ('added','removed')}; outside=len(kept['added'])<len(event.get('added') or []); params['event']=kept
         if method=='textDocument/codeAction' and isinstance(params.get('context'),dict): params['context']['diagnostics']=[{k:v for k,v in d.items() if k not in ('relatedInformation','codeDescription')} for d in params['context'].get('diagnostics') or []]
-        if method!='initialize' and not all(self.access.reach(u) for u in files(params)): return empty
+        if method!='initialize' and not held and not all(self.access.walk(u,True) for u in files(params)): return empty
         if method=='workspace/didChangeConfiguration':
             told=params.get('settings'); m={**m,'params':{'settings':{'dart':settings(told['dart'])} if isinstance(told,dict) and 'dart' in told else None}}
         if method in ('textDocument/willSaveWaitUntil','textDocument/willSave','dart/diagnosticServer'): return empty
         if method=='dart/connectToDtd' and 'id' in m: return [('client',{'jsonrpc':'2.0','id':m['id'],'error':{'code':-32601,'message':'pubjail does not connect package code to the Dart Tooling Daemon'}})]
-        if method=='textDocument/didOpen' and self.synced: self.docs[path]=[params['textDocument']['text']]; self.names[path]=named(params['textDocument']['uri'])
+        if method=='textDocument/didOpen' and self.synced: self.docs[path]=[params['textDocument']['text']]
         elif method=='textDocument/didChange' and path in self.docs:
             self.docs[path]+=params['contentChanges']
             if len(self.docs[path])>500: self.current(path)

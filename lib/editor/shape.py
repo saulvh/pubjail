@@ -1,5 +1,5 @@
-import re,urllib.parse
-from access import named
+import re
+from access import address,named
 COMMANDS={'dart.edit.codeAction.apply','dart.edit.sortMembers','dart.edit.organizeImports','dart.edit.fixAll','dart.edit.fixAllInWorkspace','dart.edit.fixAllInWorkspace.preview','dart.edit.sendWorkspaceEdit','dart.logAction','refactor.perform','refactor.validate','dart.refactor.add_constructor_name','dart.refactor.convert_all_formal_parameters_to_named','dart.refactor.convert_selected_formal_parameters_to_named','dart.refactor.move_selected_formal_parameters_left','dart.refactor.move_top_level_to_file','dart.refactor.remove_constructor_name'}
 NOTHING=object(); LONG=1<<20; WORDS=100000; SHORT=20000; TOP=(1<<31)-1
 def flag(v): return v if type(v) is bool else NOTHING
@@ -62,14 +62,15 @@ def contents(v):
 def documentation(v): return plain(v) if type(v) is str else spoken(v)
 GATE=[None,{}]
 def gate(access): GATE[:]=[access,{}]
-def shown(v):
+def found(v):
     if GATE[0] is None or type(v) is not str: return None
-    if v not in GATE[1]: GATE[1][v]=GATE[0].trace(v)[1]
+    if v not in GATE[1]: GATE[1][v]=GATE[0].walk(v)
     return GATE[1][v]
-def place(v): path=shown(v); return 'file://'+urllib.parse.quote(path) if path else NOTHING
+def place(v): f=found(v); return address(f.shown) if f and f.file else NOTHING
+def scope(v): f=found(v); return address(f.shown) if f else NOTHING
 def target(v):
     if not named(v): return web(v)
-    path=shown(v); return 'file://'+path if path and re.fullmatch(r'/[A-Za-z0-9/._+=-]{1,1000}',path) else NOTHING
+    f=found(v); return address(f.shown) if f and f.file and re.fullmatch(r'/[A-Za-z0-9/._+=-]{1,1000}',f.shown) else NOTHING
 def unsafe(text): return any(m.group(2) and not re.match(r'[0-9]|\{[0-9]{1,4}[}:|]',m.group(2)) for m in re.finditer(r'(\\.)|\$(?=(.{0,7}))',text,re.S))
 KIND=like(r'[A-Za-z][A-Za-z0-9.]*')
 YAML=('**/pubspec.yaml','**/analysis_options.yaml','**/lib/{fix_data.yaml,fix_data/**.yaml}')
@@ -164,7 +165,7 @@ FILE={'uri!':place}
 MESSAGES={'window/showMessage':{'type!':oneof(1,2,3,4),'message!':note},'window/logMessage':{'type!':oneof(1,2,3,4),'message!':note},'window/showMessageRequest':{'type!':oneof(1,2,3,4),'message!':note,'actions':[{'title!':note}]},
     'window/workDoneProgress/create':{'token!':(num,note)},'$/progress':{'token!':(num,note),'value!':({'kind!':oneof('begin'),'title!':note,'message':note,'percentage':num,'cancellable':flag},{'kind!':oneof('report'),'message':note,'percentage':num,'cancellable':flag},{'kind!':oneof('end'),'message':note})},
     '$/analyzerStatus':{'isAnalyzing!':flag},'textDocument/publishDiagnostics':{**FILE,'version':num,'diagnostics!':[DIAGNOSTIC]},
-    'workspace/configuration':{'items!':every({'section!':oneof('dart'),'scopeUri':place})},**{'workspace/'+n+'/refresh':None for n in ('semanticTokens','inlayHint','codeLens','diagnostic')},'client/unregisterCapability':{'unregisterations!':[{'id!':str,'method!':oneof(*REGISTER,*SYNC,'workspace/didChangeConfiguration','workspace/willRenameFiles')}]},
+    'workspace/configuration':{'items!':every({'section!':oneof('dart'),'scopeUri':scope})},**{'workspace/'+n+'/refresh':None for n in ('semanticTokens','inlayHint','codeLens','diagnostic')},'client/unregisterCapability':{'unregisterations!':[{'id!':str,'method!':oneof(*REGISTER,*SYNC,'workspace/didChangeConfiguration','workspace/willRenameFiles')}]},
     'dart/textDocument/publishClosingLabels':{**FILE,'labels!':[{'label!':note,'range!':RANGE}]},'dart/textDocument/publishOutline':{**FILE,'outline!':OUTLINE},'dart/textDocument/publishFlutterOutline':{**FILE,'outline!':FLUTTER}}
 def settings(value): return {k:v for k,v in value.items() if k in SETTINGS} if isinstance(value,dict) else None
 REPLIES={'workspace/configuration':[settings],'workspace/applyEdit':{'applied!':bool},'window/showMessageRequest':{'title!':str}}

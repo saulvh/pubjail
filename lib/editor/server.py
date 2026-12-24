@@ -9,7 +9,7 @@ def failed(*_): say('failed')
 sys.excepthook=failed
 sys.dont_write_bytecode=True; here=os.path.dirname(os.path.abspath(__file__)); lib=os.path.dirname(here); sys.path.insert(0,here)
 import boxes
-from access import Access,local,real
+from access import Access,named,real
 from relay import Relay,strict
 from shape import note
 dart=real(sys.argv[1]); args=[a for a in sys.argv[2:] if a not in ('--lsp','language-server') and not a.startswith('--protocol')]
@@ -49,8 +49,11 @@ def feed():
 first=read(client_in)
 if not first or first.get('method')!='initialize': leave('first')
 params=first['params']; folders=[f['uri'] for f in params.get('workspaceFolders') or []] or [params['rootUri']]*bool(params.get('rootUri'))
-home=real(os.path.expanduser('~')); base=real(os.environ.get('PUBJAIL_HOME') or home+'/.pubjail'); cache=real(os.environ.get('PUB_CACHE') or home+'/.pub-cache')
-access=Access([p for p in map(local,folders) if p],dart,home,base,cache)
+home=real(os.path.expanduser('~')); base=os.environ.get('PUBJAIL_HOME') or f'{home}/.pubjail'; os.makedirs(base,exist_ok=True) if home else None; base=real(base); cache=real(os.environ.get('PUB_CACHE') or f'{home}/.pub-cache')
+if not dart or not home or not base: leave('prepare')
+names=[named(f.rstrip('/')) for f in folders if type(f) is str and f[:5].lower()=='file:']
+if None in names: leave('own')
+access=Access(names,dart,home,base,cache)
 if access.unclear: leave('hidden')
 if access.bad: leave('own')
 box=base+'/editor/'+boxes.key(access.roots); X=box+'/box'; name=f'{os.getpid()}-{os.urandom(4).hex()}'; run=X+'/run/'+name; own=base+'/editor-state/'+name

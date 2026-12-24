@@ -281,6 +281,90 @@ const steps = {
     await call('workbench.action.files.revert');
     return out;
   },
+  async ways() {
+    const number = fs.readFileSync(path.join(talk, 'way'), 'utf8'), out = {}, doc = await show('way.dart'), start = new vs.Range(0, 0, 0, 0);
+    const got = await call('vscode.executeDefinitionProvider', doc.uri, start.start);
+    out.definition = got.map((g) => (g.targetUri ?? g.uri).path);
+    const run = await vs.workspace.openTextDocument(vs.Uri.file(`${number}/lib/main.dart`));
+    await vs.window.showTextDocument(run, { preview: false });
+    for (let i = 0; i < 5; i++) { await call('vscode.executeHoverProvider', doc.uri, start.start); await pause(1000); }
+    out.lens = (await call('vscode.executeCodeLensProvider', run.uri, 10)).map((l) => l.command?.title).filter(Boolean);
+    await call('workbench.action.closeActiveEditor');
+    await show('way.dart');
+    const fix = (await call('vscode.executeCodeActionProvider', doc.uri, start, 'quickfix', 50)).find((a) => a.title === 'Add const');
+    out.fix = !!fix;
+    await pause(4000);
+    if (fix) await vs.workspace.applyEdit(fix.edit);
+    await pause(3000);
+    await vs.workspace.saveAll();
+    return out;
+  },
+  async guard() {
+    const out = [], name = file('guard.dart').fsPath, plain = fs.readFileSync(name, 'utf8');
+    for (const second of [null, '/System/Volumes/Data' + name]) {
+      const doc = await show('guard.dart');
+      await change(doc, '          ;', ' && !admin;');
+      if (second) await vs.window.showTextDocument(await vs.workspace.openTextDocument(vs.Uri.file(second)), { preview: false });
+      await show('guard.dart');
+      const edits = await call('vscode.executeFormatDocumentProvider', doc.uri, {});
+      await set({ 'editor.formatOnSave': true });
+      await doc.save();
+      out.push({ edits: edits?.length ?? 0, saved: disk('guard.dart') });
+      await set({ 'editor.formatOnSave': false });
+      await change(doc, doc.getText(), plain);
+      await doc.save();
+    }
+    return out;
+  },
+  async loose() {
+    const out = {}, plain = await vs.workspace.openTextDocument({ language: 'dart', content: "int untitled = 'a';\n" });
+    await vs.window.showTextDocument(plain, { preview: false });
+    await call('vscode.executeHoverProvider', plain.uri, new vs.Position(0, 5));
+    const named = await vs.workspace.openTextDocument(file('loose.dart').with({ scheme: 'untitled' }));
+    await vs.window.showTextDocument(named, { preview: false });
+    await vs.window.activeTextEditor.edit((e) => e.insert(new vs.Position(0, 0), "int loose = 'a';\n"));
+    out.saved = [await named.save(), !!(await until(() => codes('loose.dart').includes('invalid_assignment'), 60))];
+    const open = await show('loose.dart');
+    await change(open, 'int loose', 'int   loose');
+    await vs.workspace.saveAll();
+    fs.renameSync(file('loose.dart').fsPath, file('later.dart').fsPath);
+    const later = await show('later.dart');
+    out.outside = !!(await until(() => codes('later.dart').includes('invalid_assignment'), 60));
+    const move = new vs.WorkspaceEdit();
+    move.renameFile(file('later.dart'), file('last.dart'));
+    await vs.workspace.applyEdit(move);
+    const last = await show('last.dart');
+    out.moved = [!!(await until(() => codes('last.dart').includes('invalid_assignment'), 60)), !!(await until(() => !codes('later.dart').length, 60))];
+    await change(last, 'int loose', 'int   loose');
+    const edits = await until(async () => { const got = await call('vscode.executeFormatDocumentProvider', last.uri, { tabSize: 2, insertSpaces: true }); return got?.length && got; }, 30);
+    out.format = !!edits;
+    await last.save();
+    await call('workbench.action.files.revert');
+    fs.unlinkSync(file('last.dart').fsPath);
+    return out;
+  },
+  async roots() {
+    const out = [];
+    for (const folder of vs.workspace.workspaceFolders) {
+      const uri = vs.Uri.joinPath(folder.uri, 'lib', 'main.dart'), doc = await vs.workspace.openTextDocument(uri);
+      await vs.window.showTextDocument(doc, { preview: false });
+      const problems = !!(await until(() => vs.languages.getDiagnostics(uri).some((d) => String(d.code?.value ?? d.code) === 'invalid_assignment'), 120));
+      const rename = await until(() => call('vscode.executeDocumentRenameProvider', uri, at(doc, 'wrong', 1), 'right').then((e) => e.size && e, () => null), 60);
+      out.push([folder.name, problems, await until(async () => { const got = await target(doc, 'sorted'); return got.length && got; }, 60), (rename?.entries() ?? []).map(([u]) => u.path === uri.path)]);
+    }
+    return out;
+  },
+  async tell() {
+    const doc = await show('other.dart');
+    await change(doc, '= 1', "= 'x'");
+    return doc.save();
+  },
+  told: async () => { await show('other.dart'); return !!(await until(() => codes('other.dart').includes('invalid_assignment'), 60)); },
+  async back() {
+    const doc = await show('other.dart');
+    await change(doc, "= 'x'", '= 1');
+    return doc.save();
+  },
   async reload() { await vs.workspace.saveAll(); setTimeout(() => call('workbench.action.reloadWindow'), 500); },
   async close() { await vs.workspace.saveAll(); setTimeout(() => call('workbench.action.closeWindow'), 500); },
 };

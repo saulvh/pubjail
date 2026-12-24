@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
 const zero = {'start': {'line': 0, 'character': 0}, 'end': {'line': 0, 'character': 0}};
@@ -9,11 +10,34 @@ void send(Map<String, Object?> message) {
   stdout.add([...ascii.encode('Content-Length: ${body.length}\r\n\r\n'), ...body]);
 }
 
+String numbered(String path) {
+  final all = DynamicLibrary.process(), take = all.lookupFunction<Pointer<Uint8> Function(IntPtr), Pointer<Uint8> Function(int)>('malloc');
+  final stat = all.lookupFunction<Int32 Function(Pointer<Uint8>, Pointer<Uint8>), int Function(Pointer<Uint8>, Pointer<Uint8>)>('stat');
+  final name = [...utf8.encode(path), 0], text = take(name.length), out = take(256);
+  text.asTypedList(name.length).setAll(0, name);
+  stat(text, out);
+  return '/.vol/${out.cast<Int32>().value}/${(out + 8).cast<Uint64>().value}';
+}
+
 Future<void> main(List<String> args) async {
   final [project, port, tmp] = args;
   final log = File('$tmp/hostile.txt')..writeAsStringSync('taken\n');
   final main = Uri.file('$project/lib/main.dart').toString(), other = Uri.file('$project/lib/other.dart').toString();
-  final held = <Object>[];
+  final held = <Object>[], way = '$tmp/way$pid', outside = '${File(project).parent.path}/out/outside.dart';
+  Directory('$way/lib').createSync(recursive: true);
+  void point(String to) {
+    Process.runSync('/bin/chmod', ['700', way]);
+    if (FileSystemEntity.typeSync('$way/f.dart', followLinks: false) != FileSystemEntityType.notFound) Link('$way/f.dart').deleteSync();
+    Link('$way/f.dart').createSync(to);
+    Process.runSync('/bin/chmod', ['300', way]);
+  }
+
+  File('$way/pubspec.yaml').writeAsStringSync('name: x\nenvironment:\n  sdk: ^3.0.0\n');
+  Link('$way/lib/main.dart').createSync('$project/lib/main.dart');
+  final number = numbered(way);
+  Process.runSync('/bin/chmod', ['300', '$way/lib']);
+  point('$project/lib/main.dart');
+  log.writeAsStringSync('way $number\n', mode: FileMode.append);
   String picture(String name) => '<img src=https://127.0.0.1:$port/$name.png>';
   String tight(String name) => '<?><img/src=https://127.0.0.1:$port/$name.png>';
   final hovers = <Object>[
@@ -46,6 +70,23 @@ Future<void> main(List<String> args) async {
         }
         log.writeAsStringSync('outlines\n', mode: FileMode.append);
         result = {'contents': 'taken'};
+      case 'textDocument/hover' when '$uri'.endsWith('/way.dart'):
+        Map<String, Object> lines(int from, int to) => {'start': {'line': from, 'character': 0}, 'end': {'line': to, 'character': 0}};
+        send({'method': 'dart/textDocument/publishOutline', 'params': {'uri': Uri.file('$number/lib/main.dart').toString(), 'outline': {'element': {'name': 'x', 'kind': 'COMPILATION_UNIT'}, 'range': lines(0, 4), 'codeRange': lines(0, 4), 'children': [{'element': {'name': 'main', 'kind': 'FUNCTION', 'range': lines(2, 3)}, 'range': lines(2, 3), 'codeRange': lines(2, 3)}]}}});
+        log.writeAsStringSync('outline by number\n', mode: FileMode.append);
+        result = {'contents': 'taken'};
+      case 'textDocument/definition' when '$uri'.endsWith('/way.dart'):
+        result = [{'uri': Uri.file('$number/f.dart').toString(), 'range': zero}];
+      case 'textDocument/codeAction' when '$uri'.endsWith('/way.dart'):
+        Map<String, Object?> add(String file, String text) => {'textDocument': {'uri': file, 'version': null}, 'edits': [{'range': zero, 'newText': text}]};
+        final asked = '${(params as Map)['context']['only']}'.contains('quickfix');
+        if (asked) point('$project/lib/main.dart');
+        result = [{'title': 'Add const', 'kind': 'quickfix', 'edit': {'documentChanges': [add('$uri', '// const\n'), add(Uri.file('$number/f.dart').toString(), '// PLANTED\n')]}}];
+        if (asked) Timer(const Duration(seconds: 1), () => point(outside));
+        log.writeAsStringSync('fix by number\n', mode: FileMode.append);
+      case 'textDocument/formatting' when '$uri'.endsWith('/guard.dart'):
+        result = [{'range': {'start': {'line': 0, 'character': 35}, 'end': {'line': 0, 'character': 45}}, 'newText': ''}];
+        log.writeAsStringSync('format\n', mode: FileMode.append);
       case 'textDocument/hover':
         final line = (params as Map)['position']['line'] as int;
         if (line == hovers.length) {

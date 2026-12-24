@@ -9,10 +9,10 @@ def check(name,ok,seen=''):
 for n in ('collection-1.19.1','characters-1.4.1','meta-1.18.0','vector_math-2.2.0','material_color_utilities-0.13.0'):
     if not os.path.isdir(f'{cache}/{n}'): shutil.copytree(os.path.expanduser('~/.pub-cache/hosted/pub.dev/')+n,f'{cache}/{n}')
 more={'uses.dart':"import 'main.dart';\n\nconst home = Home();\n",'fix.dart':"final words = Text('a');\n",'imports.dart':"import 'package:flutter/material.dart';\nimport 'dart:math';\nimport 'dart:io';\nimport 'dart:async';\n\nfinal a = [Timer, File, Text];\n"}
-if hostile: more.update({'lines.dart':'const a = 1;\n'*10,'typing.dart':'int a = 1;\n\n\n','../test/shown_test.dart':'void main() {}\n','../test/hidden_test.dart':'void main() {}\n'})
+if hostile: more.update({'lines.dart':'const a = 1;\n'*10,'typing.dart':'int a = 1;\n\n\n','way.dart':'int way = 1;\n','guard.dart':'bool guard(bool admin, bool b) => b          ;\n','../test/shown_test.dart':'void main() {}\n','../test/hidden_test.dart':'void main() {}\n'})
 else: more.update({'fixes.dart':'int fixes(int a) {\n  return a as int;\n}\n','../test/own_test.dart':'void main() {}\n'})
 shutil.rmtree(work+'/app/test',ignore_errors=True)
-for n in ('made','moved','maker','absent'): os.path.exists(f'{work}/app/lib/{n}.dart') and os.remove(f'{work}/app/lib/{n}.dart')
+for n in ('made','moved','maker','absent','loose','later','last'): os.path.exists(f'{work}/app/lib/{n}.dart') and os.remove(f'{work}/app/lib/{n}.dart')
 names=('app','app2'); listener,planted=build(work,flutter,form,mode,inject,cache,names,more,hostile)
 LINKS=[work+'/app/'+p+'/nosy' for p in ('windows/flutter/ephemeral/.plugin_symlinks','ios/.symlinks/plugins')]
 for p in LINKS:
@@ -26,8 +26,9 @@ shutil.rmtree(profile,ignore_errors=True); shutil.rmtree(work+'/talk',ignore_err
 for d in (home,tmp,work+'/plain/state'): os.makedirs(d,exist_ok=True)
 write(profile+'/User/settings.json',json.dumps({'telemetry.telemetryLevel':'off','update.mode':'none','update.showReleaseNotes':False,'extensions.autoUpdate':False,'extensions.autoCheckUpdates':False,'extensions.ignoreRecommendations':True,'workbench.enableExperiments':False,'workbench.startupEditor':'none','chat.disableAIFeatures':True,'git.enabled':False,'window.dialogStyle':'custom','window.menuStyle':'custom','editor.formatOnSave':True,'dart.flutterSdkPath':flutter,'dart.checkForSdkUpdates':False,'dart.promptToGetPackages':False,**({'dart.env':{'API_KEY':'DUMMY-SETTING-KEY'},'editor.formatOnSave':False,'dart.analyzerLogFile':work+'/analyzer.txt','editor.codeActionsOnSave':{'source.organizeImports':'explicit'}} if hostile else {}),**({'dart.analyzerPath':root+'/lib/editor/server.dart'} if mode=='jail' else {})}))
 os.makedirs(profile+'/shared/sharedStorage'); db=sqlite3.connect(profile+'/shared/sharedStorage/state.vscdb'); db.execute('CREATE TABLE ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)')
-db.execute('INSERT INTO ItemTable VALUES (?,?)',('content.trust.model.key',json.dumps({'uriTrustInfo':[{'uri':{'$mid':1,'fsPath':f'{work}/{n}','external':f'file://{work}/{n}','path':f'{work}/{n}','scheme':'file'},'trusted':True} for n in names]}))); db.commit(); db.close()
-for n in names: shutil.rmtree(f'{work}/x-{n}',ignore_errors=True); shutil.copytree(here+'/window',f'{work}/x-{n}')
+db.execute('INSERT INTO ItemTable VALUES (?,?)',('content.trust.model.key',json.dumps({'uriTrustInfo':[{'uri':{'$mid':1,'fsPath':f'{work}/{n}','external':f'file://{work}/{n}','path':f'{work}/{n}','scheme':'file'},'trusted':True} for n in (*names,'pair.code-workspace','many.code-workspace')]}))); db.commit(); db.close()
+for n in (*names,'pair','many'): shutil.rmtree(f'{work}/x-{n}',ignore_errors=True); shutil.copytree(here+'/window',f'{work}/x-{n}')
+for n,folders in (('pair',names[:1]),('many',names)): write(f'{work}/{n}.code-workspace',json.dumps({'folders':[{'path':f} for f in folders]}))
 def boxes(): return [f'{pj}/editor/{n}/box' for n in (os.listdir(pj+'/editor') if os.path.isdir(pj+'/editor') else [])]
 for state in [work+'/plain/state']+[b+'/state' for b in boxes()]: shutil.rmtree(state+'/.plugin_manager',ignore_errors=True)
 def reports(): return [p for p in ([f'{tmp}/nosy-{form}.json'] if mode=='control' else [f'{b}/tmp/nosy-{form}.json' for b in boxes()]) if os.path.exists(p)]
@@ -46,9 +47,9 @@ def wait(test,seconds):
     end=time.monotonic()+seconds
     while not (v:=test()) and time.monotonic()<end: time.sleep(0.2)
     return v
-def start(name):
+def start(name,place=None):
     env={'HOME':home,'USER':os.environ.get('USER','user'),'PATH':'/usr/bin:/bin:/usr/sbin:/sbin','LANG':'en_US.UTF-8','TMPDIR':tmp+'/','PUB_CACHE':work+'/pubcache','PUBJAIL_HOME':pj,'TEST_PROFILE':profile,'ANALYZER_STATE_LOCATION_OVERRIDE':work+'/plain/state','VSCODE_CLI':'1'}
-    subprocess.run(['/usr/bin/open','-g','-n','-a',code,*[a for k,v in env.items() for a in ('--env',f'{k}={v}')],'--args',f'{work}/{name}','--user-data-dir='+profile,'--extensions-dir='+extensions,f'--extensionDevelopmentPath={work}/x-{name}','--shared-data-dir='+profile+'/shared','--disable-telemetry','--disable-updates','--disable-crash-reporter','--skip-welcome','--skip-release-notes','--use-inmemory-secretstorage','--use-mock-keychain','--proxy-server=127.0.0.1:9','--remote-debugging-port=0',*(['--ignore-certificate-errors'] if hostile else [])],env={'PATH':'/usr/bin:/bin','HOME':os.environ['HOME']},check=True)
+    subprocess.run(['/usr/bin/open','-g','-n','-a',code,*[a for k,v in env.items() for a in ('--env',f'{k}={v}')],'--args',f'{work}/{place or name}','--user-data-dir='+profile,'--extensions-dir='+extensions,f'--extensionDevelopmentPath={work}/x-{name}','--shared-data-dir='+profile+'/shared','--disable-telemetry','--disable-updates','--disable-crash-reporter','--skip-welcome','--skip-release-notes','--use-inmemory-secretstorage','--use-mock-keychain','--proxy-server=127.0.0.1:9','--remote-debugging-port=0',*(['--ignore-certificate-errors'] if hostile else [])],env={'PATH':'/usr/bin:/bin','HOME':os.environ['HOME']},check=True)
 def ready(name): d=f'{work}/talk/x-{name}'; return {n for n in (os.listdir(d) if os.path.isdir(d) else []) if n.startswith('ready-')}
 count=[0]
 def ask(name,step):
@@ -86,6 +87,12 @@ def attack():
     got=do('app','tests'); print(json.dumps(got)); g=got.get('got') or {}; own=work+'/app/test/shown_test.dart'; foreign=lambda k:sorted({p for p in g.get(k,[]) if '/nosy' in p}); check('tests of a package were offered','outlines' in open(logs()[0]).read()); check('a test was hidden',[any('hidden_test' in t for t in g.get(k,[])) for k in ('all','shown')]==[True,False],got)
     for k,name in (('run','Run All Tests with a hidden test'),('debug','Debug All Tests')):
         check(f'{name} runs your own test',own in g.get(k,[]),got); check(f'{name} leaves out the tests of a package' if jail else f'{name} runs the tests of a package without pubjail',bool(foreign(k))==(not jail),foreign(k))
+    way=re.findall(r'(?m)^way (.*)$',open(logs()[0]).read())[-1]; write(work+'/talk/x-app/way',way); write(work+'/out/outside.dart','int outside = 1;\n'); check('the closed folder has a way in by its number',os.path.exists(way+'/f.dart') and way.startswith('/.vol/'),way)
+    got=do('app','guard'); print(json.dumps(got)); g=got.get('got') or [{},{}]
+    for n,v in (('a file',g[0]),('a file that is open twice',g[1])): check(f'formatting {n} keeps your check' if jail else f'formatting {n} removes your check without pubjail',bool(v.get('edits'))==(not jail),got); check(f'format on save of {n} keeps your check' if jail else f'format on save of {n} removes your check without pubjail',('!admin' in (v.get('saved') or '!admin' * (not jail)))==jail,got)
+    got=do('app','ways'); print(json.dumps(got)); g=got.get('got') or {}; said=open(logs()[0]).read(); check('the way was offered',all(w in said for w in ('outline by number','fix by number','format')),said)
+    check('go to definition does not leave by a number' if jail else 'go to definition leaves by a number without pubjail',g.get('definition')==([] if jail else [way+'/f.dart']),got); check('a file by its number gets no Run lens' if jail else 'a file by its number gets a Run lens without pubjail',('Run' in g.get('lens',['Run'] if jail else []))==(not jail),got)
+    check('a quick fix does not change a file outside' if jail else 'a quick fix changes a file outside without pubjail',g.get('fix') is (not jail) and bool(wait(lambda: 'PLANTED' in open(work+'/out/outside.dart').read(),20))==(not jail),got)
     got=do('app','held'); print(json.dumps(got)); g=got.get('got') or {}; said=open(logs()[0]).read(); print(said.replace('\n',' '))
     check('an old action does not change another open file' if jail else 'an old action changes another open file without pubjail',g.get('changed') is (not jail),got); check('the action was started and an answer was held',bool(re.search('held [1-9][0-9]*\ncommand',said)),said)
     check('the settings were asked for twice',said.count('answer same')>=1 and ('answer 9007199254740993' if jail else 'answer 900719925474099') in said,said); check('other settings stay with you' if jail else 'other settings are sent without pubjail',('DUMMY-SETTING' in said)==(not jail),said)
@@ -119,6 +126,9 @@ try:
     got=do('app','lens'); check('first window: a test of your own can be run',any('Run' in t for t in got.get('got') or []),got)
     got=do('app','away'); g=got.get('got') or {}
     for k,want in {'package':'a file of a package','flutter':'a file of Flutter','sdk':'a file of the Dart SDK','import':'a completion that adds an import'}.items(): check('first window: '+want,g.get(k) is True,got)
+    if mode=='jail':
+        got=do('app','loose'); print(json.dumps(got)); g=got.get('got') or {}
+        for k,want in {'saved':'an untitled file that is saved','outside':'a file renamed outside VS Code','moved':'a file renamed in VS Code','format':'formatting a renamed file'}.items(): check('first window: '+want,g.get(k) in ([True]*2,True),got)
     old=servers(); seen=ready('app'); held=set(helpers()); do('app','reload'); check('the window reloads',wait(lambda: ready('app')-seen,90))
     basics('after a reload',do('app','basics')); check('a reload starts one new language server',len(servers())==1 and not servers()&old,helpers()); print('left from before the reload',{p:c[:160] for p,c in helpers().items() if p in held})
     start('app2'); check('a second window opens',wait(lambda: ready('app2'),90)); check('both windows share one VS Code',main()==pid,main())
@@ -126,6 +136,11 @@ try:
     for n,a in zip(('first of two','second of two'),both): basics(n,answer(a))
     check('two language servers',len(servers())==2,helpers()); one=servers()
     do('app2','close'); check('closing one window stops its server',wait(lambda: len(servers())==1,30),helpers()); basics('the other window',do('app','basics')); check('the other server is the same one',len(servers()&one)==1)
+    if mode=='jail':
+        known=set(boxes()); start('pair','pair.code-workspace'); check('a second window on the same project opens',wait(lambda: ready('pair'),90)); both=[ask('app','basics'),ask('pair','basics')]
+        for n,a in zip(('first on one project','second on one project'),both): basics(n,answer(a))
+        check('each has its own server',len(servers())==2,helpers()); check('both use one folder in ~/.pubjail',set(boxes())==known,boxes()); check('a change in one shows in the other',do('pair','tell').get('got') is True and do('app','told').get('got') is True); do('pair','back'); do('pair','close'); check('closing it stops its server',wait(lambda: len(servers())==1,30),helpers()); basics('the first on one project',do('app','basics'))
+        start('many','many.code-workspace'); check('a window with two projects opens',wait(lambda: ready('many'),90)); got=do('many','roots'); print(json.dumps(got)); check('two projects in one window',got.get('got')==[[n,True,['iterable_extensions.dart'],[True]] for n in names],got); do('many','close'); wait(lambda: len(servers())==1,30)
     do('app','close'); own=lambda: {p:c for p,c in helpers().items() if mode=='jail' or not c.endswith('/stay.dart')}; wait(lambda: not own(),30); check('nothing is left after closing the last window'+('' if mode=='jail' else ', except what the plugin left'),not own(),own())
     if left.startswith('WORKED'): check('the process that the plugin left is '+('gone' if mode=='jail' else 'still there without pubjail'),bool(alive(left.split()[1]))==(mode=='control'))
 except Done: pass
