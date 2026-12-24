@@ -134,7 +134,11 @@ class Simulator:
         if simctl('spawn',u,'launchctl','bootout',f'{domain}/{BRIDGE}',seconds=30)[0]: fail("could not close the simulator's clipboard, so the app was not installed")
         shut=host(u)-KEEP|{'com.apple.CoreSimulator.host.bootstrap_port'}
         self.holder=subprocess.Popen([hold,phone.run('/usr/bin/xcode-select','-p',text=True).stdout.strip(),u,str(programs(u)[0][0]),*sorted(shut)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,start_new_session=True)
-        if not select.select([self.holder.stdout],[],[],60)[0] or self.holder.stdout.readline().strip()!='ready': fail("could not close the simulator's connections to your Mac, so the app was not installed")
+        answer=self.holder.stdout.readline().strip() if select.select([self.holder.stdout],[],[],300)[0] else 'no answer'
+        if answer!='ready':
+            try: code=self.holder.wait(5)
+            except subprocess.TimeoutExpired: code='-'
+            fail(f"could not close the simulator's connections to your Mac, so the app was not installed (step {code}, {''.join(c for c in answer if c.isprintable())[:100]})")
         code,text=simctl('spawn',u,'launchctl','bootstrap',domain,given,seconds=30)
         if code: fail('the simulator did not restart its helper: '+last(text))
         self.mark(os.path.join(device,'data')); self.mark(logs)

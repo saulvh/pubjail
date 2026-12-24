@@ -21,6 +21,16 @@ static void *refuse(void *x) {
   static union { mach_msg_header_t head; char bytes[1 << 20]; } m;
   for (;;) if (mach_msg(&m.head, MACH_RCV_MSG, 0, sizeof m, held, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL) == KERN_SUCCESS) mach_msg_destroy(&m.head);
 }
+static BOOL gone_soon(id device, NSString *name) {
+  NSError *e = nil;
+  for (int i = 0; i < 100; i++) {
+    mach_port_t p = ((mach_port_t (*)(id, SEL, id, NSError **))objc_msgSend)(device, sel_registerName("lookup:error:"), name, &e);
+    if (!p) return YES;
+    mach_port_deallocate(mach_task_self(), p);
+    usleep(200000);
+  }
+  return NO;
+}
 int main(int n, char **a) { @autoreleasepool {
   if (n < 5 || !dlopen("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator", RTLD_NOW)) return 2;
   NSError *e = nil;
@@ -33,7 +43,7 @@ int main(int n, char **a) { @autoreleasepool {
   for (int i = 4; i < n; i++) [gone addObject:@(a[i])];
   for (NSString *name in gone) {
     ((BOOL (*)(id, SEL, id, NSError **))objc_msgSend)(device, sel_registerName("unregisterService:error:"), name, &e);
-    if (((mach_port_t (*)(id, SEL, id, NSError **))objc_msgSend)(device, sel_registerName("lookup:error:"), name, &e)) { printf("%s\n", name.UTF8String); return 4; }
+    if (!gone_soon(device, name)) { printf("%s\n", name.UTF8String); return 4; }
   }
   mach_port_t own[n];
   mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_PORT_SET, &held);
@@ -56,7 +66,7 @@ int main(int n, char **a) { @autoreleasepool {
     if (!((BOOL (*)(id, SEL, mach_port_t, id, NSError **))objc_msgSend)(device, sel_registerName("registerPort:service:error:"), own[4], name, &e) || ((mach_port_t (*)(id, SEL, id, NSError **))objc_msgSend)(device, sel_registerName("lookup:error:"), name, &e) != own[4]) { printf("%s\n", name.UTF8String); return 5; }
   }
   ((mach_port_t (*)(id, SEL, id, NSError **))objc_msgSend)(device, sel_registerName("lookup:error:"), @"com.example.pubjail.close", &e);
-  for (NSString *name in clipboard) if (((mach_port_t (*)(id, SEL, id, NSError **))objc_msgSend)(device, sel_registerName("lookup:error:"), name, &e)) { printf("%s\n", name.UTF8String); return 8; }
+  for (NSString *name in clipboard) if (!gone_soon(device, name)) { printf("%s\n", name.UTF8String); return 8; }
   if (pthread_create(&t, 0, watch, 0)) return 6;
   printf("ready\n"); fflush(stdout);
   struct pollfd end = {0, POLLIN, 0};
