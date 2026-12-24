@@ -47,7 +47,7 @@ def number(p):
     return (s.st_dev,s.st_ino) if stat.S_ISREG(s.st_mode) and s.st_nlink>1 else None
 class Access:
     def __init__(self,roots,dart,home,base,cache):
-        self.home=home; self.base=base; self.roots=sorted(set(roots)); self.missing=[]; self.rules=[]; self.links=set(); self.copies=[]; self.kept=[]; self.unclear=None
+        self.home=home; self.base=base; self.roots=sorted(set(roots)); self.missing=[]; self.rules=[]; self.links=set(); self.copies=[]; self.kept=[]; self.unclear=None; self.named={}
         self.bad=next((r for r in self.roots if not self.safe(r)),None)
         if self.bad: return
         flutter=os.path.dirname(os.path.dirname(os.path.dirname(dart))); self.dart=dart
@@ -105,13 +105,29 @@ class Access:
         elif place not in self.missing: self.missing.append(place)
     def dependencies(self):
         for config in list(self.configs()):
-            try:
-                with open(config) as f: packages=json.load(f)['packages']
-                base='file://'+urllib.parse.quote(os.path.dirname(config))+'/'
-                places=[local(urllib.parse.urljoin(base,p['rootUri'])) for p in packages]
+            try: places=[local(u) for u,_ in self.packages(config).values()]
             except (OSError,ValueError,KeyError,TypeError,AttributeError): continue
             for p in places:
                 if p and os.path.isdir(p): self.want(p)
+    def packages(self,config):
+        when=os.stat(config).st_mtime_ns
+        if self.named.get(config,(None,))[0]!=when:
+            with open(config) as f: listed=json.load(f)['packages']
+            base='file://'+urllib.parse.quote(os.path.dirname(config))+'/'; self.named[config]=when,{p['name']:(urllib.parse.urljoin(base,p['rootUri']),p.get('packageUri','')) for p in listed}
+        return self.named[config][1]
+    def imports(self,path,uri):
+        if re.fullmatch('dart:[a-z][a-z_]{0,40}',uri): return True
+        root=next((r for r in self.roots if inside(path,[r])),None); package=uri.startswith('package:'); parts=uri[8 if package else 0:].split('/')
+        if not root or not uri.endswith('.dart') or ':' in ''.join(parts) or '' in parts or '.' in parts or package and ('..' in parts or len(parts)<2): return False
+        place=os.path.normpath(os.path.dirname(path)+'/'+uri)
+        if package:
+            d=os.path.dirname(path)
+            while not os.path.exists(d+'/.dart_tool/package_config.json'):
+                if d in ('/',self.home): return False
+                d=os.path.dirname(d)
+            try: base,inner=self.packages(d+'/.dart_tool/package_config.json')[parts[0]]; place=os.path.normpath('/'.join([named(base.rstrip('/')),inner,*parts[1:]]))
+            except (OSError,ValueError,KeyError,TypeError,AttributeError): return False
+        place=self.reach('file://'+urllib.parse.quote(place)); return bool(place) and place.endswith('.dart') and os.path.isfile(place) and not self.hides(place) and (package or inside(place,[root]))
     def hide(self):
         own=[]
         for folder in self.folders:

@@ -151,7 +151,7 @@ def answers(jump,action): return {
     **{'textDocument/'+n:LOCATIONS for n in ('definition','typeDefinition','implementation','references')},**{'dart/textDocument/'+n:LOCATIONS for n in ('super','imports','augmented','augmentation')},
     'textDocument/documentHighlight':[{'range!':RANGE,'kind':oneof(1,2,3)}],'textDocument/documentSymbol':[(tree({'name!':note,'detail':note,'kind!':num,'tags':[num],'deprecated':flag,'range!':RANGE,'selectionRange!':RANGE},'children'),{'name!':note,'kind!':num,'tags':[num],'deprecated':flag,'containerName':note,'location!':LOCATION})],
     'workspace/symbol':[{'name!':note,'kind!':num,'tags':[num],'deprecated':flag,'containerName':note,'location!':LOCATION}],
-    'textDocument/documentColor':[{'range!':RANGE,'color!':{'red!':share,'green!':share,'blue!':share,'alpha!':share}}],'textDocument/colorPresentation':[{'label!':note,'textEdit':PLAIN,'additionalTextEdits':every(PLAIN)}],
+    'textDocument/documentColor':[{'range!':RANGE,'color!':{'red!':share,'green!':share,'blue!':share,'alpha!':share}}],'textDocument/colorPresentation':[{'label!':note,'textEdit!':PLAIN}],
     'textDocument/codeLens':[{'range!':RANGE,'command!':jump}],'textDocument/codeAction':[action],'textDocument/documentLink':[{'range!':RANGE,'target!':target}],
     'textDocument/foldingRange':[{'startLine!':num,'endLine!':num,'startCharacter':num,'endCharacter':num,'kind':oneof('comment','imports','region'),'collapsedText':note}],'textDocument/selectionRange':[widening],
     'textDocument/semanticTokens/full':{'data!':every(num)},'textDocument/semanticTokens/range':{'data!':every(num)},

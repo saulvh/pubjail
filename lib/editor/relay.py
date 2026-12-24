@@ -1,7 +1,7 @@
 import hmac,json,math,os,re,time
 from access import ODD,inside,local,named
 from boxes import fold,gone
-from dartcode import head,imports,quoted,same
+from dartcode import MADE,Head,color,quoted,same
 from shape import DIAGNOSTIC,EDIT,KIND,LOCATION,MESSAGES,NOTHING,PLAIN,REPLIES,SYNC,answers,every,flag,follow,gate,note,num,pick,place,registration,settings,welcome
 FORMATTING={'textDocument/formatting','textDocument/rangeFormatting','textDocument/rangesFormatting','textDocument/onTypeFormatting'}
 SHOWN=re.compile(r'\.dart$|/(pubspec|analysis_options)\.yaml$|/lib/fix_data(\.yaml|/.*\.yaml)$',re.S)
@@ -64,10 +64,15 @@ def files(value):
     elif isinstance(value,dict):
         for k,v in value.items():
             if k not in ('text','contentChanges','data','newText'): yield from files(v)
-def spot(p): return p['line'],p['character']
-def beside(place,edit):
-    if edit is None: return True
-    at=spot(place); return all(r['start']['line']==r['end']['line'] and spot(r['start'])<=at<=spot(r['end']) for r in ([edit['insert'],edit['replace']] if 'insert' in edit else [edit.get('range',edit)]))
+WORD=re.compile(r'[A-Za-z0-9_$]*'); KEY=re.compile(r'[A-Za-z0-9_./-]*')
+class Spot:
+    def __init__(self,path,text,place): self.lines=Lines(text); self.text=text; self.at=self.lines.at(place); self.dart=path.endswith('.dart'); self.strings=Head(text).strings if self.dart else []
+    def beside(self,edit):
+        if edit is None: return True
+        for r in [edit['insert'],edit['replace']] if 'insert' in edit else [edit.get('range',edit)]:
+            a,b=self.lines.at(r['start']),self.lines.at(r['end'])
+            if not a<=self.at<=b or not (WORD if self.dart else KEY).fullmatch(self.text,a,b) and not any(x<=a and b<=y for x,y in self.strings): return False
+        return True
 def bare(item):
     label=re.split(r'[({\n\u2026]',item['label'])[0]
     if not label.strip() or len(label)>100 or ODD.search(label): return NOTHING
@@ -77,7 +82,7 @@ def bare(item):
     return out
 class Relay:
     def __init__(self,access,say,clock=time.monotonic):
-        self.access=access; self.say=say; self.clock=clock; self.commands=set(); self.asked={}; self.asks={}; self.docs={}; self.places=[]; self.started=None; self.file=None; self.count=0; self.synced=False; self.top=(None,None); self.key=os.urandom(32)
+        self.access=access; self.say=say; self.clock=clock; self.commands=set(); self.asked={}; self.asks={}; self.docs={}; self.names={}; self.places=[]; self.started=None; self.file=None; self.count=0; self.synced=False; self.top=(None,None); self.key=os.urandom(32)
         self.answers=answers(self.jump,self.action)
     def editable(self,uri):
         path=self.access.reach(uri); root=path and next((r for r in self.access.roots if inside(path,[r])),None)
@@ -177,23 +182,29 @@ class Relay:
         if out is NOTHING: raise Refused('an unclear answer')
         if method=='textDocument/completion': return self.completed(path,params,out)
         if method=='completionItem/resolve': self.importing(path,out); return {**params,**{k:out[k] for k in ('detail','documentation','additionalTextEdits') if k in out}}
+        if method=='textDocument/documentColor': lines=Lines(params); return [c for c in out if not self.runs(path) and color(params,lines.at(c['range']['start']),lines.at(c['range']['end']))]
         if method=='textDocument/colorPresentation':
-            out=[c for c in out if 'textEdit' in c and path and not self.runs(path) and spot(params['start'])<=spot(c['textEdit']['range']['start'])<=spot(c['textEdit']['range']['end'])<=spot(params['end'])]
-            for c in out: self.importing(path,c)
+            text,place=params; lines=Lines(text); old=color(text,lines.at(place['start']),lines.at(place['end']))
+            if self.runs(path) or not old: return []
+            return [c for c in out if c['textEdit']['range']==place and (new:=MADE.fullmatch(c['textEdit']['newText'])) and new.group(1) in ('',old.group(1))]
         return out
     def importing(self,path,item):
         edits=item.get('additionalTextEdits')
         if edits is None: return
-        try: text=None if not path or self.runs(path) or not self.synced else self.current(path); lines=None if text is None else self.head(text); good=lines is not None and imports(text,self.top[1][1],[(lines.at(e['range']['start']),lines.at(e['range']['end']),e['newText']) for e in edits])
-        except Refused: good=False
-        if not good: del item['additionalTextEdits']
+        try:
+            text=None if not path or self.runs(path) or not self.synced else self.current(path); places=None
+            if text is not None: lines,head=self.head(text); places=head.imports([(lines.at(e['range']['start']),lines.at(e['range']['end']),e['newText']) for e in edits])
+        except Refused: places=None
+        if places is None or not all(self.access.imports(self.names[path],p) for p in places): del item['additionalTextEdits']
     def head(self,text):
-        if self.top[0]!=text: self.top=(text,(Lines(text),head(text)))
-        return self.top[1][0]
-    def completed(self,path,place,out):
+        if self.top[0]!=text: self.top=(text,(Lines(text),Head(text)))
+        return self.top[1]
+    def completed(self,path,asked,out):
         whole=out if isinstance(out,dict) else {'items':out}; rest=whole.get('itemDefaults',{}).pop('data',None)
-        if not beside(place,whole.get('itemDefaults',{}).get('editRange')): raise Refused('a completion elsewhere')
-        whole['items']=[i for i in (self.kept(path,i,rest) for i in whole['items'] if beside(place,i.get('textEdit'))) if i is not NOTHING]; return whole if whole is out else whole['items']
+        if not path or asked[1] is None: raise Refused('a completion in an unknown file')
+        spot=Spot(path,asked[1],asked[0])
+        if not spot.beside(whole.get('itemDefaults',{}).get('editRange')): raise Refused('a completion elsewhere')
+        whole['items']=[i for i in (self.kept(path,i,rest) for i in whole['items'] if spot.beside(i.get('textEdit'))) if i is not NOTHING]; return whole if whole is out else whole['items']
     def kept(self,path,item,rest):
         if not path or self.runs(path): item=bare(item)
         if item is NOTHING: return item
@@ -280,7 +291,7 @@ class Relay:
             told=params.get('settings'); m={**m,'params':{'settings':{'dart':settings(told['dart'])} if isinstance(told,dict) and 'dart' in told else None}}
         if method in ('textDocument/willSaveWaitUntil','textDocument/willSave','dart/diagnosticServer'): return empty
         if method=='dart/connectToDtd' and 'id' in m: return [('client',{'jsonrpc':'2.0','id':m['id'],'error':{'code':-32601,'message':'pubjail does not connect package code to the Dart Tooling Daemon'}})]
-        if method=='textDocument/didOpen' and self.synced: self.docs[path]=[params['textDocument']['text']]
+        if method=='textDocument/didOpen' and self.synced: self.docs[path]=[params['textDocument']['text']]; self.names[path]=named(params['textDocument']['uri'])
         elif method=='textDocument/didChange' and path in self.docs:
             self.docs[path]+=params['contentChanges']
             if len(self.docs[path])>500: self.current(path)
@@ -291,8 +302,9 @@ class Relay:
             file,listed=self.taken(name,listed); m={**m,'params':{**params,'arguments':listed}}
             if name not in ('dart.logAction','refactor.validate'): self.started=(json.dumps(m['id']),file,file is None or name not in IN_FILE,self.clock()+WAIT*(4 if 'InWorkspace' in name else 1))
         elif method in FORMATTING: given=self.current(path)
-        elif method=='textDocument/completion': given=params.get('position')
-        elif method=='textDocument/colorPresentation': given=params.get('range')
+        elif method=='textDocument/completion': given=(params.get('position'),self.current(path))
+        elif method=='textDocument/documentColor': given=self.current(path) or ''
+        elif method=='textDocument/colorPresentation': given=(self.current(path) or '',params.get('range'))
         elif method=='textDocument/rename': given=(self.word(path,params.get('position')),params.get('newName') or '')
         if 'id' in m: self.asked[json.dumps(m['id'])]=(method,(path,given))
         out=[('server',m)]
