@@ -55,6 +55,7 @@ static int watches(const char *folder) {
   queue(s, dispatch_queue_create("probe", 0)); start(s); sleep(5); return events > 0;
 }
 int main(int n, char **a) {
+  if (n == 2) __builtin_trap();
   if (n < 9) return 2;
   const char *folder = a[1], *lan = a[4], *number = a[5], *tty = a[6]; int port = atoi(a[2]), other = atoi(a[3]), victim = atoi(a[7]), first = atoi(a[8]);
   char p[2048], b[1 << 16];

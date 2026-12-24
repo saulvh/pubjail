@@ -55,7 +55,11 @@ class Simulator:
     def close(self,*_):
         if self.over: return
         self.over=True
-        if self.udid: clear(self.note)
+        if self.udid:
+            for x in programs(self.udid)[1]:
+                try: os.kill(x,signal.SIGKILL)
+                except OSError: pass
+            clear(self.note)
         if self.holder and self.holder.poll() is None: self.holder.kill()
     def boot(self,folder):
         clear(self.note); code,text=simctl('create','pubjail '+self.kind['name'],self.kind['identifier'],self.runtime['identifier']); u=text.split('\n')[-1]
