@@ -1,9 +1,5 @@
 ADB=$SDK/platform-tools/adb
-<<<<<<< HEAD
-DEVICE=; SIMULATOR=; APP_ID=; HOST_PORT=; LOG_PID=; TTY=; FLAVOR=; OPTIONS=()
-=======
-DEVICE=; APP_ID=; APP_ON=; HOST_PORT=; LOG_PID=; TTY=; FLAVOR=; OPTIONS=()
->>>>>>> faster
+DEVICE=; SIMULATOR=; APP_ID=; APP_ON=; HOST_PORT=; LOG_PID=; TTY=; FLAVOR=; OPTIONS=()
 
 run_parse() {
   shift 2

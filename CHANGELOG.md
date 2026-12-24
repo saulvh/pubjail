@@ -6,6 +6,11 @@
 
 - `pubjail flutter run` works on an iPhone simulator, with hot reload and hot restart. pubjail makes a new simulator for each run, puts all of it in a sandbox, and deletes it afterwards. When one of the simulator's own programs crashes or is killed, your Mac shows no window for it; a crash of your app is still reported.
 
+**Also**
+
+- Fixed: iPhone apps with Swift macros, such as `@Observable` or the ones in RevenueCat, didn't build.
+- When packages can't be downloaded and the project uses packages from a folder outside it, pubjail now says that it can't build such projects yet.
+
 ## 0.7.0 (2026-12-24)
 
 **Security fixes.** Upgrade before you use `flutter run` on an Android emulator again.
@@ -32,8 +37,6 @@
 - Fixed: a build could freeze and never finish on a Mac where macOS was slow to report what the sandbox refused. pubjail now turns those reports off. What is refused has not changed.
 - Messages that an app on an iPhone prints as it starts, or while the system writes, are no longer lost.
 - Packages that look for `cargo` before they choose a Rust version now find stable Rust.
-- Fixed: iPhone apps with Swift macros, such as `@Observable` or the ones in RevenueCat, didn't build.
-- When packages can't be downloaded and the project uses packages from a folder outside it, pubjail now says that it can't build such projects yet.
 - On an iPhone, pubjail now chooses the port of the app's debug connection, and checks that a Dart app answers there.
 - Apple's signing tool now runs in its own strict sandbox: it can read only the app, your keychain and system files, and has no network.
 - Damaged notes from an earlier build no longer stop the next one.
