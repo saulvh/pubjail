@@ -9,7 +9,7 @@ fi
 die() { print -u2 -r -- "pubjail: $1"; exit 1; }
 
 usage() {
-  print -r -- "pubjail: run flutter build inside the macOS sandbox (early experiment)
+  print -r -- "pubjail: run flutter build inside the macOS sandbox (beta: not reviewed by outside experts yet)
 
 Usage:
   pubjail flutter build <target> [options]   build the project in this folder

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.0 (unreleased)
+## 0.8.0 (2026-12-24)
 
 **iPhone simulator**
 
@@ -8,7 +8,8 @@
 
 **Also**
 
-- Your app and packages can no longer print lines that look like messages from pubjail.
+- pubjail is now a beta. The newest round of attack tests found nothing serious, but no outside expert has reviewed it yet.
+- Lines from your app or packages that start with `pubjail:` now get a label in front, so they don't look like messages from pubjail.
 - `pubjail clean` now also works after pubjail was killed. Before, you had to delete a lock folder first.
 - Fixed: `pubjail clean` could say that it deleted a build folder that macOS had refused to delete, and a package could lock files so that they couldn't be deleted.
 - Fixed: iPhone apps with Swift macros, such as `@Observable` or the ones in RevenueCat, didn't build.

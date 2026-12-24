@@ -24,13 +24,17 @@ def enter(name):
     try: return kept,os.listdir('.')
     except OSError: os.chdir('..'); return None
 def clear(path):
-    top,name=os.path.split(path); os.chdir(top); stack=[(number('.'),[name],None)]
+    top,name=os.path.split(path); os.chdir(top); stack=[(number('.'),[name],None)]; moved=0
     while True:
         here,names,own=stack[-1]
         if names:
             name=names.pop()
             if not folder(name):
                 try: os.unlink(name); continue
+                except OSError: pass
+            if len(stack)>9 and folder(name) is not False:
+                unlock(name); moved+=1; short=f'.pubjail-{os.getpid()}-{moved}'
+                try: os.chmod(name,0o700,follow_symlinks=False); os.rename(name,path+'/'+short); stack[1][1].append(short); continue
                 except OSError: pass
             found=enter(name)
             if found: stack.append((*found,name)); continue

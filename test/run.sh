@@ -334,6 +334,10 @@ mkdir -p $T/hidden-sim/a; print x > $T/hidden-sim/a/f; /bin/chmod +a "everyone d
 mkdir -p $T/stuck/a/b $T/linked; print x > $T/linked/f; ln -s $T/linked $T/stuck/a/link; ln -s $T/linked $T/stuck/a/link2; /bin/chmod -h +a "everyone deny read,readattr,readsecurity,writesecurity,delete" $T/stuck/a/link2; /usr/bin/chflags -h uchg $T/stuck/a/link2; D=$T/stuck; for i in {1..60}; do D+=/d; mkdir $D; done
 for i in {1..61}; do /bin/chmod 0 $D; /usr/bin/chflags uchg $D; D=${D:h}; done; /bin/chmod +a "everyone deny readattr,writeattr,readsecurity,writesecurity,delete,list,search" $T/stuck/a; /usr/bin/chflags uchg $T/stuck/a
 /usr/bin/sandbox-exec -D TARGET=${T:A}/stuck -f $HERE/../lib/clean.sb /usr/bin/python3 -I $HERE/../lib/erase.py ${T:A}/stuck; check "stuck folders are deleted in one go" "0 gone x" "$? $([[ -e $T/stuck ]] || echo gone) $(cat $T/linked/f)"
+mkdir $T/long; /usr/bin/python3 -I -c 'import os,sys
+os.chdir(sys.argv[1]); n="e"*250
+for i in range(60): os.mkdir(n); os.chdir(n)
+for i in range(60): os.chdir(".."); os.chmod(n,0); os.lchflags(n,2)' $T/long; /usr/bin/sandbox-exec -D TARGET=${T:A}/long -f $HERE/../lib/clean.sb /usr/bin/python3 -I $HERE/../lib/erase.py ${T:A}/long; check "locked folders with a very long path are deleted" "0 gone" "$? $([[ -e $T/long ]] || echo gone)"
 check "a hidden simulator folder is noticed and deleted" "True True False" "$(/usr/bin/python3 -I -c 'import sys; sys.dont_write_bytecode=True; sys.path.insert(0,sys.argv[1]); import simulator as s; p=sys.argv[2]; print(s.there(p),s.erase(p),s.there(p))' $HERE/../lib/run $T/hidden-sim)"
 mkdir -p $T/sdk7/bin $T/sdk7/packages/flutter_tools; print "#!/bin/sh\n$PY -I reach.py inside . short" > $T/sdk7/bin/flutter; chmod +x $T/sdk7/bin/flutter; R=(); load "$(cd $T/hole && PUBJAIL_HOME=$T/home5 PATH=$T/sdk7/bin:$PATH $TOOL flutter build ios --no-codesign 2>/dev/null)"
 for K in $SERVICES; do check "reach (iPhone build): $K" no ${R[$K]:-missing}; done
