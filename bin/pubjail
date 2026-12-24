@@ -71,7 +71,7 @@ if [[ $1 = clean ]]; then
   TARGET=$X; [[ ${2:-} = --all ]] && TARGET=$BASE/boxes
   SHARED=$(getconf DARWIN_USER_TEMP_DIR); SHARED=${SHARED:A}
   [[ -L $TARGET ]] && die "$TARGET is a symlink; delete it"
-  if [[ ${2:-} = --all ]]; then stop_leftovers $BASE/boxes/*(N/); else stop_leftovers $X; fi || die "a leftover build process is still running"
+  if [[ ${2:-} = --all ]]; then stop_leftovers $BASE/boxes/*(DN); else stop_leftovers $X; fi || die "a leftover build process is still running"
   for D in $BASE/boxes/*(N:t); do
     [[ ${2:-} = --all || $D = ${KEY[1,16]} ]] || continue
     erase "${SHARED:?}/pubjail-${D:?}" || print -u2 -r -- "pubjail: macOS did not let $SHARED/pubjail-$D be deleted completely"
@@ -86,7 +86,7 @@ if [[ $1 = clean ]]; then
   exit 0
 fi
 
-PROXY_PID=; KEYS=none; LISTED=; APP_PORT=; WATCHED=
+OPENED=; PROXY_PID=; KEYS=none; LISTED=; APP_PORT=; WATCHED=
 [[ $COMMAND = run ]] && . $ROOT/lib/run/run.zsh
 start_listing() {
   /usr/bin/python3 -I $ROOT/lib/changes.py before $P $STATE/before.json || die "could not list the project files"
@@ -104,7 +104,7 @@ refused() {
 cleanup() {
   trap '' INT TERM HUP
   [[ $COMMAND = run ]] && run_cleanup
-  [[ -d $X ]] && stop_leftovers $X
+  [[ -n $OPENED ]] && stop_leftovers $X
   [[ -n $PROXY_PID ]] && kill $PROXY_PID 2>/dev/null
   [[ -n $LISTED ]] && list_changes
   [[ -n $WATCHED ]] && /usr/bin/python3 -I $ROOT/lib/services.py after $STATE/services.json >&2
@@ -136,7 +136,7 @@ if /usr/bin/grep -qsF "$BASE/boxes/" .dart_tool/package_config.json; then
 fi
 
 [[ -L $X ]] && die "$X is a symlink; delete it"
-mkdir -p $X
+OPENED=1; mkdir -p $X
 stop_leftovers $X || die "a leftover build process is still running"
 [[ -L $P ]] && die "$P is a symlink; delete it"
 [[ -L $X/flutter ]] && die "$X/flutter is a symlink; delete it"

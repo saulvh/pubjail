@@ -311,6 +311,22 @@ check "proxy: a plain connection is answered" yes ${R[hello_plain]:-missing}
 for K in hello_hidden hello_hidden_old hello_second_name hello_trailing hello_short; do check "proxy: a hidden site name is refused ($K)" no ${R[$K]:-missing}; done
 LEFT=$(cat $T/home5/boxes/*/leftover); check "a leftover process was started" 1 $(( LEFT > 1 )); kill -0 $LEFT 2>/dev/null; check "a leftover build process is stopped" 1 $?
 ALIVE=$(cat $T/home5/boxes/*/alive | wc -c); sleep 0.5; check "a leftover process that keeps restarting did run" 1 $(( ALIVE > 0 )); check "a leftover process that keeps restarting is stopped" $(( ALIVE )) $(( $(cat $T/home5/boxes/*/alive | wc -c) ))
+mkdir -p $T/hide $T/sdk8/bin $T/sdk8/packages/flutter_tools; print 'name: hide' > $T/hide/pubspec.yaml
+cat > $T/sdk8/bin/flutter <<'END'
+#!/bin/sh
+/usr/bin/perl -e 'use POSIX; exit if fork; setsid; exit if fork; $SIG{$_}="IGNORE" for qw(TERM HUP INT); open F,">detached"; print F $$; close F; sleep 1 while 1' >/dev/null 2>&1 </dev/null &
+until [ -s detached ]; do /bin/sleep 0.1; done
+/bin/chmod +a "everyone deny readattr,readsecurity" "$(cd .. && pwd)" 2>/dev/null && echo hidden || echo refused
+echo ready; exec /bin/sleep 60
+END
+chmod +x $T/sdk8/bin/flutter
+( cd $T/hide && PUBJAIL_HOME=$T/home8 PATH=$T/sdk8/bin:$PATH exec $TOOL flutter build apk ) > $T/hide.out 2>&1 & HIDE=$!
+for i in {1..200}; do grep -q '^ready' $T/hide.out && break; sleep 0.1; done
+check "a package can't hide its build folder" 1 "$(grep -c '^refused' $T/hide.out)"
+LEFT=$(cat $T/home8/boxes/*/project/detached); kill -0 $LEFT 2>/dev/null; check "a detached process was started" 0 $?
+/bin/chmod +a "everyone deny readattr,readsecurity" $T/home8/boxes/*(N/); kill -INT $HIDE; wait $HIDE 2>/dev/null
+kill -0 $LEFT 2>/dev/null; check "an interrupted build leaves no process, even when its folder is hidden" 1 $?; kill -9 $LEFT 2>/dev/null
+(cd $T/hide && PUBJAIL_HOME=$T/home8 PATH=$T/sdk8/bin:$PATH $TOOL clean --all >/dev/null 2>&1); [[ -e $T/home8/boxes ]]; check "clean deletes a hidden build folder" 1 $?
 mkdir -p $T/sdk7/bin $T/sdk7/packages/flutter_tools; print "#!/bin/sh\n$PY -I reach.py inside . short" > $T/sdk7/bin/flutter; chmod +x $T/sdk7/bin/flutter; R=(); load "$(cd $T/hole && PUBJAIL_HOME=$T/home5 PATH=$T/sdk7/bin:$PATH $TOOL flutter build ios --no-codesign 2>/dev/null)"
 for K in $SERVICES; do check "reach (iPhone build): $K" no ${R[$K]:-missing}; done
 K=$T/again; mkdir -p $K/lib $T/sdk6/bin $T/sdk6/packages/flutter_tools/gradle $T/sdk6/packages/integration_test/android; print 'name: again' > $K/pubspec.yaml; mkdir -p $K/lib/deep; print original > $K/lib/main.dart; print x > $K/lib/deep/x
