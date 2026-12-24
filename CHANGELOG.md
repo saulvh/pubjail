@@ -4,7 +4,6 @@
 
 **Linux**
 
-- Fixed: a build could freeze on some Macs. macOS paused programs while it wrote a report for each thing the sandbox refused; pubjail now turns those reports off. What is refused has not changed.
 - `pubjail flutter run` works on an Android device or emulator, with hot reload and hot restart.
 - Packages with parts written in Rust now build.
 
@@ -14,6 +13,7 @@
 
 **Also**
 
+- Fixed: a build could freeze and never finish on a Mac where macOS was slow to report what the sandbox refused. pubjail now turns those reports off. What is refused has not changed.
 - Packages that look for `cargo` before they choose a Rust version now find stable Rust.
 - On an iPhone, pubjail now chooses the port of the app's debug connection, and checks that a Dart app answers there.
 - Apple's signing tool now runs in its own strict sandbox: it can read only the app, your keychain and system files, and has no network.
