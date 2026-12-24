@@ -1,10 +1,14 @@
 import codecs,ctypes,os,re,select,signal,subprocess,sys,time,unicodedata
 keys=sys.argv[1]=='keys'; patience=60 if sys.argv[1]=='whole' else 10; command=sys.argv[2:]
 CODES=re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x07\x0b\x0c\x0e-\x1f\x7f-\x9f]')
-if sys.platform=='linux': ctypes.CDLL(None).prctl(1,signal.SIGTERM)
+libc=ctypes.CDLL(None)
+if sys.platform=='linux': libc.prctl(1,signal.SIGTERM)
+def before():
+    if sys.platform=='linux' and sys.argv[1]=='whole': libc.prctl(1,signal.SIGTERM)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK,STOPS)
 if os.environ.get('PUBJAIL_PARENT',str(os.getppid()))!=str(os.getppid()): sys.exit(1)
 STOPS=(signal.SIGINT,signal.SIGTERM,signal.SIGHUP); signal.pthread_sigmask(signal.SIG_BLOCK,STOPS)
-child=subprocess.Popen(command,stdin=subprocess.PIPE if keys else subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True,close_fds=sys.platform=='darwin',preexec_fn=lambda:signal.pthread_sigmask(signal.SIG_UNBLOCK,STOPS))
+child=subprocess.Popen(command,stdin=subprocess.PIPE if keys else subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True,close_fds=sys.platform=='darwin',preexec_fn=before)
 stops=[]
 def stop(number,frame):
     stops.append(time.monotonic())
