@@ -189,7 +189,7 @@ class Phone:
         l=socket.socket(); l.bind(('127.0.0.1',0)); l.listen(16)
         with open(ready+'.new','w') as f: json.dump({'port':l.getsockname()[1],'token':found.group(3).decode(),'udid':self.phone['udid'],'version':self.phone['version'],'build':self.phone['build']},f)
         os.rename(ready+'.new',ready)
-        threading.Thread(target=self.drain,args=(m,),daemon=True).start()
+        threading.Thread(target=self.drain,args=(m,text),daemon=True).start()
         def serve():
             while True:
                 try: c=l.accept()[0]
@@ -197,11 +197,11 @@ class Phone:
                 threading.Thread(target=relay,args=(c,address,port),daemon=True).start()
         threading.Thread(target=serve,daemon=True).start()
         q.wait()
-    def drain(self,m):
+    def drain(self,m,first=b''):
         rest=b''; shown=False
         try:
             while True:
-                d=os.read(m,65536)
+                d,first=first or os.read(m,65536),b''
                 if not d: break
                 *lines,rest=(rest+d).split(b'\n'); rest=rest[-65536:]
                 for line in lines:

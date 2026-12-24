@@ -61,11 +61,13 @@ if ! mkdir $STATE/lock 2>/dev/null; then
 fi
 print $$ > $STATE/lock/pid
 
+clear_simulator() { [[ ! -f $STATE/simulator ]] || /usr/bin/python3 -I $ROOT/lib/run/simulator.py clear $STATE || die "an old simulator is still there"; }
 stop_leftovers() { /usr/bin/python3 -I $ROOT/lib/stop.py "$@"; }
 erase() { /usr/bin/sandbox-exec -D TARGET=$1 -f $ROOT/lib/clean.sb /bin/sh -c 'for i in 1 2 3 4 5 6 7 8 9 10; do /bin/rm -rf "$1" 2>/dev/null && exit; /bin/chmod -RN "$1" 2>/dev/null; /usr/bin/chflags -R nouchg,nouappnd "$1" 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /bin/chmod -R u+rwx "$1" 2>/dev/null; done; /bin/rm -rf "$1"' sh "${1:?}"; }
 
 if [[ $1 = clean ]]; then
   trap 'rm -rf "${STATE:?}/lock"' EXIT
+  clear_simulator
   TARGET=$X; [[ ${2:-} = --all ]] && TARGET=$BASE/boxes
   SHARED=$(getconf DARWIN_USER_TEMP_DIR); SHARED=${SHARED:A}
   [[ -L $TARGET ]] && die "$TARGET is a symlink; delete it"
@@ -113,6 +115,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 trap 'exit 141' PIPE
+clear_simulator
 
 [[ $COMMAND = run ]] && run_parse "$@"
 

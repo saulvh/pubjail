@@ -2,6 +2,12 @@
 #import <dlfcn.h>
 #import <mach/mach.h>
 #import <objc/message.h>
+#import <pthread.h>
+static mach_port_t held;
+static void *refuse(void *x) {
+  static union { mach_msg_header_t head; char bytes[1 << 20]; } m;
+  for (;;) if (mach_msg(&m.head, MACH_RCV_MSG, 0, sizeof m, held, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL) == KERN_SUCCESS) mach_msg_destroy(&m.head);
+}
 int main(int n, char **a) { @autoreleasepool {
   if (n < 4 || !dlopen("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator", RTLD_NOW)) return 2;
   NSError *e = nil;
@@ -10,16 +16,22 @@ int main(int n, char **a) { @autoreleasepool {
   for (id d in [set valueForKey:@"devices"]) if ([[[d valueForKey:@"UDID"] UUIDString] isEqualToString:@(a[2])]) device = d;
   NSDictionary *names = [[device valueForKey:@"runtime"] valueForKey:@"requiredHostServices"];
   if (!device || ![names isKindOfClass:NSDictionary.class]) return 3;
-  for (NSString *name in names) {
+  NSMutableArray *gone = [names.allKeys mutableCopy];
+  for (int i = 3; i < n; i++) [gone addObject:@(a[i])];
+  for (NSString *name in gone) {
     ((BOOL (*)(id, SEL, id, NSError **))objc_msgSend)(device, sel_registerName("unregisterService:error:"), name, &e);
     if (((mach_port_t (*)(id, SEL, id, NSError **))objc_msgSend)(device, sel_registerName("lookup:error:"), name, &e)) { printf("%s\n", name.UTF8String); return 4; }
   }
+  mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_PORT_SET, &held);
   for (int i = 3; i < n; i++) {
     mach_port_t p = 0;
     mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &p);
     mach_port_insert_right(mach_task_self(), p, p, MACH_MSG_TYPE_MAKE_SEND);
+    mach_port_insert_member(mach_task_self(), p, held);
     if (!((BOOL (*)(id, SEL, mach_port_t, id, NSError **))objc_msgSend)(device, sel_registerName("registerPort:service:error:"), p, @(a[i]), &e)) { printf("%s\n", a[i]); return 5; }
   }
+  pthread_t t;
+  if (pthread_create(&t, 0, refuse, 0)) return 6;
   printf("ready\n"); fflush(stdout);
   char c;
   while (read(0, &c, 1) > 0);

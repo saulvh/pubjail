@@ -2,6 +2,7 @@ import ctypes,glob,json,os,pty,random,re,select,shutil,signal,socket,subprocess,
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); import phone
 from phone import fail
 HERE=os.path.dirname(os.path.abspath(__file__)); HOME=os.path.realpath(os.path.expanduser('~')); FOLDER=HOME+'/Library/Developer/CoreSimulator/Devices'
+KEEP={'com.apple.metal.simulator','com.apple.metal.simulator.SpringBoard','com.apple.metal.simulator.backboardd','com.apple.metal.simulator.SBRendererService','com.apple.IOSurface.Remote','com.apple.CoreSimulator.SimFramebufferServer','IndigoHIDRegistrationPort'}
 CLIPBOARD=('com.apple.coredevice.dtpasteboardd','com.apple.coredevice.feature.pasteboard')
 ID=re.compile(r'[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')
 def simctl(*c,seconds=120,env={}):
@@ -14,6 +15,11 @@ def kinds():
     try: found=[r for r in json.loads(text)['runtimes'] if r.get('isAvailable') and r.get('platform')=='iOS']
     except (ValueError,KeyError): found=[]
     return sorted(found,key=lambda r:[int(x) for x in re.findall(r'\d+',r['version'])],reverse=True)
+def host(udid):
+    code,text=simctl('spawn',udid,'launchctl','print',f'user/{os.getuid()}')
+    found=set(re.findall(r'"([^"\n]+)" = \{(?:(?!\n\t+\}).)*?host-side = 1',text,re.S))
+    if code or len(found)<4 or len(found)!=text.count('host-side = 1'): fail("could not list the simulator's connections to your Mac, so the app was not installed")
+    return found
 def choose(want):
     found=kinds()
     if not found: fail('Xcode has no iPhone simulator on this Mac. Add one in Xcode under Settings, Components')
@@ -43,24 +49,48 @@ def programs(udid):
 def compiler(out,*c):
     r=phone.run('/usr/bin/xcrun',*c,'-o',out,text=True)
     if r.returncode: fail("could not prepare the simulator's sandbox: "+last(r.stderr.strip()))
+def stop(udid):
+    place=os.path.join(FOLDER,udid,'data').encode(); f=ctypes.CDLL(None).sandbox_check; f.argtypes=[ctypes.c_int,ctypes.c_char_p,ctypes.c_int]; mine=lambda p:locked(p,'/Users') and f(p,b'file-write-data',1|0x40000000,ctypes.c_char_p(place+b'/pubjail'))==0
+    clean=0; end=time.monotonic()+15
+    while time.monotonic()<end:
+        every=[int(x) for x in subprocess.run(['/bin/ps','-axo','pid='],capture_output=True,text=True).stdout.split()]; found=[p for p in every if p>1 and mine(p)]
+        for p in found:
+            try: os.kill(p,signal.SIGKILL)
+            except OSError: pass
+        clean=0 if found else clean+1
+        if clean==3: return True
+        time.sleep(.05)
+    return False
+def erase(path):
+    if os.path.islink(path): os.unlink(path); return
+    for c in (['/bin/rm','-rf'],['/bin/chmod','-RNP'],['/usr/bin/chflags','-RP','nouchg,nouappnd'],['/bin/chmod','-RP','u+rwx'],['/bin/rm','-rf']):
+        if os.path.lexists(path): phone.run(*c,path)
 def clear(note):
     try:
         with open(note) as f: old=f.read().split()
     except OSError: return
     for u in old:
-        if ID.fullmatch(u): simctl('shutdown',u); simctl('delete',u)
+        if not ID.fullmatch(u): continue
+        if not stop(u): fail('a program in the last simulator could not be stopped')
+        for p in ('data/tmp','data'):
+            if os.path.islink(os.path.join(FOLDER,u,p)): os.unlink(os.path.join(FOLDER,u,p))
+        for n in range(3):
+            simctl('shutdown',u); simctl('delete',u); code,text=simctl('list','devices')
+            if not code and u not in text: break
+            erase(os.path.join(FOLDER,u,'data')); time.sleep(1)
+        else: fail(f'the simulator {u} could not be deleted. Delete it in Xcode, and do not start it: outside pubjail it is not locked')
+        for p in (f'{HOME}/Library/Logs/CoreSimulator/{u}','/private/var/tmp/com.apple.CoreSimulator.SimDevice.'+u): erase(p)
     os.remove(note)
 class Simulator:
     def __init__(self,kind,runtime,state): self.kind,self.runtime,self.state=kind,runtime,state; self.note=os.path.join(state,'simulator'); self.udid=None; self.holder=None; self.over=False
     def close(self,*_):
+        for n in (signal.SIGTERM,signal.SIGINT,signal.SIGHUP): signal.signal(n,signal.SIG_IGN)
         if self.over: return
         self.over=True
-        if self.udid:
-            for x in programs(self.udid)[1]:
-                try: os.kill(x,signal.SIGKILL)
-                except OSError: pass
-            clear(self.note)
-        if self.holder and self.holder.poll() is None: self.holder.kill()
+        try:
+            if self.udid: clear(self.note)
+        finally:
+            if self.holder and self.holder.poll() is None: self.holder.kill()
     def boot(self,folder):
         clear(self.note); code,text=simctl('create','pubjail '+self.kind['name'],self.kind['identifier'],self.runtime['identifier']); u=text.split('\n')[-1]
         if code or not ID.fullmatch(u): fail('could not create a simulator: '+last(text))
@@ -76,7 +106,8 @@ class Simulator:
         if code: fail('the simulator did not finish starting: '+last(text))
         self.check()
         simctl('spawn',u,'launchctl','bootout',f'user/{os.getuid()}/{CLIPBOARD[0]}',seconds=30)
-        self.holder=subprocess.Popen([hold,phone.run('/usr/bin/xcode-select','-p',text=True).stdout.strip(),u,CLIPBOARD[1]],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,start_new_session=True)
+        shut=host(u)-KEEP|{CLIPBOARD[1],'com.apple.CoreSimulator.host.bootstrap_port'}
+        self.holder=subprocess.Popen([hold,phone.run('/usr/bin/xcode-select','-p',text=True).stdout.strip(),u,*sorted(shut)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,start_new_session=True)
         if not select.select([self.holder.stdout],[],[],60)[0] or self.holder.stdout.readline().strip()!='ready': fail("could not close the simulator's connections to your Mac, so the app was not installed")
     def check(self):
         first,every=programs(self.udid)
@@ -97,7 +128,7 @@ class Simulator:
         self.check(); token=found.group(2).decode()
         if int(found.group(1))!=self.port or not phone.dart('127.0.0.1',self.port,token): fail("the app's debug connection is not the one that pubjail asked for, so it was not used")
         with open(ready+'.new','w') as f: json.dump({'port':self.port,'token':token,'udid':u,'version':self.runtime['version'],'build':self.runtime['buildversion']},f)
-        os.rename(ready+'.new',ready); threading.Thread(target=phone.Phone({}).drain,args=(self.master,),daemon=True).start()
+        os.rename(ready+'.new',ready); threading.Thread(target=phone.Phone({}).drain,args=(self.master,text),daemon=True).start()
         while alive(pid) and self.holder.poll() is None: time.sleep(.5)
 def alive(pid):
     try: os.kill(pid,0); return True
@@ -115,6 +146,11 @@ if __name__=='__main__':
         app=os.path.join(folder,'App.app'); os.rename(apps[0],app); bundle,program=phone.check(app,project,7); sim=Simulator(*choose(want),state)
         def leave(*_): sim.close(); os._exit(0)
         for n in (signal.SIGTERM,signal.SIGINT,signal.SIGHUP): signal.signal(n,leave)
+        parent=os.getppid()
+        def watch():
+            while os.getppid()==parent: time.sleep(1)
+            os.kill(os.getpid(),signal.SIGTERM)
+        threading.Thread(target=watch,daemon=True).start()
         print(f"pubjail: starting a locked {sim.kind['name']} simulator for {bundle}",file=sys.stderr,flush=True)
         try: sim.boot(folder); window(); sim.start(app,bundle,ready)
         finally: sim.close()

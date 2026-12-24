@@ -85,7 +85,7 @@ $ pubjail flutter build apk
 - **Before the first iPhone run,** run the app once from Xcode, so that Xcode makes a signing profile for it. Features that need extra permissions from Apple, such as push notifications, and app extensions are left out of the test app.
 - **iPhone speed:** without the system files that Xcode saves for your iPhone's iOS version, the app runs slower than usual. pubjail tells you when they are missing.
 - **iPhone simulator:** when no phone is connected, or with `-d simulator` or a name such as `-d "iPhone 18 Pro"`, pubjail makes a new simulator, puts all of it in a sandbox, runs your app there and deletes it when you quit. A normal simulator can read and change files on your Mac; this one can't.
-- **What the simulator can't do:** the app can use the internet, but it can't reach servers on your own Mac, such as `localhost`. Sound, the microphone and the clipboard shared with your Mac are off. The app starts without saved data on every run, and app extensions are untested.
+- **What the simulator can't do:** the app can use the internet, but it can't reach servers on your own Mac, such as `localhost`, or addresses that only have IPv6. Sound, the microphone and the clipboard shared with your Mac are off. The app starts without saved data on every run, and app extensions are untested.
 - **Flavors work:** `pubjail flutter run --flavor paid -t lib/main_paid.dart`. `--dart-define` and `--dart-define-from-file` work too.
 - **Debug builds only.** DevTools and other options are not supported yet.
 - **Your editor can stay open.** Edits reach the app when you hot reload, and builds can't change the files your editor reads.
@@ -276,7 +276,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **`pubjail flutter run` on an iPhone** was tested on one iPhone 15 Pro with iOS 27.2.1, over Wi-Fi, with one new app. Install, logs, an edit with hot reload, hot restart and quit worked. The start took about 80 s.
 - **GitHub Actions:** on every push, the action builds an app with planted code that looks for a dummy key, on Ubuntu (Android) and Mac (Android and iPhone). The signing example above is tested on Ubuntu.
 - **Linux:** GitHub's Ubuntu 24.04 machines run 101 checks and build a new Flutter 3.44.0 app on every push. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
-- **The iPhone simulator** was tested with Xcode 27.3 and iOS 27.0: one new app with an edit, hot reload, hot restart and quit, and one app with seven common plugins. `make simulator` tries 22 ways out of the simulator with harmless files. It first checks that 20 of them work without the sandbox; the other two only exist inside a simulator.
+- **The iPhone simulator** was tested with Xcode 27.3 and iOS 27.0: one new app with an edit, hot reload, hot restart and quit, and one app with seven common plugins. `make simulator` tries 32 ways out of the simulator with harmless files. It first checks that 28 of them work without the sandbox; the other four only exist inside a simulator.
 - **`make test`** on a Mac runs 364 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
