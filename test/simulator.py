@@ -71,9 +71,9 @@ try:
         here=os.open(base,os.O_RDONLY)
         for _ in range(8): os.mkdir('d'*200,dir_fd=here); below=os.open('d'*200,os.O_RDONLY,dir_fd=here); os.close(here); here=below
         os.fchdir(here); open('locked','w').close(); os.chflags('locked',2); os.symlink('locked','link'); subprocess.run(['/bin/chmod','-h','+a','everyone deny delete','link']); os.chdir('/'); os.close(here)
-    stopped=[]; [signal.signal(n,lambda *_:stopped.append(1)) for n in (signal.SIGTERM,signal.SIGINT)]; began=len([p for p in inside if simulator.alive(p)]); quick=simulator.stop(udid); left=len([p for p in inside if simulator.alive(p)]); check(f'simulator: every program is stopped before the clean-up ({began}, then {left})',began>50 and quick and not left); threading.Timer(.4,os.kill,[os.getpid(),signal.SIGTERM]).start(); sim.close()
+    whole=simulator.number(os.path.join(simulator.FOLDER,udid,'data')); stopped=[]; [signal.signal(n,lambda *_:stopped.append(1)) for n in (signal.SIGTERM,signal.SIGINT)]; began=len([p for p in inside if simulator.alive(p)]); quick=simulator.stop(udid); left=len([p for p in inside if simulator.alive(p)]); check(f'simulator: every program is stopped before the clean-up ({began}, then {left})',began>50 and quick and not left); threading.Timer(.4,os.kill,[os.getpid(),signal.SIGTERM]).start(); sim.close()
     check('simulator: it is deleted afterwards, also when it is stopped twice',udid not in simulator.simctl('list','devices')[1] and not os.path.exists(T+'/state/simulator') and not stopped)
-    trash=os.path.join(subprocess.run(['/usr/bin/getconf','DARWIN_USER_TEMP_DIR'],capture_output=True,text=True).stdout.strip(),'Deleting-'+udid); [time.sleep(1) for _ in range(20) if os.path.lexists(trash)]; check('simulator: locked and deeply nested files are deleted too',not os.path.lexists(trash) and not os.path.lexists(place2))
+    [time.sleep(1) for _ in range(20) if simulator.trash(whole)]; check('simulator: locked and deeply nested files are deleted too',whole and not simulator.trash(whole) and not os.path.lexists(place2))
     time.sleep(1); check('simulator: hidden programs inside are stopped too',seen and not simulator.alive(hidden) and not subprocess.run(['/usr/bin/pgrep','-f',udid],capture_output=True).stdout); check('simulator: no files stay behind, and linked folders are left alone',not os.path.lexists(logs) and not os.path.lexists('/private/var/tmp/com.apple.CoreSimulator.SimDevice.'+udid) and os.path.exists(F+'/tmp/keep') and os.path.exists(F+'/private') and 'deny delete' in subprocess.run(['/bin/ls','-lde',F+'/rule'],capture_output=True,text=True).stdout); subprocess.run(['/bin/chmod','-N',F+'/rule'])
     shutil.rmtree(T+'/work'); os.makedirs(T+'/work'); sim=simulator.Simulator(*simulator.choose(''),T+'/state'); sim.boot(T+'/work'); udid=sim.udid; first=simulator.programs(udid)[0][0]; calm=sim.holder.poll() is None; time.sleep(3); calm=calm and sim.holder.poll() is None and simulator.alive(first)
     check('simulator: it keeps running when nothing is wrong',calm)
@@ -83,7 +83,13 @@ try:
     with open(T+'/work/rules','wb') as f: f.write(b'x'*64)
     udid=simulator.simctl('create','pubjail test',sim.kind['identifier'],sim.runtime['identifier'])[1].split('\n')[-1]
     code=simulator.simctl('boot',udid,env={'SIMCTL_CHILD_DYLD_INSERT_LIBRARIES':T+'/work/guard.dylib','SIMCTL_CHILD_PUBJAIL_RULES':T+'/work/rules'})[0]
-    check('simulator: it does not start when the rules are damaged',code!=0); simulator.simctl('shutdown',udid); simulator.simctl('delete',udid); shutil.rmtree(os.path.expanduser('~/Library/Logs/CoreSimulator/'+udid),ignore_errors=True)
+    check('simulator: it does not start when the rules are damaged',code!=0); simulator.simctl('shutdown',udid)
+    many=os.path.join(simulator.FOLDER,udid,'data/many'); os.makedirs(many)
+    for i in range(3000):
+        name=f'{many}/{i}'; open(name,'w').close(); os.chflags(name,2)
+    with open(T+'/state/simulator','w') as f: f.write(udid)
+    real=simulator.erase; given=[]; simulator.erase=lambda p,seconds=900: (given.append(p),real(p,.01 if len(given)==1 else seconds))[1]; mark=simulator.number(os.path.join(simulator.FOLDER,udid,'data')); simulator.clear(T+'/state/simulator'); simulator.erase=real
+    check('simulator: it is deleted even when deleting its files takes too long',len(given)>1 and udid not in simulator.simctl('list','devices')[1] and mark and not simulator.trash(mark) and not os.path.lexists(os.path.join(simulator.FOLDER,udid)) and not os.path.exists(T+'/state/simulator')); time.sleep(5); check('simulator: nothing of it comes back later',not simulator.trash(mark)); shutil.rmtree(os.path.expanduser('~/Library/Logs/CoreSimulator/'+udid),ignore_errors=True)
 finally:
     over.append(1); victim.kill(); helper.kill()
     if sim: sim.close()

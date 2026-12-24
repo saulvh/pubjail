@@ -18,6 +18,9 @@ check('stopping it stops the build',not alive(inner))
 def shown(text,on='true'): return subprocess.run([sys.executable,'-I',screen,'none',sys.executable,'-c','import os,sys,time\nfor p in sys.argv[1:]: os.write(1,bytes.fromhex(p)); time.sleep(.2)',*[p.encode().hex() for p in text]],stdin=subprocess.DEVNULL,capture_output=True,text=True,env={**os.environ,'GITHUB_ACTIONS':on}).stdout
 check('GitHub: a build cannot give GitHub commands',not any(l.strip().startswith('::') or '##[' in l for l in shown(['::set-output name=a::b\n','ok\n  ::add-mask::x\r::error::y\n','x ##[error]z\n',':',':notice::split\n','#','#[debug]q\n','\x1b[1m::stop-commands::t\n\x00:\x00:warning::w\n','::last::','\n\ufeff::add-mask::b\n','#\u200b#[add-mask]c\n']).replace('\r','\n').split('\n')))
 check('GitHub: a hidden first character does not help',not any(l.lstrip('\ufeff').startswith('::') for l in shown(['\ufeff\ufeff::add-mask::x\n']).split('\n'))); check('GitHub: other text stays as it was',shown(['a::b\n','std::vector\nend'])=='a::b\nstd::vector\nend\n'); check('outside GitHub nothing is held back',shown(['::a\nb'],'')=='::a\nb')
+for parts in (['pubjail: x\n'],['a\npubjail: x\n'],['a\r pubjail: x\n'],['  ','pubjail: x\n'],['pub','jail: x\n'],['a\n','p','ubjail',': x'],['p\u200bubjail: x\n'],['\u202epubjail: x\n'],['\x1b[1mpub\x1b[0mjail: x\n'],['a\bpubjail: x\n'],['x','\n','\t','pubjail: x']):
+    for on in ('','true'): out=shown(parts,on); check(f'a build cannot sign a line as pubjail {parts} {on}',out.replace('\r','\n').replace('\b','\n').split('\n')[-2 if out.endswith('\n') else -1].strip()=='build: pubjail: x')
+check('other text about pubjail stays as it was',shown(['use pubjail: a\n','pub get\npubjailer\npub'],'')=='use pubjail: a\npub get\npubjailer\npub')
 import tempfile,shutil
 T=tempfile.mkdtemp(); notice=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),'lib/notice.py')
 def noticed(text,on):

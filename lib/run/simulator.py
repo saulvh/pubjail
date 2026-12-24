@@ -55,9 +55,18 @@ def there(path):
     except FileNotFoundError: return False
     except OSError: pass
     return True
-def erase(path):
-    steps='for i in 1 2 3 4 5 6; do /bin/rm -rf "$1" 2>/dev/null; /bin/mkdir "$1" 2>/dev/null && exec /bin/rmdir "$1"; /bin/chmod -N "$1" 2>/dev/null; /usr/bin/find -P "$1" -type l -execdir /bin/chmod -h -N {} + 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /usr/bin/chflags -R nouchg,nouappnd "$1" 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /bin/chmod -R u+rwx "$1" 2>/dev/null; done; exit 1'
-    return phone.run('/usr/bin/sandbox-exec','-D','TARGET='+path,'-f',os.path.join(os.path.dirname(HERE),'clean.sb'),'/bin/sh','-c',steps,'sh',path).returncode==0
+def number(path):
+    try: s=os.lstat(path); return s.st_dev,s.st_ino
+    except OSError: return None
+def trash(mark): top=os.path.realpath(os.confstr(65537)); return [p for p in (os.path.join(top,n) for n in os.listdir(top) if n.startswith('Deleting-')) if mark and number(p+'/data')==mark]
+def erase(path,seconds=900):
+    steps='/usr/bin/chflags -R nouchg,nouappnd "$1" 2>/dev/null; for i in 1 2 3 4 5 6; do /bin/rm -rf "$1" 2>/dev/null; /bin/mkdir "$1" 2>/dev/null && exec /bin/rmdir "$1"; /bin/chmod -N "$1" 2>/dev/null; /usr/bin/find -P "$1" -type l -execdir /bin/chmod -h -N {} + 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /usr/bin/chflags -R nouchg,nouappnd "$1" 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /bin/chmod -R u+rwx "$1" 2>/dev/null; done; exit 1'
+    p=subprocess.Popen(['/usr/bin/sandbox-exec','-D','TARGET='+path,'-f',os.path.join(os.path.dirname(HERE),'clean.sb'),'/bin/sh','-c',steps,'sh',path],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+    for wait in (min(20,seconds),seconds):
+        try: return p.wait(wait)==0
+        except subprocess.TimeoutExpired:
+            if wait<seconds: print('pubjail: deleting the simulator takes longer than usual, because the app made very many files',file=sys.stderr,flush=True)
+    os.killpg(p.pid,signal.SIGKILL); p.wait(); return False
 def warn(m): print('pubjail: WARNING: '+m,file=sys.stderr,flush=True)
 def clear(note):
     try:
@@ -72,12 +81,15 @@ def clear(note):
         simctl('shutdown',u); stopped=stop(u) and stopped or stop(u)
         if not stopped: warn('a program from the simulator is still running, inside its sandbox')
         if there(data) and not erase(data): warn(f'could not delete everything in {data}')
+        mark=number(data)
         for n in range(3):
             simctl('shutdown',u); simctl('delete',u); code,text=simctl('list','devices')
             if not code and u not in text: break
             time.sleep(1)
         else: fail(f'the simulator {u} could not be deleted. Delete it in Xcode, and do not start it: outside pubjail it is not locked')
-        for p in (f'{HOME}/Library/Logs/CoreSimulator/{u}','/private/var/tmp/com.apple.CoreSimulator.SimDevice.'+u):
+        end=time.monotonic()+30
+        while there(place) and time.monotonic()<end: time.sleep(.1)
+        for p in (place,*trash(mark),f'{HOME}/Library/Logs/CoreSimulator/{u}','/private/var/tmp/com.apple.CoreSimulator.SimDevice.'+u):
             if there(p) and not erase(p): warn(f'could not delete {p}')
     if there(note): os.remove(note)
 class Simulator:
