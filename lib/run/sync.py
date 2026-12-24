@@ -52,11 +52,13 @@ def sync(reset):
             if m is None or not (stat.S_ISREG(m[0]) or stat.S_ISLNK(m[0])): continue
             o=old.get(r)
             if same(a,b,m) if reset else o and o[0]==m: new[r]=[m,mark(b)]; continue
-            remove(b)
-            if stat.S_ISLNK(m[0]): os.symlink(os.readlink(a),b)
+            c=os.path.join(copy,'.pubjail-new'); remove(c)
+            if stat.S_ISLNK(m[0]): os.symlink(os.readlink(a),c)
             else:
-                if sys.platform!='darwin' or libc.clonefile(os.fsencode(a),os.fsencode(b),0): shutil.copyfile(a,b)
-                os.chmod(b,m[0]&0o777|0o600); os.utime(b)
+                if sys.platform!='darwin' or libc.clonefile(os.fsencode(a),os.fsencode(c),0): shutil.copyfile(a,c)
+                os.chmod(c,m[0]&0o777|0o600); os.utime(c)
+            if os.path.isdir(b) and not os.path.islink(b): remove(b)
+            os.replace(c,b)
             new[r]=[m,mark(b)]
     for r in old:
         if r not in new and not skipped(r,os.path.basename(r),set()): remove(os.path.join(copy,r))
