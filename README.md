@@ -170,7 +170,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: saulvh/pubjail@v0.6.0
+      - uses: saulvh/pubjail@v0.7.0
       # Install Flutter here, the way you do now.
       - run: pubjail flutter build appbundle
       - name: Sign
