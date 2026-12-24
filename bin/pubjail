@@ -239,7 +239,10 @@ if [[ -x $DART/bin/dart ]]; then
     rm -f $FETCHED
     jail /bin/sh -c 'rm -rf "$1/pub/git" "$1/pub/_temp"' sh $X || die "could not clear old package downloads"
     stop_leftovers $X || die "a leftover process is still running"
-    fetch $DART/bin/dart --suppress-analytics pub get || die "could not download the packages"
+    fetch $DART/bin/dart --suppress-analytics pub get || {
+      /usr/bin/grep -qsE "(^|[[:space:]{,])path:[[:space:]]*[\"']?(\.\./|/)|^resolution:[[:space:]]*workspace" pubspec.yaml pubspec_overrides.yaml && print -u2 -r -- "pubjail: this project uses packages from a folder outside it, and pubjail copies only the project folder, so it can't build it yet"
+      die "could not download the packages"
+    }
     print -r -- $WANTED > $FETCHED
   fi
   jail /bin/sh -c 'touch pubspec.lock .dart_tool/package_config.json && cat > .dart_tool/version' < <(/usr/bin/python3 -I -c 'import json,sys; sys.stdout.write(json.load(open(sys.argv[1]))["frameworkVersion"])' $FLUTTER/bin/cache/flutter.version.json) || die "could not prepare the packages"
