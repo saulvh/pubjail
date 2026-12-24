@@ -1,5 +1,5 @@
-import codecs,ctypes,os,re,select,signal,subprocess,sys,time
-keys=sys.argv[1]=='keys'; command=sys.argv[2:]
+import codecs,ctypes,os,re,select,signal,subprocess,sys,time,unicodedata
+keys=sys.argv[1]=='keys'; patience=60 if sys.argv[1]=='whole' else 10; command=sys.argv[2:]
 CODES=re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x07\x0b\x0c\x0e-\x1f\x7f-\x9f]')
 if sys.platform=='linux': ctypes.CDLL(None).prctl(1,signal.SIGTERM)
 if os.environ.get('PUBJAIL_PARENT',str(os.getppid()))!=str(os.getppid()): sys.exit(1)
@@ -19,7 +19,7 @@ GITHUB=os.environ.get('GITHUB_ACTIONS')=='true'; held={1:'',2:''}
 def clean(target,text,last=False):
     text=CODES.sub('',text)
     if not GITHUB: return text
-    text=held[target]+text; end=max(text.rfind('\n'),text.rfind('\r'))+1
+    text=held[target]+''.join(c for c in text if unicodedata.category(c)!='Cf'); end=max(text.rfind('\n'),text.rfind('\r'))+1
     if last or len(text)-end>65536: end=len(text); text+='' if text.endswith('\n') or not text else '\n'; end=len(text)
     held[target]=text[end:]
     return re.sub(r'(^|[\r\n])(\s*)::',r'\1\2: :',text[:end]).replace('##[','# #[')
@@ -30,7 +30,7 @@ while outputs:
         ended=time.monotonic(); inputs=[]
         try: os.killpg(child.pid,signal.SIGKILL)
         except (ProcessLookupError,PermissionError): pass
-    if ended is None and stops and time.monotonic()-stops[0]>10:
+    if ended is None and stops and time.monotonic()-stops[0]>patience:
         try: os.killpg(child.pid,signal.SIGKILL)
         except (ProcessLookupError,PermissionError): pass
     ready=select.select([*outputs,*inputs],[],[],0.2)[0]

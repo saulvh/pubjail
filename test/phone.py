@@ -23,12 +23,25 @@ check('iPhone: an id made from your own settings is accepted',phone.allowed(P,'c
 check('iPhone: a setting in the id does not open it to other apps',not phone.allowed(P,'com.example.otherapp') and not phone.allowed(P,'com.example.bank.deep'))
 check("iPhone: another app's id is refused","doesn't use that id" in refused(phone.check,app('com.example.bank'),P))
 check('iPhone: an id that only starts the same is refused',not phone.allowed(P,'com.example.shop.evil') and not phone.allowed(P,'com.example.shopping'))
-check('iPhone: a program path outside the app is refused','invalid' in refused(phone.check,app(program='../../x'),P))
+check('iPhone: a program path outside the app is refused','somewhere else' in refused(phone.check,app(program='../../x'),P))
 a=app(); os.symlink(T,a+'/Frameworks/x.framework'); check('iPhone: an app with a link is refused','link' in refused(phone.check,a,P))
 a=app(); os.link(P+'/ios/Flutter/Paid.xcconfig',a+'/x'); check('iPhone: an app with a hard link is refused','link' in refused(phone.check,a,P))
 a=app(); shutil.copy('/bin/echo',a+'/Frameworks/tool'); check('iPhone: a Mac program inside the app is refused','not for iPhone' in refused(phone.check,a,P))
 a=app(); open(a+'/a\x1b]0;x\x07','w').close(); check('iPhone: a file name with control codes is refused','control codes' in refused(phone.check,a,P))
 check('iPhone: error messages carry no control codes',refused(phone.fail,'a\x1b[2Jb')=='pubjail: a[2Jb')
+phone.profile=lambda *_:(P+'/ios/Flutter/Paid.xcconfig','-','TEAM','TEAM')
+def signed(place,key,value,test_check,victim='/bin/echo'):
+    a=app(); test_check or shutil.copy('/bin/echo',a+'/Runner'); v=T+'/victim'; shutil.copy(victim,v); before=open(v,'rb').read(); folder=os.path.join(a,os.path.dirname(place)); os.makedirs(folder,exist_ok=True)
+    i={'CFBundleIdentifier':'com.example.shop','CFBundleExecutable':'Runner','CFBundlePackageType':'APPL' if '/' not in place else 'FMWK'}; i[key]=value.replace('VICTIM',v)
+    with open(os.path.join(a,place),'wb') as f: plistlib.dump(i,f)
+    if test_check: return 'somewhere else' in refused(phone.check,a,P)
+    refused(phone.sign,a,'com.example.shop','u'); return open(v,'rb').read()==before
+PLACES=[(f'Frameworks/Evil.{e}/{d}Info.plist','CFBundleExecutable') for e in ('framework','bundle','dylib') for d in ('','Resources/','Contents/')]+[('Info.plist','CFBundleExecutable-macos'),('Info.plist','CFBundleExecutable~iphone'),('Info-macos.plist','CFBundleExecutable'),('Support Files/Info.plist','CFBundleExecutable'),('Frameworks/Evil.framework/INFO.PLI\u017fT','CFBundleExecutable')]
+check('iPhone: a settings file that names a program elsewhere is refused',all(signed(p,k,v,True) for p,k in PLACES for v in ('VICTIM','../../victim')))
+check('iPhone: signing changes nothing outside the app',all([signed(p,k,'VICTIM',False) for p,k in PLACES]))
+a=app(); shutil.copy('/bin/echo',a+'/Runner'); why=refused(phone.sign,a,'com.example.shop','u'); check('iPhone: a normal app is still signed',not why and subprocess.run(['/usr/bin/codesign','--verify',a],capture_output=True).returncode==0)
+a=app(); open(a+'/Info.plist','w').write('<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.shop</string><key>CFBundleExecutable</key><string>/bin/echo</string><key>CFBundleExecutable</key><string>Runner</string></dict></plist>'); phone.check(a,P); check('iPhone: a setting written twice keeps only the checked value',open(a+'/Info.plist','rb').read().startswith(b'bplist') and b'/bin/echo' not in open(a+'/Info.plist','rb').read())
+a=app(); os.makedirs(a+'/x.bundle'); open(a+'/x.bundle/Info.plist','w').write('{ CFBundleExecutable = "/bin/echo"; }'); check('iPhone: an unreadable settings file is refused','could not be read' in refused(phone.check,a,P))
 def built(target,name):
     with open(T+'/m.c','w') as f: f.write('int main(void){return 0;}')
     r=subprocess.run(['/usr/bin/xcrun','--sdk',target[0],'clang','-target',target[1],T+'/m.c','-o',T+'/'+name],capture_output=True); return r.returncode==0 and phone.ios(T+'/'+name)

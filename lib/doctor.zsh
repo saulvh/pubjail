@@ -9,8 +9,8 @@ if xcode-select -p >/dev/null 2>&1 && /usr/bin/python3 -I -c '' 2>/dev/null; the
 else bad "Apple command line tools are missing" "Run: xcode-select --install"; fi
 if /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true 2>/dev/null; then good "macOS sandbox"
 else bad "the macOS sandbox does not start" "Run pubjail from a normal Terminal window, not from inside another sandboxed app"; fi
-if FLUTTER=$(whence -p flutter); then
-  FLUTTER=${FLUTTER:A:h:h}
+if [[ -n $FLUTTER ]]; then
+  FLUTTER=${FLUTTER:h:h}
   if [[ -d $FLUTTER/packages/flutter_tools ]]; then
     FV=$(sed -n 's/.*"frameworkVersion": *"\([^"]*\)".*/\1/p' $FLUTTER/bin/cache/flutter.version.json 2>/dev/null)
     good "Flutter ${FV:-(version unknown)} at $FLUTTER"

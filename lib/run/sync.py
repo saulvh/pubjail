@@ -1,18 +1,6 @@
 import ctypes,filecmp,json,os,select,shutil,signal,stat,subprocess,sys
 source,copy,state=sys.argv[1:4]; HIDDEN=set(json.loads(sys.argv[4])); command=sys.argv[5:]
 SKIP={'.git','build','android/.gradle','android/.kotlin','android/app/.cxx','ios/Pods','ios/.symlinks','ios/Flutter/ephemeral'}
-def twins():
-    out=set()
-    for h in HIDDEN:
-        p=os.path.join(source,h)
-        for f in [p] if not os.path.isdir(p) else [os.path.join(d,n) for d,_,fs in os.walk(p) for n in fs]:
-            try: s=os.lstat(f)
-            except OSError: continue
-            if stat.S_ISREG(s.st_mode) and s.st_nlink>1: out.add((s.st_dev,s.st_ino))
-    return out
-def identity(p):
-    try: s=os.lstat(p); return s.st_dev,s.st_ino
-    except OSError: return None
 libc=ctypes.CDLL(None,use_errno=True)
 def skipped(rel,name,siblings):
     return rel in SKIP or name=='.dart_tool' or name=='build' and bool(siblings&{'pubspec.yaml','build.gradle','build.gradle.kts'})
@@ -46,7 +34,7 @@ def sync(reset):
     try:
         with open(state) as f: old=json.load(f)
     except (OSError,ValueError): old={}
-    new={}; same_files=twins(); folders=set(); filecmp.clear_cache()
+    new={}; folders=set(); filecmp.clear_cache()
     def fail(e): raise e
     folder(copy)
     for d,ds,fs in os.walk(source,onerror=fail):
@@ -59,7 +47,7 @@ def sync(reset):
         ds[:]=keep
         for n in fs:
             r=os.path.normpath(os.path.join(rel,n)); a=os.path.join(d,n); b=os.path.join(copy,r)
-            if r=='.git' or r in HIDDEN or same_files and identity(a) in same_files: continue
+            if r=='.git' or r in HIDDEN: continue
             m=mark(a)
             if m is None or not (stat.S_ISREG(m[0]) or stat.S_ISLNK(m[0])): continue
             o=old.get(r)

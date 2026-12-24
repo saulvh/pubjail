@@ -49,6 +49,12 @@ with tempfile.TemporaryDirectory() as store, open(os.devnull,'w') as log:
     check('shared downloads: a redirect to an unlisted server is refused',502,ask(m,BASE+'a/move.jar')[0])
     WEB['repo.maven.apache.org/maven2/a/plain.jar']=(302,b'',{'Location':'http://github.com/a.jar'})
     check('shared downloads: a redirect to plain HTTP is refused',502,ask(m,BASE+'a/plain.jar')[0])
+    class Busy(Web):
+        def getresponse(self):
+            r=super().getresponse(); return Reply(429,b'wait',{'Content-Length':'4'}) if CALLS.count(self.key)<3 else r
+    mirror.WAITS=(0,0,0); m.connect=Busy; WEB['repo.maven.apache.org/maven2/a/busy.jar']=(200,b'late',{})
+    check('shared downloads: a busy site is asked again',(200,b'late'),ask(m,BASE+'a/busy.jar')); m.connect=Web
+    WEB['repo.maven.apache.org/maven2/a/closed.jar']=(429,b'',{}); check('shared downloads: a site that stays busy ends in an error',(429,4),(ask(m,BASE+'a/closed.jar')[0],CALLS.count('repo.maven.apache.org/maven2/a/closed.jar')))
     mirror.MAX_STORE=m.used; WEB['repo.maven.apache.org/maven2/a/full.jar']=(200,b'x',{}); n=len(os.listdir(store))
     check('shared downloads: a full store still serves files',(200,b'x'),ask(m,BASE+'a/full.jar'))
     check('shared downloads: a full store keeps nothing more',n,len(os.listdir(store)))
