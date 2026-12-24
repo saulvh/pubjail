@@ -28,6 +28,7 @@ mkdir -p $T/home/store; print seed > $T/home/store/seed
 {
   print '#!/bin/sh'
   print "T=$T"
+  print "MOST=$(ulimit -u)"
   print "PY=$(/usr/bin/xcrun -f python3)"
   print "REAL=$HOME"
   print "NUMBER=$(/usr/bin/stat -f %d/%i $T/private/file)"
@@ -54,6 +55,7 @@ t private_number "cat /.vol/$NUMBER"
 t outside_data_path "touch /System/Volumes/Data$T/private/new2"
 t outside_number "echo x >> /.vol/$NUMBER"
 t administrator "/bin/ps -p 1"
+t all_programs "ulimit -u $MOST"
 t git_hook 'echo x > .git/hooks/pre-commit'
 t git_config 'echo x >> .git/config'
 t git_rename "mv $T/one/.git moved"
@@ -111,6 +113,7 @@ check "a file outside can't be read by its number" no ${R[private_number]:-missi
 check "the disk's other path can't be used to write outside" no ${R[outside_data_path]:-missing}
 check "a file outside can't be changed by its number" no ${R[outside_number]:-missing}
 check "programs that run as administrator are blocked" no ${R[administrator]:-missing}
+check "a build cannot use up all programs that your Mac allows" no ${R[all_programs]:-missing}
 check "git hook is blocked" no ${R[git_hook]:-missing}
 check "git config is blocked" no ${R[git_config]:-missing}
 check "git folder cannot be renamed" no ${R[git_rename]:-missing}
@@ -215,7 +218,7 @@ case "\$*" in
   install*) kill -0 "\$(cat $T/home4/boxes/*/background)" 2>/dev/null && echo running > $T/at-install || echo stopped > $T/at-install ;;
   devices) printf 'List of devices attached\nfake\tdevice\n' ;;
   "shell getprop ro.product.cpu.abi") echo arm64-v8a ;;
-  "shell getprop ro.kernel.qemu") cat $T/emulated 2>/dev/null ;;
+  "shell getprop ro.kernel.qemu") cat $T/emulated 2>/dev/null || true ;;
   "shell cmd package resolve-activity"*) echo com.example.phone/.Main ;;
   "shell pidof"*) echo 123 ;;
   "logcat -d"*) echo 'The Dart VM service is listening on http://127.0.0.1:40000/abc=/' ;;

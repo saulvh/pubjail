@@ -191,7 +191,8 @@ E=(
 )
 CUT=(); [[ -n $IPHONE ]] || CUT=($PYTHON -I $ROOT/lib/cutoff.py)
 sandbox() {
-  SANDBOX=(/usr/bin/env -i "${E[@]}" "$@" $CUT /usr/bin/sandbox-exec -D W=$W -D X=$X -D SDK=$SDK -D SHIM=$ROOT/lib/shims -D DEV=$DEV -D UT=$UT -D ST=$ST -D RUN=$ROOT/lib/run -D JAVA=$STUDIO_JAVA ${IPHONE:+-D} ${IPHONE:+IPHONE=1} ${APP_PORT:+-D} ${APP_PORT:+APP=$APP_PORT} -D PROXY=$PORT -f $STATE/sandbox.sb)
+  local most=$(ulimit -u); [[ $most = <-> ]] || most=$(/usr/sbin/sysctl -n kern.maxprocperuid)
+  SANDBOX=(/bin/sh -c 'ulimit -u "$0" && exec "$@"' $((most>1000?most-300:most)) /usr/bin/env -i "${E[@]}" "$@" $CUT /usr/bin/sandbox-exec -D W=$W -D X=$X -D SDK=$SDK -D SHIM=$ROOT/lib/shims -D DEV=$DEV -D UT=$UT -D ST=$ST -D RUN=$ROOT/lib/run -D JAVA=$STUDIO_JAVA ${IPHONE:+-D} ${IPHONE:+IPHONE=1} ${APP_PORT:+-D} ${APP_PORT:+APP=$APP_PORT} -D PROXY=$PORT -f $STATE/sandbox.sb)
 }
 jail() { sandbox PATH=/usr/bin:/bin; ${SANDBOX[@]} "$@"; }
 fetch() {

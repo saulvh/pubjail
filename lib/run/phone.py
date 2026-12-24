@@ -205,15 +205,20 @@ class Phone:
                     if stamp: text=text[stamp.end():]; shown=text.startswith('flutter: ') and 'Dart VM service is listening on' not in text
                     if shown: print(text,flush=True)
         except OSError: pass
-def dart(address,port,token):
+def dart(address,port,token,limit=15):
+    end=time.monotonic()+limit
     for _ in range(10):
-        c=http.client.HTTPConnection(address,port,timeout=5)
+        c=http.client.HTTPConnection(address,port,timeout=5); late=None
         try:
-            c.request('GET',f'/{token}/getVersion'); r=c.getresponse(); j=json.loads(r.read(1<<16))
+            c.connect(); late=threading.Timer(max(0,end-time.monotonic()),c.sock.shutdown,(socket.SHUT_RDWR,)); late.daemon=True; late.start(); c.request('GET',f'/{token}/getVersion'); r=c.getresponse(); j=json.loads(r.read(1<<16))
             return r.status==200 and j['result']['type']=='Version'
-        except OSError: time.sleep(.3)
+        except OSError:
+            if time.monotonic()>=end: return False
+            time.sleep(.3)
         except (http.client.HTTPException,ValueError,KeyError,TypeError,RecursionError): return False
-        finally: c.close()
+        finally:
+            if late: late.cancel()
+            c.close()
     return False
 def relay(c,address,port):
     try: u=socket.create_connection((address,port),10); u.settimeout(None)

@@ -274,8 +274,8 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **`pubjail flutter run`** was tested on one Android emulator with new apps. On it, an app couldn't reach a dummy server on the Mac or `adb`, and another app could. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
 - **`pubjail flutter run` on an iPhone** was tested on one iPhone 15 Pro with iOS 27.2.1, over Wi-Fi, with one new app. Install, logs, an edit with hot reload, hot restart and quit worked. The start took about 80 s.
 - **GitHub Actions:** on every push, the action builds an app with planted code that looks for a dummy key, on Ubuntu (Android) and Mac (Android and iPhone). The signing example above is tested on Ubuntu.
-- **Linux:** GitHub's Ubuntu 24.04 machines run 116 checks and build a new Flutter 3.44.0 app on every push. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
-- **`make test`** on a Mac runs 386 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
+- **Linux:** GitHub's Ubuntu 24.04 machines run 119 checks and build a new Flutter 3.44.0 app on every push. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
+- **`make test`** on a Mac runs 390 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
 
@@ -289,7 +289,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - During Android builds, receive local network messages (UDP) meant for another program on your Mac that uses the same port.
 - Stay in the build folder's caches after you remove it from your project. Run `pubjail clean` when you remove a package you don't trust.
 - During iPhone builds, open or change other programs' temporary files that match those Xcode naming patterns. If a normal Xcode build runs at the same time, that includes its temporary scripts, so don't run both at once.
-- With `flutter run`, the app itself runs on your phone or emulator, outside pubjail. On an emulator, pubjail blocks the app from reaching your computer directly until the emulator restarts. If you open the app yourself after that, it is not blocked. Use a "Google APIs" emulator image: with a "Google Play" image, the app gets no internet or isn't started.
+- With `flutter run`, the app itself runs on your phone or emulator, outside pubjail. On an emulator, pubjail blocks everything except the other apps you installed from reaching your computer, until the emulator restarts. That includes Chrome: open `http://10.0.2.2` pages in a browser on your Mac instead. If you open the app yourself after a restart, it is not blocked. Use a "Google APIs" emulator image: with a "Google Play" image, the app gets no internet or isn't started.
 - During `flutter run`, package code is connected to your app on the phone, and that app has its own network. A bad package can use it to send your project files to any server.
 - With `flutter run` on an iPhone, Apple's tools for signing, installing and debugging read the built app outside the sandbox. The signing tool has a strict sandbox of its own, the other two don't yet. The debugger may also open other files on your Mac that the app names. A bad app that attacks a flaw in those tools could get out.
 
