@@ -217,7 +217,7 @@ PROPS
 jail /bin/sh -c 'rm -rf "$1" && mkdir -p "$1" && cat > "$1/pubjail.gradle"' sh $X/gradle/init.d < $ROOT/lib/mirror.gradle || die "could not write Gradle settings"
 
 if [[ -f $RUSTUP ]]; then
-  jail /bin/sh -c 'mkdir -p "$1" && cd "$1" && rm -f rustup cargo rustc && cat > rustup && chmod 755 rustup && ln -s rustup cargo && ln -s rustup rustc' sh $X/home/.cargo/bin < $RUSTUP || die "could not set up rustup"
+  jail /bin/sh -c 'mkdir -p "$1" && cd "$1" && rm -f rustup cargo rustc && cat > rustup && chmod 755 rustup && ln -s rustup cargo && ln -s rustup rustc && { [ ! -L "$2/.rustup" ] || rm -f "$2/.rustup"; } && mkdir -p "$2/.rustup" && { [ -f "$2/.rustup/settings.toml" ] || cp "$3" "$2/.rustup/settings.toml"; }' sh $X/home/.cargo/bin $X/home $ROOT/lib/run/rust.toml < $RUSTUP || die "could not set up rustup"
 fi
 jail $PYTHON -I $ROOT/lib/run/sync.py $W $P $X/copied.json "$(cat $STATE/hidden.json)" || die "could not copy the project"
 cd $P || die "could not open the project copy"
