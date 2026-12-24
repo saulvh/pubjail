@@ -1,5 +1,5 @@
 import fnmatch,os,stat
-SECRET=('.env','.env.*','key.properties','*.jks','*.keystore','*.p12','*.p8','*.pem','*.mobileprovision','gha-creds-*.json','*service-account*.json','*service_account*.json','.netrc','.npmrc','id_rsa','id_ed25519')
+SECRET=('.env','.env.*','*.env','.envrc','key.properties','*.jks','*.keystore','*.p12','*.p8','*.pem','*.mobileprovision','gha-creds-*.json','*service-account*.json','*service_account*.json','.netrc','.npmrc','id_rsa','id_ed25519')
 SAMPLE=('*.example','*.sample','*.template','*.dist')
 def like(name,patterns): return any(fnmatch.fnmatchcase(name.lower(),p) for p in patterns)
 def secret(name): return like(name,SECRET) and not like(name,SAMPLE)

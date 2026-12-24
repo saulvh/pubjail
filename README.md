@@ -99,19 +99,23 @@ VS Code starts Dart's analysis server as soon as you open a project. That server
 2. Add that line to your VS Code **user** settings.
 3. Restart VS Code.
 
-Problems, completion, hover, go to definition, rename, quick fixes, organize imports and format on save keep working.
+Problems, completion, hover, go to definition, rename, quick fixes, organize imports and format on save keep working, with the limits below.
 
 | A plugin in the sandbox can… | |
 |---|---|
 | read this project, Flutter and your downloaded packages | yes, except `.git`, `.env` files, keys and files you [hide](#hide-your-secret-files) |
-| read other files, or change your files directly | **blocked** |
-| connect to the internet | only to `pub.dev` |
-| open web pages, or read your other VS Code settings | **blocked** |
+| read other files | **blocked**, but it sees the names of files that change, and the size and date of a file whose path it knows |
+| write files itself | only in its own folder in `~/.pubjail` |
+| connect to the internet | **blocked**. pubjail downloads packages from `pub.dev` for it, so `pub.dev` sees the names it asks for |
+| open web pages by itself, or read your VS Code user settings | **blocked**, except some Dart settings. It can show links to `https` pages |
 | show false problems, or suggest bad code | yes, so read a fix before you accept it |
+| change the file you have open | yes, when you complete code, fix, rename or organize imports, also on save |
 
 - **Only the analysis server is protected.** Your other VS Code extensions, the run, debug and test buttons, and `flutter pub get` still run normally. So does the Dart MCP server, which AI assistants can start and which can start an analysis server of its own.
+- **A project can turn this off.** Its own `.vscode/settings.json` can replace `dart.analyzerPath` once you trust the folder. Check that file before you trust a project.
+- **VS Code asks you first** when a change touches another file, `pubspec.yaml`, `analysis_options.yaml` or a build hook, or creates or renames a file. It shows the changes, and only those you tick are made. A rename that only puts the new name in place of the old one is done without asking.
 - **Folders outside your project,** such as a shared package next to it, can't be read until you add them to `~/.pubjail/editor-folders.txt`. VS Code shows a message that names them.
-- **What you lose:** hover text shows no images, and Dart files that you haven't saved yet get no analysis. Hidden files get none either.
+- **What you lose:** hover text shows no images and only `https` links. Organize imports and fix all change only the open file. A fix can't delete or replace files. Dart files that you haven't saved yet get no analysis, and hidden files get none either.
 - **The warning about editor plugins** before a build and in `pubjail doctor` still appears, because pubjail doesn't read your VS Code settings.
 
 ## Tested against an imitation of XCSSET
@@ -297,7 +301,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **Time:** in a test with new Android apps, the first build took 208 s before downloads were shared, and 108 s once another project had fetched the same files. Repeat builds of a small app took 16 s for Android and 25 s for iPhone, on the Mac in the table.
 - **`pubjail flutter run`** was tested on one Android emulator with new apps. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
 - **`pubjail flutter run` on an iPhone** was tested on one iPhone 15 Pro with iOS 27.2.1, over Wi-Fi, with one new app. Install, logs, an edit with hot reload, hot restart and quit worked. The start took about 80 s.
-- **VS Code:** a test drove real windows of VS Code 1.145.2 with the Dart extension 3.150.0 and Flutter 3.44.0, on one small dummy app. Everything listed under [Protect VS Code](#protect-vs-code-mac-only) worked, also after a window reload and with two windows open. A dummy plugin tried 12 ways to read, write, run or connect outside the sandbox. All were refused, and all worked without pubjail. Closing the windows stopped everything, including a program that the plugin had left running. To repeat it, see `test/editor/window.py`.
+- **VS Code:** a test drove real windows of VS Code 1.145.2 with the Dart extension 3.150.0 and Flutter 3.44.0, on one small dummy app. Problems, completion, hover, go to definition, rename, a quick fix, a refactoring, organize imports and format on save worked. The first four also worked after a window reload or with two windows open. A dummy plugin tried 12 ways to read, write, run or connect outside the sandbox. All were refused, and all worked without pubjail. Closing the windows stopped everything, including a program that the plugin had left running. To repeat it, see `test/editor/window.py`. Other features, such as the call hierarchy and the Flutter outline, were only tested with made-up messages. No published plugin was tested.
 - **GitHub Actions:** on every push, the action builds an app with planted code that looks for a dummy key, on Ubuntu (Android) and Mac (Android and iPhone). The signing example above is tested on Ubuntu.
 - **Linux:** GitHub's Ubuntu 24.04 machines run 101 checks and build a new Flutter 3.44.0 app on every push. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
 - **`make test`** on a Mac runs 364 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.

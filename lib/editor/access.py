@@ -1,7 +1,7 @@
 import fcntl,json,os,re,sys,urllib.parse
 sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import hiding
-PRIVATE=('.git','.ssh','.aws')
+PRIVATE=('.git','.ssh','.aws'); COPIES=('build','.dart_tool','android/.gradle','android/app/.cxx','ios/Pods'); KEPT=('package_config.json','package_graph.json','version')
 def real(path):
     path=os.path.realpath(path); rest=''
     while path!='/':
@@ -10,11 +10,12 @@ def real(path):
         try: return os.fsdecode(fcntl.fcntl(fd,50,bytes(1024)).split(b'\0')[0])+rest
         finally: os.close(fd)
     return rest or '/'
-def local(uri):
-    if not isinstance(uri,str) or not uri.startswith('file:///') or re.search(r'[\x00-\x20?#\\\x7f]',uri): return None
-    path=urllib.parse.unquote(uri[7:])
-    if re.search(r'[\x00-\x1f\\]|//|/\.\.?(/|$)',path): return None
-    return real(path)
+def named(uri):
+    if not isinstance(uri,str) or len(uri)>4096 or not uri.startswith('file:///') or re.search(r'[\x00-\x20?#\\\x7f]',uri): return None
+    try: path=urllib.parse.unquote(uri[7:],errors='strict')
+    except UnicodeDecodeError: return None
+    return None if re.search(r'[\x00-\x1f\\\ud800-\udfff]|//|/\.\.?(/|$)',path) else path
+def local(uri): path=named(uri); return path and real(path)
 def inside(path,places): return any(path==p or path.startswith(p.rstrip('/')+'/') for p in places)
 def letters(text,fold):
     out=''
@@ -39,7 +40,7 @@ def shape(pattern):
 def rule(folder,pattern): return '^'+letters(folder.rstrip('/'),False)+('/' if '/' in pattern else '/(.*/)?')+shape(pattern)+'(/|$)'
 class Access:
     def __init__(self,roots,dart,home,base,cache):
-        self.home=home; self.base=base; self.roots=sorted(set(roots)); self.missing=[]; self.rules=[]; self.links=set()
+        self.home=home; self.base=base; self.roots=sorted(set(roots)); self.missing=[]; self.rules=[]; self.links=set(); self.copies=[]; self.kept=[]
         self.bad=next((r for r in self.roots if not self.safe(r)),None)
         if self.bad: return
         flutter=os.path.dirname(os.path.dirname(os.path.dirname(dart))); self.dart=dart
@@ -79,12 +80,15 @@ class Access:
             self.rules+=[rule(folder,p) for p in (*PRIVATE,*hiding.SECRET)]; d=os.path.dirname(folder); own.append(folder)
             while d not in ('/',self.home): own.append(d); d=os.path.dirname(d)
         for tool in self.tools: self.rules+=[rule(tool,p) for p in hiding.SECRET]
-        found=[]
+        found=[]; packs=set(self.folders)
         for folder in self.folders:
             for d,ds,fs in os.walk(folder):
                 if '.pubjailhide' in fs: own.append(d)
+                if 'pubspec.yaml' in fs: packs.add(d)
                 ds[:]=[n for n in ds if n!='.git']
-        listed=[(d,p) for d in sorted(set(own)) for p in hiding.patterns(d) if p]; self.rules+=[rule(d,p) for d,p in listed]
+        listed=[(d,p) for d in sorted(set(own)) for p in hiding.patterns(d) if p]
+        if listed: self.copies=[f'{d}/{n}' for d in sorted(packs) for n in COPIES]; self.kept=[f'{d}/.dart_tool/{n}' for d in sorted(packs) for n in KEPT]
+        self.rules+=[rule(d,p) for d,p in listed]
         names=re.compile('|'.join(f'(?:{shape(p)})' for p in (*PRIVATE,*hiding.SECRET,*(p for _,p in listed if '/' not in p))),re.S); deep=[rule(d,p) for d,p in listed if '/' in p]
         paths=re.compile('|'.join(f'(?:{r})' for r in deep),re.S) if deep else None
         self.test=re.compile('|'.join(f'(?:{r})' for r in self.rules),re.S)
@@ -99,10 +103,11 @@ class Access:
         twice={number for p in found for f in hiding.files(p) if (number:=hiding.number(f))}
         if twice: self.links|={f for folder in self.folders for f in hiding.files(folder) if hiding.number(f) in twice}
         self.links={p for p in self.links if inside(p,self.folders) and p not in self.folders}
-    def hides(self,path): return bool(self.test.search(path)) or inside(path,self.links)
+    def hides(self,path): return bool(self.test.search(path)) or inside(path,self.links) or path not in self.kept and inside(path,self.copies)
     def text(self):
         quote=lambda p:'"'+p.replace('\\','\\\\').replace('"','\\"')+'"'
         out=[f'(allow file-read* (subpath {quote(p)}))' for p in self.folders+self.tools]
+        out+=[f'(deny file-read-data file-link (with no-report) (subpath {quote(p)}))' for p in self.copies]+[f'(allow file-read-data (literal {quote(p)}))' for p in self.kept]
         out+=[f'(deny file-read-data file-link (with no-report) (regex #"{r}"))' for r in self.rules]
         out+=[f'(deny file-read-data file-link (with no-report) (subpath {quote(p)}))' for p in sorted(self.links)]
         return '\n'.join(out)+'\n'

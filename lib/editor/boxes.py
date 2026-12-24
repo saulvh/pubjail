@@ -1,10 +1,22 @@
-import fcntl,hashlib,json,os,shutil,signal,subprocess,sys
+import fcntl,hashlib,json,os,shutil,signal,stat,subprocess,sys,tempfile
 lib=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def key(roots): return hashlib.sha256('\n'.join(roots).encode()).hexdigest()[:16]
 def held(path):
     f=open(path,'a')
     try: fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB); return f
     except OSError: f.close(); return None
+def erase(path): return subprocess.run(['/usr/bin/sandbox-exec','-D','TARGET='+path,'-f',lib+'/clean.sb','/bin/sh','-c','for i in 1 2 3 4 5; do /bin/rm -rf "$1" 2>/dev/null && exit; /bin/chmod -RN "$1" 2>/dev/null; /usr/bin/chflags -R nouchg,nouappnd "$1" 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /bin/chmod -R u+rwx "$1" 2>/dev/null; done; /bin/rm -rf "$1"','sh',path],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
+def usable(path):
+    try:
+        if not stat.S_ISDIR(os.lstat(path).st_mode): return False
+        fd,name=tempfile.mkstemp(dir=path); os.close(fd); os.remove(name); return True
+    except OSError: return False
+def prepare(box):
+    for d in ('home','tmp','state','pub'):
+        path=f'{box}/{d}'
+        if os.path.lexists(path) and not usable(path): erase(path)
+        os.makedirs(path,exist_ok=True)
+        if not usable(path): raise OSError(path)
 class Gate:
     def __init__(self,base): self.path=base+'/editor-state/.lock'; os.makedirs(os.path.dirname(self.path),exist_ok=True)
     def __enter__(self): self.f=open(self.path,'a'); fcntl.flock(self.f,fcntl.LOCK_EX)
@@ -23,7 +35,9 @@ def end(state):
         try: os.kill(proxy,signal.SIGKILL)
         except ProcessLookupError: pass
     if run and not stop(run): return False
-    if run: shutil.rmtree(run,ignore_errors=True)
+    if run:
+        shutil.rmtree(run,ignore_errors=True)
+        if os.path.lexists(run): erase(run)
     shutil.rmtree(state,ignore_errors=True); return True
 def sweep(base):
     for state in windows(base):

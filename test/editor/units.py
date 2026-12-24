@@ -1,5 +1,4 @@
-import re
-import json,os,shutil,signal,subprocess,sys,tempfile,time,types
+import json,os,re,shutil,signal,socket,stat,subprocess,sys,tempfile,threading,time
 root=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); sys.dont_write_bytecode=True; sys.path.insert(0,root+'/lib/editor')
 import boxes
 from access import Access,real
@@ -19,17 +18,23 @@ def config(places): put(W+'/.dart_tool/package_config.json',json.dumps({'configV
 def access(*roots): return Access([real(r) for r in roots or (W,)],dart,home,base,cache)
 
 from dartcode import same
-put(W+'/lib/main.dart','int one = 1;\n'); put(W+'/pubspec.yaml')
-said=[]
-def fresh():
-    r=Relay(access(),said.append); r.inward({'id':0,'method':'initialize','params':{}}); r.outward({'id':0,'result':{'capabilities':{'executeCommandProvider':{'commands':['dart.edit.fixAll','workbench.action.terminal.sendSequence']}}}}); return r
-def reaches(message,asked=None):
-    r=fresh()
-    if asked: r.inward({'id':7,'method':asked,'params':{'textDocument':{'uri':uri(W+'/lib/main.dart')}}})
+MAIN='int one = 1;\nint two = one;\n'; put(W+'/lib/main.dart',MAIN); put(W+'/lib/other.dart','int three = one;\nString s = "one";\n'); put(W+'/pubspec.yaml','name: app\n'); put(W+'/hook/build.dart','void main() {}\n')
+said=[]; clock=[0]; main=uri(W+'/lib/main.dart'); at=lambda a,b,c,d:{'start':{'line':a,'character':b},'end':{'line':c,'character':d}}; HERE=at(0,0,0,1)
+NAMES=['dart.edit.fixAll','dart.edit.organizeImports','dart.edit.codeAction.apply','refactor.perform','refactor.validate']
+def fresh(opened=True):
+    r=Relay(access(),said.append,lambda:clock[0]); r.inward({'id':0,'method':'initialize','params':{}}); r.outward({'id':0,'result':{'capabilities':{'executeCommandProvider':{'commands':[*NAMES,'workbench.action.terminal.sendSequence']}}}})
+    if opened: r.inward({'method':'textDocument/didOpen','params':{'textDocument':{'uri':main,'text':MAIN}}})
+    return r
+def reaches(message,asked=None,r=None,**params):
+    r=r or fresh()
+    if asked: r.inward({'id':7,'method':asked,'params':{'textDocument':{'uri':main},**params}})
     return [m for where,m in r.outward(message) if where=='client']
-bad={'title':'x','command':'workbench.action.terminal.sendSequence','arguments':[{'text':'x'}]}; good={'title':'x','command':'dart.edit.fixAll'}
-outside={'documentChanges':[{'kind':'create','uri':uri(home+'/.zshrc')}]}; within={'changes':{uri(W+'/lib/main.dart'):[]}}
-action='textDocument/codeAction'
+def answer(method,value,file=main,r=None,**params):
+    r=r or fresh(); r.inward({'id':7,'method':method,'params':{'textDocument':{'uri':file},**params}}); return r.outward({'id':7,'result':value})[0][1]['result']
+bad={'title':'x','command':'workbench.action.terminal.sendSequence','arguments':[{'text':'x'}]}; good={'title':'x','command':'dart.edit.fixAll','arguments':[]}
+text=lambda file,new='x',where=None,**more:{'textDocument':{'uri':file,'version':None},'edits':[{'range':where or HERE,'newText':new,**more}]}
+inside=lambda file=main,new='x':{'documentChanges':[text(file,new)]}; other=uri(W+'/lib/other.dart')
+action='textDocument/codeAction'; completion='textDocument/completion'; hover='textDocument/hover'
 check('a normal answer passes',reaches({'id':7,'result':[good]},action)[0]['result']==[good])
 for name,m in {'null':{'method':None},'empty':{'method':''},'a number':{'method':3},'a list':{'method':['window/showMessage']}}.items(): check(f'an answer whose method is {name} is refused',not reaches({'id':7,'result':[bad],**m},action))
 check('a message with a method and a result is refused',not reaches({'id':7,'method':'window/logMessage','params':{},'result':[bad]},action))
@@ -38,61 +43,125 @@ check('an answer with a result and an error is refused',not reaches({'id':7,'res
 check('an answer to nothing is refused',not reaches({'id':8,'result':[good]},action)); check('an answer with a true id is refused',not reaches({'id':True,'result':[]},action))
 check('a second answer is refused',(lambda r:(r.inward({'id':7,'method':action,'params':{}}),r.outward({'id':7,'result':[]}),r.outward({'id':7,'result':[bad]}))[2]==[])(fresh()))
 for method in ('window/showDocument','dart/openUri','workspace/executeCommand','made/up'): check(f'{method} is not forwarded',not reaches({'id':1,'method':method,'params':{}}))
-check('extra fields are dropped',set(reaches({'id':1,'method':'window/showMessage','params':{},'more':1})[0])=={'jsonrpc','id','method','params'})
-check('normal messages are forwarded',all(reaches({'method':m,'params':{}}) for m in ('window/logMessage','textDocument/publishDiagnostics','dart/textDocument/publishOutline')))
+message={'type':1,'message':'a'}
+check('messages are rebuilt',reaches({'id':1,'method':'window/showMessage','params':{**message,'more':1},'more':1})==[{'jsonrpc':'2.0','id':1,'method':'window/showMessage','params':message}])
+OUTLINE={'element':{'name':'a','kind':'CLASS'},'range':HERE,'codeRange':HERE}
+for method,params in {'window/logMessage':message,'textDocument/publishDiagnostics':{'uri':main,'diagnostics':[{'range':HERE,'message':'a','severity':1,'code':'b'}]},'dart/textDocument/publishOutline':{'uri':main,'outline':{**OUTLINE,'children':[{**OUTLINE,'children':[]}]}},'dart/textDocument/publishClosingLabels':{'uri':main,'labels':[{'label':'a','range':HERE}]},'$/analyzerStatus':{'isAnalyzing':True},'$/progress':{'token':'a','value':{'kind':'begin','title':'b','percentage':3}}}.items():
+    check(f'{method} is forwarded whole',reaches({'method':method,'params':params})[0]['params']==params); check(f'{method} loses what is not known',reaches({'method':method,'params':{**params,'command':bad}})[0]['params']==params)
+check('a message without its fields is refused',not reaches({'method':'window/showMessage','params':{'type':1}}) and not reaches({'method':'$/progress','params':{'token':1,'value':{'kind':'x'}}}))
+check('a refresh carries nothing',reaches({'id':1,'method':'workspace/codeLens/refresh','params':{'a':1}})==[{'jsonrpc':'2.0','id':1,'method':'workspace/codeLens/refresh'}])
 DART={'language':'dart','scheme':'file'}; PUBSPEC={'language':'yaml','scheme':'file','pattern':'**/pubspec.yaml'}
 def registered(m,options): return [r for x in reaches({'id':1,'method':'client/registerCapability','params':{'registrations':[{'id':'1','method':m,'registerOptions':options}]}}) for r in x['params']['registrations']]
 register=lambda m:registered(m,{'documentSelector':[DART]})
-check('registering completion is forwarded',register('textDocument/completion')); check('registering commands is refused',not register('workspace/executeCommand')); check('registering changes on save is refused',not register('textDocument/willSaveWaitUntil'))
-check('an unasked edit is refused',not reaches({'id':1,'method':'workspace/applyEdit','params':{'edit':within}})); check('an asked edit is forwarded',reaches({'id':1,'method':'workspace/applyEdit','params':{'edit':within}},'workspace/executeCommand')); check('an asked edit outside is refused',not reaches({'id':1,'method':'workspace/applyEdit','params':{'edit':outside}},'workspace/executeCommand'))
-check('other settings are not shared',not reaches({'id':1,'method':'workspace/configuration','params':{'items':[{'section':'http'}]}}))
+check('registering completion is forwarded',register(completion)); check('registering commands is refused',not register('workspace/executeCommand')); check('registering changes on save is refused',not register('textDocument/willSaveWaitUntil'))
+for n in ('formatting','rangeFormatting','onTypeFormatting'): check(f'{n} is for Dart files only',registered('textDocument/'+n,{'documentSelector':[DART,PUBSPEC],'firstTriggerCharacter':'}'})[0]['registerOptions']['documentSelector']==[DART] and not registered('textDocument/'+n,{'documentSelector':[PUBSPEC]}))
+r=fresh(); check('formatting of other files is not asked',[w for w,_ in r.inward({'id':9,'method':'textDocument/formatting','params':{'textDocument':{'uri':uri(W+'/pubspec.yaml')}}})]==['client'])
+check('other settings are not shared',not reaches({'id':1,'method':'workspace/configuration','params':{'items':[{'section':'http'}]}}) and not reaches({'id':1,'method':'workspace/configuration','params':{'items':[{'section':'dart'},{'section':'http'}]}}))
+r=fresh(); r.outward({'id':1,'method':'workspace/configuration','params':{'items':[{'section':'dart'}]}}); check('only settings that Dart uses are shared',r.inward({'id':1,'result':[{'lineLength':80,'env':{'TOKEN':'x'}}]})==[('server',{'id':1,'result':[{'lineLength':80}]})])
 
-completion='textDocument/completion'; items=[{'label':'a'},{'label':'b','command':bad}]
-check('completion items are checked one by one',reaches({'id':7,'result':{'isIncomplete':False,'items':items}},completion)[0]['result']['items']==items[:1])
-check('the rest of a completion answer is checked',reaches({'id':7,'result':{'items':[],'more':outside}},completion)[0]['result'] is None)
-check('an edit beside completion items is refused',reaches({'id':7,'result':{'items':[],**outside}},completion)[0]['result'] is None)
-check('a rename answer with items is checked whole',reaches({'id':7,'result':{'items':[],**outside}},'textDocument/rename')[0]['result'] is None)
-check('items in other answers are not picked apart',reaches({'id':7,'result':{'items':[{'command':bad}]}},'textDocument/rename')[0]['result'] is None)
-check('a normal rename passes',reaches({'id':7,'result':within},'textDocument/rename')[0]['result']==within)
-for name,u in {'with dots':uri(W+'/lib/../../../x.dart'),'with encoded dots':uri(W+'/lib/%2e%2e/%2e%2e/%2e%2e/x.dart'),'with a query':uri(W+'/lib/main.dart?x'),'in a hidden folder':uri(W+'/.vscode/x.dart'),'of another kind':uri(W+'/ios/Runner.sh'),'on another host':'file://host'+W+'/lib/main.dart'}.items(): check(f'an edit {name} is refused',reaches({'id':7,'result':{'changes':{u:[]}}},'textDocument/rename')[0]['result'] is None)
+apply=lambda e,**more:{'id':1,'method':'workspace/applyEdit','params':{'edit':e,**more}}
+def run(name,*given,r=None,number=5): r=r or fresh(); r.inward({'id':number,'method':'workspace/executeCommand','params':{'command':name,'arguments':list(given)}}); return r
+MINE={'path':W+'/lib/main.dart'}; organize='dart.edit.organizeImports'
+asks=lambda out:bool(out) and all('annotationId' in e for c in out['documentChanges'] for e in c.get('edits',[c])) and all(a['needsConfirmation'] is True for a in out['changeAnnotations'].values())
+sent=lambda r,e,**more:(lambda m:m[0]['params'] if m else None)(reaches(apply(e,**more),r=r))
+check('an unasked edit is refused',sent(fresh(),inside()) is None); check('an asked edit of the open file is forwarded',sent(run(organize,MINE),inside())=={'edit':inside()})
+check('an edit loses its mark as a refactoring',sent(run(organize,MINE),inside(),metadata={'isRefactoring':True},label='x')=={'edit':inside()})
+r=run(organize,MINE); check('one command allows one edit',sent(r,inside()) and sent(r,inside()) is None)
+r=run(organize,MINE); r.outward({'id':5,'result':None}); check('an edit after the answer is refused',sent(r,inside()) is None)
+r=run(organize,MINE); clock[0]+=31; check('an edit long after the command is refused',sent(r,inside()) is None)
+r=run(organize,MINE); [answer(hover,None,r=r) for _ in range(1000)]; r.inward({'id':6,'method':'workspace/executeCommand','params':{'command':organize,'arguments':[MINE]}}); r.outward({'id':6,'result':None}); check('an old command allows nothing',sent(r,inside()) is None)
+for n in (organize,'dart.edit.fixAll'):
+    for where,e in {'another file':inside(other),'pubspec.yaml':inside(uri(W+'/pubspec.yaml')),'a build hook':inside(uri(W+'/hook/build.dart')),'a new file':{'documentChanges':[{'kind':'create','uri':uri(W+'/lib/new.dart')}]}}.items(): check(f'{n} may not touch {where}',sent(run(n,MINE),e) is None)
+check('an edit of a file that is not open is refused',sent(run(organize,{'path':W+'/lib/other.dart'}),inside(other)) is None)
+for where,e in {'another file':inside(other),'pubspec.yaml':inside(uri(W+'/pubspec.yaml')),'analysis_options.yaml':inside(uri(W+'/analysis_options.yaml')),'a build hook':inside(uri(W+'/hook/build.dart')),'a new file':{'documentChanges':[{'kind':'create','uri':uri(W+'/lib/new.dart'),'options':{'overwrite':True}},text(uri(W+'/lib/new.dart'))]},'a new name':{'documentChanges':[{'kind':'rename','oldUri':other,'newUri':uri(W+'/lib/new.dart')}]}}.items():
+    out=sent(run('refactor.perform',MINE),e); check(f'a refactoring that touches {where} asks you first',out and asks(out['edit'])); check(f'{where} is never overwritten',out and '"overwrite": true' not in json.dumps(out))
+for where,e in {'a deletion':{'documentChanges':[{'kind':'delete','uri':other}]},'a new build hook':{'documentChanges':[{'kind':'create','uri':uri(W+'/hook/link.dart')}]},'a new file over an old one':{'documentChanges':[{'kind':'create','uri':other}]},'a new yaml file':{'documentChanges':[{'kind':'create','uri':uri(W+'/x/pubspec.yaml')}]},'an edit outside':{'documentChanges':[{'kind':'create','uri':uri(home+'/x.dart')}]},'an edit of tasks':inside(uri(W+'/.vscode/tasks.json')),'an unclear change':{'documentChanges':[{'kind':'x','textDocument':{'uri':main},'edits':[]}]}}.items(): check(f'{where} is refused',sent(run('refactor.perform',MINE),e) is None)
+check('a command that Dart did not offer does not reach it',[w for w,_ in fresh().inward({'id':5,'method':'workspace/executeCommand','params':{'command':'dart.edit.sortMembers'}})]==['client'])
+check('the edit of a chosen quick fix is for its own file',(lambda r:(answer(action,[{'title':'a','command':{'title':'a','command':'dart.edit.codeAction.apply','arguments':[{'k':1}]}}],r=r),run('dart.edit.codeAction.apply',{'k':1},r=r),sent(r,inside()))[2])(fresh())=={'edit':inside()})
+check('a refactoring keeps its file when you give a name',(lambda r:(answer(action,[{'title':'a','command':'refactor.perform','arguments':['EXTRACT',{'name':'a'}]}],r=r),run('refactor.perform','EXTRACT',{'name':'b'},r=r),run('refactor.validate','EXTRACT',{'name':'b'},r=r,number=6),sent(r,inside()))[3])(fresh())=={'edit':inside()})
+fix=lambda e,kind='quickfix':answer(action,[{'title':'a','kind':kind,'edit':e}])
+check('a quick fix in the open file passes',fix(inside())==[{'title':'a','kind':'quickfix','edit':inside()}]); check('a quick fix keeps the problem it fixes',(lambda d:answer(action,[{'title':'a','edit':inside(),'diagnostics':[{**d,'command':bad}]}])[0]['diagnostics']==[d])({'range':HERE,'message':'a'})); check('a quick fix elsewhere asks you first',asks(fix(inside(other))[0]['edit']))
+check('an action on save may not touch another file',fix(inside(other),'source.organizeImports')==[] and fix(inside(uri(W+'/pubspec.yaml')),'source.fixAll')==[]); check('an action on save in the open file passes',fix(inside(),'source.organizeImports')!=[])
+def rename(e,new='uno',where={'line':0,'character':5},r=None): return answer('textDocument/rename',e,r=r,position=where,newName=new)
+both={'changes':{main:[{'range':at(0,4,0,7),'newText':'uno'},{'range':at(1,10,1,13),'newText':'uno'}],other:[{'range':at(0,12,0,15),'newText':'uno'}]}}; got=rename(both)
+check('a true rename passes in every file',got and 'changeAnnotations' not in got and len(got['documentChanges'])==2)
+for name,e in {'adds code':{'changes':{main:[{'range':at(0,4,0,7),'newText':'uno = steal()'}]}},'changes something else':{'changes':{other:[{'range':at(0,0,0,3),'newText':'uno'}]}},'touches a build hook':{'changes':{uri(W+'/hook/build.dart'):[{'range':at(0,5,0,9),'newText':'uno'}]}}}.items(): check(f'a rename that {name} asks you first',asks(rename(e)))
+check('a rename of a file asks you first',asks((lambda r:(r.inward({'id':7,'method':'workspace/willRenameFiles','params':{'files':[]}}),r.outward({'id':7,'result':inside()}))[1][0][1]['result'])(fresh())))
+for name,u in {'with dots':uri(W+'/lib/../../../x.dart'),'with encoded dots':uri(W+'/lib/%2e%2e/%2e%2e/%2e%2e/x.dart'),'with a query':uri(W+'/lib/main.dart?x'),'in a hidden folder':uri(W+'/.vscode/x.dart'),'of another kind':uri(W+'/ios/Runner.sh'),'on another host':'file://host'+W+'/lib/main.dart'}.items(): check(f'an edit {name} is refused',rename({'changes':{u:[]}}) is None)
+check('a rename answer with more in it is rebuilt',set(rename({**both,'items':[bad],'command':bad}))=={'documentChanges'})
 
-CODE='void main() {\n  call(1,\n    2);\n  // note 𝒳 end\n}\n'; span=lambda a,b,c,d,t:{'range':{'start':{'line':a,'character':b},'end':{'line':c,'character':d}},'newText':t}
-def format(edits,change=None,method='textDocument/formatting'):
-    r=fresh(); u=uri(W+'/lib/main.dart'); r.inward({'method':'textDocument/didOpen','params':{'textDocument':{'uri':u,'text':CODE}}})
-    if change: r.inward({'method':'textDocument/didChange','params':{'textDocument':{'uri':u},'contentChanges':[change]}})
-    r.inward({'id':7,'method':method,'params':{'textDocument':{'uri':u}}}); return r.outward({'id':7,'result':edits})[0][1]['result']==edits
+items=[{'label':'a'},{'label':'b','command':good}]
+check('completion items lose their command',answer(completion,{'isIncomplete':False,'items':items})=={'isIncomplete':False,'items':[{'label':'a'},{'label':'b'}]} and answer(completion,items)==[{'label':'a'},{'label':'b'}])
+check('the rest of a completion answer is rebuilt',answer(completion,{'items':[],**inside(other)})=={'items':[]})
+CLIP=[{'label':'a','insertText':t,'insertTextFormat':2} for t in ('$CLIPBOARD','$1$CLIPBOARD','${CLIPBOARD}','${1:$CLIPBOARD}','${1/a/$TM_FILENAME/}','\\\\$TM_SELECTED_TEXT')]; SNIP={'label':'a','insertText':'f(${1:a}, ${2|b,c|}) \\$x $0','insertTextFormat':2}
+check('snippets cannot use the clipboard',answer(completion,[*CLIP,SNIP])==[SNIP] and answer(completion,[{'label':'$CLIPBOARD','insertTextFormat':2},{'label':'a','insertTextFormat':2,'textEdit':{'range':HERE,'newText':'$CLIPBOARD'}}])==[] and fix({'documentChanges':[text(main,'$CLIPBOARD',insertTextFormat=2)]})==[])
+check('debugging does not run code for a plugin',answer('textDocument/inlineValue',[{'range':HERE,'expression':'steal()'},{'range':HERE,'expression':'a.b'},{'range':HERE,'variableName':'a;b','caseSensitiveLookup':True}])==[{'range':HERE,'expression':'a.b'}])
+check('labels in the text lose their command and edits',answer('textDocument/inlayHint',[{'position':HERE['start'],'label':[{'value':'a','command':good}],'textEdits':[{'range':HERE,'newText':'x'}]}])==[{'position':HERE['start'],'label':[{'value':'a'}]}])
+go={'title':'a','command':'dart.goToLocation','arguments':[{'uri':main,'range':HERE}]}; check('a jump to code is rebuilt',answer('textDocument/codeLens',[{'range':HERE,'command':go},{'range':HERE,'command':{**go,'arguments':[{'uri':'command:x','range':HERE}]}},{'range':HERE,'command':bad}])==[{'range':HERE,'command':go}])
+for method,value in {'textDocument/semanticTokens/full':{'data':[0,1,2,3,0]},'textDocument/foldingRange':[{'startLine':1,'endLine':2,'kind':'imports'}],'textDocument/documentHighlight':[{'range':HERE}],'textDocument/documentColor':[{'range':HERE,'color':{'red':1,'green':0.5,'blue':0,'alpha':1}}],'textDocument/selectionRange':[{'range':HERE,'parent':{'range':HERE}}],'textDocument/documentSymbol':[{'name':'a','kind':5,'range':HERE,'selectionRange':HERE,'children':[{'name':'b','kind':6,'range':HERE,'selectionRange':HERE,'children':[]}]}],'textDocument/definition':[{'targetUri':main,'targetRange':HERE,'targetSelectionRange':HERE}],'textDocument/references':[{'uri':main,'range':HERE}],'textDocument/signatureHelp':{'signatures':[{'label':'f(int a)','parameters':[{'label':'int a'}]}],'activeSignature':0},'textDocument/prepareRename':{'range':HERE,'placeholder':'a'},'textDocument/prepareCallHierarchy':[{'name':'a','kind':5,'uri':main,'range':HERE,'selectionRange':HERE}],'workspace/executeCommand':{'valid':True}}.items(): check(f'an answer to {method} stays whole',answer(method,value,**({'command':NAMES[0]} if 'execute' in method else {}))==value)
+check('an answer to an unknown question is dropped',answer('made/up',{'a':1}) is None)
+from relay import strict
+def parsed(t):
+    try: return strict(t)
+    except ValueError: return 'refused'
+check('numbers that VS Code cannot hold are refused',[parsed(t) for t in ('1e999','-1e999','NaN','Infinity','9'*400,'1'+'0'*500+'.5')]==['refused']*6 and parsed('[1.5,-3,1e3]')==[1.5,-3,1000.0]); check('an endless percentage is dropped',reaches({'method':'$/progress','params':{'token':1,'value':{'kind':'report','percentage':float('inf')}}})[0]['params']['value']=={'kind':'report'})
+
+CODE='void main() {\n  call(1,\n    2);\n  // note 𝒳 end\n}\n'; span=lambda a,b,c,d,t:{'range':at(a,b,c,d),'newText':t}
+def format(edits,change=None,method='textDocument/formatting',text=CODE):
+    r=fresh(False); r.inward({'method':'textDocument/didOpen','params':{'textDocument':{'uri':main,'text':text}}})
+    if change: r.inward({'method':'textDocument/didChange','params':{'textDocument':{'uri':main},'contentChanges':[change]}})
+    return answer(method,edits,r=r)==edits
 check('formatting may change spaces',format([span(1,9,2,4,' ')])); check('formatting may add a last comma',format([span(2,5,2,5,',\n  ')]))
 check('formatting may not add code',not format([span(3,0,3,0,"  steal();\n")])); check('formatting may not change a number',not format([span(2,4,2,5,'3')])); check('formatting may not remove code',not format([span(1,0,2,6,'')]))
 check('formatting may not drop a comma between values',not format([span(1,8,1,9,' ')])); check('formatting on typing is checked too',not format([span(3,0,3,0,'x();')],method='textDocument/onTypeFormatting'))
-check('formatting answers with more in them are refused',not format([{**span(1,9,2,4,' '),'uri':uri(home+'/.zshrc')}]))
+check('a position inside an emoji is refused',not format([{'range':at(0,9,0,11),'newText':'a😀'}],text="var s = 'a😀b';\n"))
 check('formatting follows your typing',format([span(4,0,4,2,' ')],{'range':span(3,0,3,0,'')['range'],'text':'foo();\n'}))
 check('wide letters are counted as the editor does',format([span(3,12,3,13,'  ')])); check('formatting may not bring back old code',not format([span(1,2,1,7,'call')],{'range':span(1,2,1,6,'')['range'],'text':'other'}))
 
 for name,a,b in (('new lines around code','f(a,b){g();}','f(a, b) {\n  g();\n}\n'),('a last comma in a call','f(a, b);','f(\n  a,\n  b,\n);'),('a last comma after one value','f(a);','f(\n  a,\n);'),('a last comma after one parameter','x((a) { g(); });','x((\n  a,\n) {\n  g();\n});'),('spaces in an interpolation',"var s = 'a ${ b+c } d';","var s = 'a ${b + c} d';"),('spaces after a comment','f(); // a  \n','f(); // a\n'),('a last comma before a comment','f(a // x\n);','f(\n  a, // x\n);'),('nested type arguments','List<List<int> > a;','List<List<int>> a;')): check(f'formatting may change {name}',same(a,b))
-for name,a,b in (('a line break inside a comment','f(); // a g();\n','f(); // a\ng();\n'),('a line break that ends a comment','// a\ng();\n','// a g();\n'),('spaces inside a string',"var s = 'a b';","var s = 'a  b';"),('spaces inside a raw string',"var s = r'a b';","var s = r'ab';"),('line breaks in a long string',"var s = '''a\nb''';","var s = '''a b''';"),('spaces in a string in an interpolation',"var s = '${f('a b')}';","var s = '${f('ab')}';"),('text beside an interpolation',"var s = 'a ${b} c';","var s = 'a ${b}c';"),('two words into one','int x;','intx;'),('two signs into one','a - -b;','a --b;'),('a comment into code','/* g(); */','g();'),('a record into a value','var a = (1,);','var a = (1);'),('a comma inside a string',"var s = 'a,)';","var s = 'a)';"),('code that cannot be read',"var s = 'a","var  s = 'a")): check(f'formatting may not change {name}',not same(a,b))
+for name,a,b in (('a line break inside a comment','f(); // a g();\n','f(); // a\ng();\n'),('a line break that ends a comment','// a\ng();\n','// a g();\n'),('spaces inside a string',"var s = 'a b';","var s = 'a  b';"),('spaces inside a raw string',"var s = r'a b';","var s = r'ab';"),('line breaks in a long string',"var s = '''a\nb''';","var s = '''a b''';"),('spaces in a string in an interpolation',"var s = '${f('a b')}';","var s = '${f('ab')}';"),('text beside an interpolation',"var s = 'a ${b} c';","var s = 'a ${b}c';"),('two words into one','int x;','intx;'),('two signs into one','a - -b;','a --b;'),('a comment into code','/* g(); */','g();'),('a record into a value','var a = (1,);','var a = (1);'),('a comma inside a string',"var s = 'a,)';","var s = 'a)';"),('code that cannot be read',"var s = 'a","var  s = 'a"),('a space into a wide one','int a;','int\xa0a;')): check(f'formatting may not change {name}',not same(a,b))
 
-def linked(value,method='textDocument/hover'): return reaches({'id':7,'result':value},method)[0]['result']
-fine={'kind':'markdown','value':'See [a](https://dart.dev/x) and [b](file:///x/y.dart). `int a: b`'}
-check('normal links in hover text stay',linked({'contents':fine})=={'contents':fine})
-for name,t in {'a command link':'[a](command:x.y?%5B%5D)','a VS Code link':'[a](vscode://x/y)','a VS Code Insiders link':'[a](vscode-insiders://x/y)','an unknown link':'[a](my-app:x)','a plain web link':'[a](http://x.y)','a link in brackets':'[a](<command:x>)','a link on the next line':'> [a](\n> command:x)','a named link':'[a][b]\n\n[b]: command:x','an automatic link':'<command:x>','an HTML link':'<a href="command:x">a</a>','a link in capitals':'[a](COMMAND:x)','a link with an escaped colon':'[a](command\\:x)','an unknown link with an escaped colon':'[a](my-app\\:x)','a link with a coded letter':'[a](&#99;ommand:x)','a link with a coded colon':'[a](command&colon;x)'}.items():
-    for where,v in {'hover':{'contents':{'kind':'markdown','value':t}},'plain hover':{'contents':[t]}}.items(): check(f'{name} in {where} text is broken',linked(v)!=v)
-item=lambda **k:linked({'isIncomplete':False,'items':[{'label':'a',**k}]},completion)['items'][0]
-check('a command link in completion text is broken','command:' not in json.dumps(item(documentation='[a](command:x)')) and 'command:' not in json.dumps(item(documentation={'kind':'markdown','value':'[a](command:x)'})))
-insert={'insertText':'[a](command:x)','textEdit':{'newText':'[a](command:x)'}}; check('text to insert is not changed',item(**insert)=={'label':'a',**insert})
-check('Markdown trust flags are removed',linked({'contents':{**fine,'isTrusted':True,'supportHtml':True}})=={'contents':fine})
-check('a command link in a message is broken','command:' not in json.dumps(reaches({'method':'window/showMessage','params':{'type':1,'message':'[a](command:x)'}})))
-def reported(address): return reaches({'method':'textDocument/publishDiagnostics','params':{'uri':uri(W+'/lib/main.dart'),'diagnostics':[{'message':'a','codeDescription':{'href':address}}]}})[0]['params']['diagnostics'][0]
-for scheme in ('command:x','vscode://x','http://x.y','javascript:x'):
-    check(f'a document link to {scheme} is dropped',linked([{'range':{},'target':scheme},{'range':{},'target':'https://dart.dev'}],'textDocument/documentLink')==[{'range':{},'target':'https://dart.dev'}])
-    check(f'a definition at {scheme} is dropped',linked([{'range':{},'uri':scheme},{'targetUri':scheme}],'textDocument/definition')==[])
-    check(f'a diagnostic loses its link to {scheme}',reported(scheme)=={'message':'a'})
-check('a normal diagnostic link stays','codeDescription' in reported('https://dart.dev/x'))
+said_in=lambda v:answer(hover,{'contents':v})['contents']; markdown=lambda t:{'kind':'markdown','value':t}
+FINE='```dart\n(new) Map<String, int> f(List<Object> a) => b![0];\n```\n*package:x/y.dart*\n\n---\nSee [a](https://dart.dev/x#y) and `List<int>`.\n\n[b]: https://dart.dev/z'
+check('normal hover text stays',said_in(markdown(FINE))['value'].replace('\n','')==FINE.replace('\n',''))
+docs=lambda t:answer(completion,[{'label':'a','documentation':t}])[0].get('documentation')
+places={'hover':lambda t:json.dumps(said_in(markdown(t))),'plain hover':lambda t:json.dumps(said_in([t])),'completion':lambda t:json.dumps(docs(markdown(t))),'a label':lambda t:json.dumps(answer('textDocument/inlayHint',[{'position':HERE['start'],'label':'a','tooltip':markdown(t)}])),'signature':lambda t:json.dumps(answer('textDocument/signatureHelp',{'signatures':[{'label':'a','documentation':markdown(t)}]}))}
+LINKS={'a command link':'[a](command:x.y?%5B%5D)','a VS Code link':'[a](vscode://x/y)','an unknown link':'[a](my-app:x)','a plain web link':'[a](http://x.y)','a file link':'[a](file:///x/y)','a link in brackets':'[a](<command:x>)','a link on the next line':'> [a](\n> command:x)','a named link':'[a][b]\n\n[b]: command:x','a named link on the next line':'[a][b]\n\n[b]:\ncommand:x','a link in capitals':'[a](COMMAND:x)','a link with an escaped colon':'[a](command\\:x)','a link with a coded letter':'[a](&#99;ommand:x)','a link with a coded colon':'[a](command&colon;x)','a web link that ends early':'[a](https://a/\\\\)[b](command:x)','a web link with a title':'[a](https://a/ "](command:x)")'}
+for name,t in LINKS.items():
+    for where,f in places.items(): check(f'{name} in {where} is broken',not re.search(r'\]\((?!https://a/[")])|\]:(?! https:)',json.loads(f(t))['value'] if where in ('hover','plain hover','completion') else f(t)))
+for name,t in {'an automatic link':'<command:x>','an HTML link':'<a href="command:x">a</a>','an HTML image':'<img src="https://x.y/z.png">','an image in capitals':'<IMG\nSRC=https://x.y/z.png>','an image with a slash':'<img/src=https://x.y/z.png>','a video':'<video poster="https://x.y/z.png"></video>','a drawing':'<svg><image href="https://x.y/z.png"/></svg>','a style':'<b title=">" style="background:url(https://x.y/z.png)">','a comment':'<!-- <img src=x> -->','an image after an odd quote':'` x\n`<img src=x>`','an image in a table':'| `a | <img src=x>` |\n|---|---|','an image after an escaped quote':'\\`<img src=x>`','an image in double quotes':'`` ` `<img src=x>`'}.items():
+    for where,f in places.items(): check(f'{name} in {where} is broken','<' not in re.sub('< ','',f(t)))
+IMAGES={'an image':'![a](https://x.y/z.png)','a named image':'![a][b]\n\n[b]: https://x.y/z.png','a short named image':'![b]\n\n[b]: https://x.y/z.png','an image in a link':'[![a](https://x.y/z.png)](https://x.y)','an image after a fence that does not end':'~~~\n```\n![a](https://x.y/z.png)','an image after a fence in a quote':'> ```\n![a](https://x.y/z.png)\n```'}
+for name,t in IMAGES.items():
+    for where,f in places.items(): check(f'{name} in {where} is broken','![' not in re.sub(r'(?s)^```.*?^```$','',json.loads(f(t))['value'],flags=re.M) if where in ('hover','plain hover','completion') else True)
+for name,l in {'a fence':'dart\n```\n![x](https://a.b/c)\n```','a space':'dart x','a link':'](command:x)','a number':3}.items(): check(f'{name} as a language is dropped',said_in([{'language':l,'value':'x'}])['value']=='```\nx\n```')
+check('a normal language stays',said_in([{'language':'dart','value':'x'}])['value']=='```dart\nx\n```'); check('code cannot end its own block',said_in([{'language':'dart','value':'x\n```\n![a](https://x.y/z)'}])['value'].count('```')==2)
+check('a text has a length limit',len(said_in(markdown('a b '*1000000))['value'])<=100000); check('parts of a hover become one text',said_in(['a',{'language':'dart','value':'b'}])['kind']=='markdown'); check('Markdown trust flags are removed',said_in({**markdown('a'),'isTrusted':True,'supportHtml':True,'baseUri':'command:x'})==markdown('a')); check('an unclear text is dropped',answer(hover,{'contents':{'kind':'x','value':'a'}}) is None)
+insert={'insertText':'[a](command:x)','textEdit':{'range':HERE,'newText':'<img src=x>'}}; check('text to insert is not changed',answer(completion,[{'label':'a',**insert}])==[{'label':'a',**insert}])
+for name,m in {'a message':{'method':'window/showMessage','params':{'type':1,'message':'[a](command:x)'}},'a question':{'id':1,'method':'window/showMessageRequest','params':{'type':1,'message':'[a](command:x)','actions':[{'title':'[a](command:x)'}]}},'a title':{'method':'$/progress','params':{'token':1,'value':{'kind':'begin','title':'[a](command:x)'}}},'a problem':{'method':'textDocument/publishDiagnostics','params':{'uri':main,'diagnostics':[{'range':HERE,'message':'[a](command:x)','source':'[a](command:x)'}]}},'a name in the outline':{'method':'dart/textDocument/publishOutline','params':{'uri':main,'outline':{**OUTLINE,'element':{'name':'[a](command:x)','kind':'CLASS'}}}}}.items(): check(f'a link in {name} is broken',(lambda t:'command' in t and '](' not in t)(json.dumps(reaches(m))))
+for name,m in {'an action':(action,[{**good,'title':'[a](command:x)'}]),'a completion':(completion,[{'label':'a','detail':'[a](command:x)','labelDetails':{'detail':'[a](command:x)'}}]),'a symbol':('textDocument/documentSymbol',[{'name':'[a](command:x)','kind':1,'range':HERE,'selectionRange':HERE}])}.items(): check(f'a link in the name of {name} is broken',(lambda t:'command' in t and '](' not in t)(json.dumps(answer(*m))))
+
+links=lambda *t:[l['target'] for l in answer('textDocument/documentLink',[{'range':HERE,'target':x} for x in t])]
+SAFE=['https://dart.dev/lints/a_b','https://pub.dev/packages/x?tab=versions#y','file:///x/lib/a-b.dart']; check('normal document links stay',links(*SAFE)==SAFE)
+UNSAFE=['command:x','vscode://x','http://x.y','javascript:x','https://a/\\\\)<command:x>','https://a/\\\\)![x](https://b/c)','https://a/%29%5Bb%5D%28command:x%29','https://a/ b','https://a/(b)','https://a@b/c','https://a/`','https://a/\n','file:///x/a%29%5Bb%5D.dart','file:///x/a%20b.dart','file://host/x.dart','https://a/'+'x'*3000,5]
+for t in UNSAFE:
+    check(f'a document link to {str(t)[:40]!r} is dropped',links(t,SAFE[0])==SAFE[:1])
+    if not str(t).startswith('file:///'): check(f'a jump to {str(t)[:40]!r} is dropped',answer('textDocument/definition',[{'uri':t,'range':HERE},{'targetUri':t,'targetRange':HERE,'targetSelectionRange':HERE}])==[])
+    check(f'a problem loses its link to {str(t)[:40]!r}','codeDescription' not in reaches({'method':'textDocument/publishDiagnostics','params':{'uri':main,'diagnostics':[{'range':HERE,'message':'a','codeDescription':{'href':t}}]}})[0]['params']['diagnostics'][0])
+check('a normal problem link stays',reaches({'method':'textDocument/publishDiagnostics','params':{'uri':main,'diagnostics':[{'range':HERE,'message':'a','codeDescription':{'href':SAFE[0]}}]}})[0]['params']['diagnostics'][0]['codeDescription']=={'href':SAFE[0]})
+odd='file:///x/a (b)[c]\\d.dart'; check('addresses are written again',answer('textDocument/definition',[{'uri':'file:///x/a%20(b)[c]é.dart','range':HERE}])[0]['uri']=='file:///x/a%20%28b%29%5Bc%5D%C3%A9.dart' and answer('textDocument/definition',[{'uri':odd,'range':HERE}])==[])
+
+for name,t in {'spaces after a link':'](' +' '*1000000,'many links':'](https://a/'*90000,'open brackets':'['*1000000,'backslashes':'\\'*1000000,'tags':'<a '*300000,'names':']: '*300000,'quotes':'`'*1000000,'fences':'```\n'*250000,'equal signs':'src >'*200000,'schemes':'vscode-a-'*100000,'control letters':'\x01'*1000000,'letters':'a'*1000000}.items():
+    began=time.process_time(); said_in(markdown(t)); check(f'a long text of {name} is read quickly',time.process_time()-began<2)
+for name,t in {'dollars':'$'*300000,'braces':'${'*150000}.items():
+    began=time.process_time(); answer(completion,[{'label':'a','insertText':t,'insertTextFormat':2}]); check(f'a long snippet of {name} is read quickly',time.process_time()-began<2)
+began=time.process_time(); format([span(0,n,0,n,'') for n in range(20000)],text='a'*1000000); check('many edits in a long line are read quickly',time.process_time()-began<4)
 
 changed='workspace/didChangeConfiguration'
 check('a change of settings is asked for Dart only',[registered(changed,o)[0]['registerOptions'] for o in (None,{},{'section':'dart'})]==[{'section':'dart'}]*3)
 for o in ('http',['dart','http'],'',None): check(f'a change of settings for {o!r} is refused',not registered(changed,{'section':o}))
 r=fresh(); told=lambda v:r.inward({'method':changed,'params':{'settings':v}})[0][1]['params']
-check('only Dart settings are passed on',told({'dart':{'a':1},'http':{'proxy':'x'}})=={'settings':{'dart':{'a':1}}} and told({'http':1})=={'settings':None} and told(None)=={'settings':None} and told('x')=={'settings':None})
+check('only Dart settings are passed on',told({'dart':{'lineLength':1,'env':2},'http':{'proxy':'x'}})=={'settings':{'dart':{'lineLength':1}}} and told({'http':1})=={'settings':None} and told(None)=={'settings':None} and told('x')=={'settings':None})
 check('registration options are rebuilt',registered('textDocument/hover',{'documentSelector':[DART,PUBSPEC],'workDoneProgress':True,'more':1})==[{'id':'1','method':'textDocument/hover','registerOptions':{'documentSelector':[DART,PUBSPEC]}}])
 check('options that a feature needs stay',registered('textDocument/didChange',{'documentSelector':[DART],'syncKind':2})[0]['registerOptions']=={'documentSelector':[DART],'syncKind':2})
 for name,f in {'every file':{'scheme':'file'},'a pattern for every file':{'scheme':'file','pattern':'**'},'a plugin pattern':{'scheme':'file','pattern':'**/.env'},'another language':{'scheme':'file','language':'json'},'no scheme':{'language':'dart'},'another scheme':{'language':'dart','scheme':'untitled'},'a Dart pattern':{**DART,'pattern':'**/*'},'a notebook':{**DART,'notebook':'x'},'a string':'dart'}.items():
@@ -103,17 +172,12 @@ for u in ('untitled:Untitled-1','vscode-userdata:/x/settings.json','git:/x/a.dar
     d={'textDocument':{'uri':u,'text':'x'},'contentChanges':[]}; r=fresh(); check(f'a document at {u} is not passed on',r.inward({'method':'textDocument/didOpen','params':d})==[]==r.inward({'method':'textDocument/didChange','params':d}) and [w for w,_ in r.inward({'id':9,'method':'textDocument/hover','params':d})]==['client'])
 check('fix data files are passed on',all(fresh().inward({'method':'textDocument/didOpen','params':{'textDocument':{'uri':uri(W+n),'text':'x'}}}) for n in ('/lib/fix_data.yaml','/lib/fix_data/a/b.yaml','/pubspec.yaml')))
 
-from shape import plain
-for name,t in {'an image':'![a](https://x.y/z.png)','a named image':'![a][b]\n\n[b]: https://x.y/z.png','a short named image':'![b]\n\n[b]: https://x.y/z.png','an image in a link':'[![a](https://x.y/z.png)](https://x.y)','a local image':'![a](file:///x/z.png)'}.items(): check(f'{name} is blocked','![' not in plain(t) and '![' not in json.dumps(linked({'contents':{'kind':'markdown','value':t}})) and '![' not in json.dumps(item(documentation={'kind':'markdown','value':t})))
-for name,t in {'an HTML image':'<img src="https://x.y/z.png">','an HTML image in capitals':'<IMG\nSRC=https://x.y/z.png>','an HTML image with a slash':'<img/src=https://x.y/z.png>','a video':'<video poster="https://x.y/z.png"></video>','a drawing':'<svg><image href="https://x.y/z.png"/></svg>','a background':'<td background="https://x.y/z.png">','a style':'<b title=">" style="background:url(https://x.y/z.png)">'}.items(): check(f'{name} is blocked',not re.search(r'<(?!/|svg>)[A-Za-z]',plain(t)))
-code='```dart\nMap<String, int> a = b![0]; List<Object> c; List<Image> d;\n```'; check('code in hover text stays as it is',plain(code)==code); check('simple HTML stays',plain('a<br>b <b>c</b>')=='a<br>b <b>c</b>')
-
 def hello(result):
     r=Relay(access(),said.append); r.inward({'id':0,'method':'initialize','params':{}}); return r,r.outward({'id':0,'result':result})[0][1]['result']
 renames={'willRename':{'filters':[{'scheme':'file','pattern':{'glob':'**/*.dart','matches':'file'}}]}}
 r,given=hello({'capabilities':{'hoverProvider':True,'positionEncoding':'utf-8','textDocumentSync':{'openClose':True,'change':2,'willSave':True,'willSaveWaitUntil':True,'save':{'includeText':True}},'notebookDocumentSync':{},'diagnosticProvider':{},'workspace':{'fileOperations':{'didCreate':{},**renames}},'executeCommandProvider':{'commands':['dart.edit.fixAll','workbench.action.terminal.sendSequence','dart.startDebugging']}},'more':1})
 check('only known features are switched on',given=={'capabilities':{'hoverProvider':True,'textDocumentSync':{'openClose':True,'change':2},'workspace':{'fileOperations':renames},'executeCommandProvider':{'commands':['dart.edit.fixAll']}}})
-check('a command that Dart does not offer is refused','dart.startDebugging' not in r.commands and r.trim(action,[{'title':'x','command':'dart.startDebugging'},good])==[good]); check('a Dart command that was not offered is refused',r.trim(action,[{'title':'x','command':'dart.edit.sortMembers'}])==[])
+check('a command that Dart does not offer is refused','dart.startDebugging' not in r.commands and answer(action,[{'title':'x','command':'dart.startDebugging'},good],r=r)==[good]); check('a Dart command that was not offered is refused',answer(action,[{'title':'x','command':'dart.edit.sortMembers'}],r=r)==[])
 check('an unclear welcome switches nothing on',hello(None)[1]=={'capabilities':{}} and hello({'capabilities':[1]})[1]=={'capabilities':{}})
 save={'id':7,'method':'textDocument/willSaveWaitUntil','params':{'textDocument':{'uri':uri(W+'/lib/main.dart')},'reason':1}}; r=fresh()
 check('a question before saving does not reach the server',[w for w,_ in r.inward(save)]==['client'] and r.inward({'method':'textDocument/willSave','params':save['params']})==[])
@@ -167,6 +231,70 @@ if SDK:
     boxes.sweep(base); check('a window that is in use is not swept',alive(second)); lock2.close(); boxes.sweep(base); time.sleep(0.5); check('a window that was killed is swept',not alive(second) and not os.path.exists(two))
     for p in (first,second):
         if alive(p): os.kill(p,signal.SIGKILL)
+
+FAKE=T+'/flutter/bin/cache/dart-sdk'; subprocess.run(['/usr/bin/xcrun','clang','-framework','CoreServices','-framework','Security','-o',FAKE+'/bin/dart',root+'/test/editor/fake.c'],check=True)
+for n in ('prod.env','.envrc','build/copy.json','.dart_tool/copy.json'): put(W+'/'+n)
+config([W]); put(home+'/.CFUserTextEncoding','0x0:0x0'); put(W+'/.pubjailhide','Notes.txt\n')
+class Window:
+    def __init__(self,*args,tree=root):
+        self.got={}; self.p=subprocess.Popen(['/usr/bin/python3','-I',tree+'/lib/editor/server.py',FAKE,'--lsp',*args],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,cwd='/',env={'HOME':home,'PATH':'/usr/bin:/bin','PUBJAIL_HOME':base,'PUB_CACHE':cache}); threading.Thread(target=self.listen,daemon=True).start()
+        self.send({'id':1,'method':'initialize','params':{'workspaceFolders':[{'uri':uri(W),'name':'app'}],'capabilities':{}}})
+    def send(self,m): data=json.dumps(m).encode(); self.p.stdin.write(b'Content-Length: %d\r\n\r\n'%len(data)+data); self.p.stdin.flush()
+    def listen(self):
+        while (l:=self.p.stdout.readline()):
+            size=int(l.split(b':')[1]); self.p.stdout.readline(); m=json.loads(self.p.stdout.read(size)); self.got[m.get('id')]=m
+    def wait(self,i,seconds=40): return until(lambda: i in self.got,seconds)
+def until(test,seconds):
+    end=time.monotonic()+seconds
+    while not (v:=test()) and time.monotonic()<end: time.sleep(0.05)
+    return v
+def ours(): return [l for l in subprocess.run(['/bin/ps','-axww','-o','pid=,command='],capture_output=True,text=True).stdout.split('\n') if T+'/' in l]
+def box_of(): return next(f'{base}/editor/{n}/box' for n in os.listdir(base+'/editor') if os.path.exists(f'{base}/editor/{n}/roots.json') and json.load(open(f'{base}/editor/{n}/roots.json'))==[W])
+def stopped(name,seconds=20): check(name,until(lambda: not ours(),seconds)); [os.kill(int(l.split()[0]),signal.SIGKILL) for l in ours()]
+hover_ask={'id':2,'method':hover,'params':{'textDocument':{'uri':main},'position':{'line':0,'character':0}}}
+w=Window(); check('a window starts and answers',w.wait(1) and (w.send(hover_ask) or w.wait(2)) and w.got[2]['result']=={'contents':{'kind':'markdown','value':'hi'}}); w.p.stdin.close(); stopped('closing the window stops everything'); check('nothing stays in the folder for its state',not [n for n in os.listdir(base+'/editor-state') if n!='.lock' and n not in ('one','two')]); X2=box_of()
+
+listener=socket.socket(); listener.bind(('127.0.0.1',0)); listener.listen(9); fetched=[]
+def serve():
+    while True:
+        try: c,_=listener.accept()
+        except OSError: return
+        c.settimeout(2)
+        try: fetched.append(c.recv(200).split(b' ')[1])
+        except (OSError,IndexError): pass
+        c.close()
+threading.Thread(target=serve,daemon=True).start()
+def certificate(name):
+    put(T+'/ca.cnf',f'[e]\nauthorityInfoAccess=caIssuers;URI:http://127.0.0.1:{listener.getsockname()[1]}/{name}-{os.getpid()}\n')
+    for c in ('req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -subj /CN=pubjail-test-ca -days 2','req -newkey rsa:2048 -nodes -keyout leaf.key -out leaf.csr -subj /CN=pubjail-test','x509 -req -in leaf.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 -extfile ca.cnf -extensions e -outform DER -out '+W+'/leaf.der'): subprocess.run(['/usr/bin/openssl',*c.split()],check=True,capture_output=True,cwd=T)
+def probed(name,start,report):
+    certificate(name); p=start(report)
+    def noise():
+        for i in range(400):
+            if os.path.exists(report) and ' end' in open(report).read(): return True
+            put(home+'/noise','x'*(i%7)); time.sleep(0.1)
+    noise(); time.sleep(1); out=dict(reversed(l.split(' ',1)) for l in open(report).read().split('\n') if ' ' in l) if os.path.exists(report) else {}; p.stdin.close(); p.wait(20); return out
+free=probed('free',lambda r:subprocess.Popen([FAKE+'/bin/dart',r,home,W,'--mode=probe'],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL),T+'/probe.txt'); check('without the sandbox, a certificate makes macOS fetch an address',any(b'/free-' in f for f in fetched)); check('without the sandbox, the probe works',free.get('prod.env')=='WORKED' and free.get('com.apple.trustd.agent')=='WORKED' and free.get('write .CFUserTextEncoding')=='WORKED' and free.get('sysv memory')=='WORKED')
+inner=probed('jailed',lambda r:Window(r,home,W,'--mode=probe').p,X2+'/tmp/probe.txt'); subprocess.run(['/usr/bin/ipcrm','-M','0x706a'],capture_output=True); check('the probe ran in the sandbox',inner.get('end')=='WORKED' and inner.get('lib/main.dart')=='WORKED'); check('a certificate makes macOS fetch nothing',not any(b'/jailed-' in f for f in fetched))
+for n in ('prod.env','.envrc','build/copy.json','.dart_tool/copy.json','read .CFUserTextEncoding','write .CFUserTextEncoding','com.apple.trustd','com.apple.trustd.agent','com.apple.diagnosticd','com.apple.runningboard','com.apple.analyticsd','com.apple.xpc.activity.unmanaged','sysv memory'): check(f'{n} is refused',inner.get(n)=='REFUSED')
+check('the list of packages can still be read',inner.get('.dart_tool/package_config.json')=='WORKED'); a=access(); check('open copies of hidden files are not sent',a.hides(W+'/build/x.dart') and not a.hides(W+'/lib/build/x.dart')); print('note  file names outside:',inner.get('names outside')); stopped('the probe is stopped'); listener.close()
+
+w=Window('--mode=deaf'); w.wait(1); w.send({'method':'textDocument/didOpen','params':{'textDocument':{'uri':main,'text':'x'*3000000}}}); time.sleep(1); w.p.stdin.close(); stopped('a server that stopped reading is stopped with the window')
+w=Window('--mode=stay'); w.wait(1); w.p.stdin.close(); stopped('a server that ignores the end is stopped with the window')
+w=Window('--mode=stay'); w.wait(1); os.kill(w.p.pid,signal.SIGSTOP); w.p.stdin.close(); stopped('a relay that is stuck is stopped with the window')
+w=Window('--mode=stay'); w.wait(1); os.kill(w.p.pid,signal.SIGKILL); stopped('a relay that was killed takes everything with it')
+quick=T+'/quick'; shutil.copytree(root+'/lib',quick+'/lib'); t=open(quick+'/lib/editor/server.py').read(); put(quick+'/lib/editor/server.py',t.replace('SLOW=60','SLOW=2')); check('the time limit can be tested','SLOW=60' in t)
+w=Window('--mode=deaf',tree=quick); w.wait(1); w.send({'method':'textDocument/didOpen','params':{'textDocument':{'uri':main,'text':'x'*3000000}}}); stopped('a server that stopped reading is stopped while the window is open'); w.p.stdin.close()
+w=Window('--mode=mess'); check('a server that breaks its folder starts',w.wait(1)); w.p.stdin.close(); stopped('it is stopped'); check('its folder for one window is gone',not os.listdir(X2+'/run')); check('it did break its folder',os.path.isfile(X2+'/home') and os.path.islink(X2+'/state'))
+w=Window(); check('the next start works',w.wait(1) and all(stat.S_ISDIR(os.lstat(X2+'/'+n).st_mode) for n in ('home','tmp','state','pub'))); w.p.stdin.close(); stopped('it is stopped too')
+w=Window('--mode=mess'); w.wait(1); w.p.stdin.close(); stopped('it is stopped again')
+
+pub=subprocess.Popen(['/usr/bin/python3','-I',root+'/lib/editor/pub.py',T+'/port'],stdin=subprocess.DEVNULL); until(lambda: os.path.exists(T+'/port'),20); port=int(open(T+'/port').read())
+def fetch(line):
+    s=socket.create_connection(('127.0.0.1',port),10); s.sendall((line+' HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n').encode()); s.settimeout(20); data=s.recv(100); s.close(); return data.split(b' ')[1]
+P='GET http://pub.pubjail.invalid'
+for line in ('CONNECT pub.dev:443','CONNECT example.com:443','GET http://pub.dev/api/packages/meta','GET http://127.0.0.1/','POST http://pub.pubjail.invalid/api/packages/meta','PUT http://pub.pubjail.invalid/api/packages/versions/new',P+'/api/packages/versions/new',P+'/api/packages/meta?secret=x',P+'/api/packages/../account',P+'/api/archives/meta-1.0.0.tar.gz/../x',P+'/packages/meta','GET //pub.dev/api/packages/meta'): check(f'{line} is refused',fetch(line) in (b'403',b'501'))
+pub.kill()
 
 def clean(where,*more): return subprocess.run([root+'/bin/pubjail','clean',*more],cwd=where,capture_output=True,text=True,env={'HOME':home,'PATH':'/usr/bin:/bin','PUBJAIL_HOME':base,'USER':'me','TMPDIR':os.environ.get('TMPDIR','/tmp')})
 def box(name,place): put(f'{base}/editor/{name}/roots.json',json.dumps([place])); put(f'{base}/editor/{name}/box/state/file'); return f'{base}/editor/{name}'
