@@ -99,12 +99,14 @@ run_app() {
   jail /bin/cat $apk > $STATE/run.apk || die "could not read the built app"
   local ours=1; /usr/bin/python3 -I $ROOT/lib/run/known.py $W $APP_ID || { ours=; print -u2 -r -- "pubjail: WARNING: the built app calls itself $APP_ID, and pubjail did not find that id in android/app/build.gradle. If you don't know it, a package may have changed it"; }
   print -u2 -r -- "pubjail: installing $APP_ID on $DEVICE"
+  /usr/bin/python3 -I $ROOT/lib/run/emulator.py before $ADB $DEVICE $APP_ID || exit 1
   local out; out=$($ADB -s $DEVICE install -r -t $STATE/run.apk </dev/null 2>&1) || {
     [[ -z $ours && $out = *INSTALL_FAILED_UPDATE_INCOMPATIBLE* ]] && die "another app with the id $APP_ID is already on $DEVICE, so nothing was installed"
     [[ $out = *INSTALL_FAILED_UPDATE_INCOMPATIBLE* ]] && die "$APP_ID is already on $DEVICE with a different signing key, usually from a normal flutter run. To replace it and delete its data there, run: $ADB -s $DEVICE uninstall $APP_ID"
     die "could not install the app: ${${${(f)out}[-1]}//[^[:print:]]/}"
   }
   $ADB -s $DEVICE shell am force-stop $APP_ID </dev/null
+  /usr/bin/python3 -I $ROOT/lib/run/emulator.py after $ADB $DEVICE $APP_ID || exit 1
   line=$($ADB -s $DEVICE shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $APP_ID </dev/null | tr -d '\r' | tail -1)
   [[ $line =~ "^${APP_ID//./[.]}/[A-Za-z0-9_.]+\$" ]] || die "could not find the app's start screen"
   $ADB -s $DEVICE shell am start -n $line </dev/null >/dev/null || die "could not start the app"

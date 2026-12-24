@@ -271,11 +271,11 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **Saber on Android** needs libraries from `jitpack.io` and from a site without HTTPS. pubjail doesn't allow either.
 - **Minimum iOS version:** Xcode 27.3 needs iOS 15 or later, so it was raised in most of the new apps and in some libraries of Wonderous and Zulip.
 - **Time:** in a test with new Android apps, the first build took 208 s before downloads were shared, and 108 s once another project had fetched the same files. Repeat builds of a small app took 16 s for Android and 25 s for iPhone, on the Mac in the table.
-- **`pubjail flutter run`** was tested on one Android emulator with new apps. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
+- **`pubjail flutter run`** was tested on one Android emulator with new apps. On it, an app couldn't reach a dummy server on the Mac or `adb`, and another app could. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
 - **`pubjail flutter run` on an iPhone** was tested on one iPhone 15 Pro with iOS 27.2.1, over Wi-Fi, with one new app. Install, logs, an edit with hot reload, hot restart and quit worked. The start took about 80 s.
 - **GitHub Actions:** on every push, the action builds an app with planted code that looks for a dummy key, on Ubuntu (Android) and Mac (Android and iPhone). The signing example above is tested on Ubuntu.
-- **Linux:** GitHub's Ubuntu 24.04 machines run 101 checks and build a new Flutter 3.44.0 app on every push. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
-- **`make test`** on a Mac runs 364 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
+- **Linux:** GitHub's Ubuntu 24.04 machines run 116 checks and build a new Flutter 3.44.0 app on every push. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
+- **`make test`** on a Mac runs 386 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
 
@@ -289,7 +289,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - During Android builds, receive local network messages (UDP) meant for another program on your Mac that uses the same port.
 - Stay in the build folder's caches after you remove it from your project. Run `pubjail clean` when you remove a package you don't trust.
 - During iPhone builds, open or change other programs' temporary files that match those Xcode naming patterns. If a normal Xcode build runs at the same time, that includes its temporary scripts, so don't run both at once.
-- With `flutter run`, the app itself runs on your phone or emulator, outside pubjail. In an emulator it can reach services running on your Mac.
+- With `flutter run`, the app itself runs on your phone or emulator, outside pubjail. On an emulator, pubjail blocks the app from reaching your computer directly until the emulator restarts. If you open the app yourself after that, it is not blocked. Use a "Google APIs" emulator image: with a "Google Play" image, the app gets no internet or isn't started.
 - During `flutter run`, package code is connected to your app on the phone, and that app has its own network. A bad package can use it to send your project files to any server.
 - With `flutter run` on an iPhone, Apple's tools for signing, installing and debugging read the built app outside the sandbox. The signing tool has a strict sandbox of its own, the other two don't yet. The debugger may also open other files on your Mac that the app names. A bad app that attacks a flaw in those tools could get out.
 
@@ -308,7 +308,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - Builds started by pubjail 0.1.0 wrote into your project. pubjail stops once and tells you what to delete if it finds those files.
 - A file stays in the shared downloads (up to 10 GB) even if its site later removes it. `pubjail clean --all` empties them. A build can also tell from the speed of a download whether another project already fetched it.
 - The XCSSET test copies the steps above, not the whole malware. Its password theft and other parts were not tested.
-- Six rounds of attack tests were run, and every one found something serious, so other ways out may exist. No outside expert has reviewed the rules yet. Use the newest version: a bad package could get out of 0.1.0 and 0.2.0 completely, and out of 0.4.0 during `flutter run` on an iPhone. In 0.4.1 and 0.5.0, an app started on an iPhone could still make pubjail damage other programs on your Mac.
+- Eight rounds of attack tests were run, and seven of them found something serious, so other ways out may exist. No outside expert has reviewed the rules yet. Use the newest version: a bad package could get out of 0.1.0 and 0.2.0 completely, and out of 0.4.0 during `flutter run` on an iPhone. In 0.4.1 and 0.5.0, an app started on an iPhone could still make pubjail damage other programs on your Mac. Before 0.7.0, an app that `flutter run` started on an Android emulator could control `adb` on your Mac, and through it some of your Mac's programs.
 - Xcode 26 and older don't work for iPhone builds. They ask a simulator service that pubjail blocks.
 - A new Xcode version may use new temporary file names, which would make iPhone builds fail until the rules are updated.
 - Signing for the App Store, a physical Android phone and Intel Macs are untested. On an iPhone, flavors and apps with extensions are untested, and so is the faster start with Xcode's saved system files.

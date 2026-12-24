@@ -234,7 +234,7 @@ if [[ -x $DART/bin/dart ]]; then
     stop_leftovers $X || die "a leftover process is still running"
   fi
   FETCHED=$BASE/packages/${KEY[1,16]}; mkdir -p ${FETCHED:h}
-  WANTED=$(print -r -- $FLUTTER; find $P -name build -prune -o -name .dart_tool -prune -o -name Pods -prune -o -name ephemeral -prune -o -name .symlinks -prune -o -type f -name 'pubspec*' -print0 | sort -z | xargs -0 /usr/bin/shasum -a 256) || die "could not read the package lists"
+  WANTED=$(print -r -- $FLUTTER; /usr/bin/python3 -I $ROOT/lib/wanted.py $P) || die "could not read the package lists"
   if [[ -n $PREPARE || ! -f $P/.dart_tool/package_config.json || ! -f $P/pubspec.lock || "$(cat $FETCHED 2>/dev/null)" != $WANTED ]]; then
     rm -f $FETCHED
     jail /bin/sh -c 'rm -rf "$1/pub/git" "$1/pub/_temp"' sh $X || die "could not clear old package downloads"

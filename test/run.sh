@@ -215,6 +215,7 @@ case "\$*" in
   install*) kill -0 "\$(cat $T/home4/boxes/*/background)" 2>/dev/null && echo running > $T/at-install || echo stopped > $T/at-install ;;
   devices) printf 'List of devices attached\nfake\tdevice\n' ;;
   "shell getprop ro.product.cpu.abi") echo arm64-v8a ;;
+  "shell getprop ro.kernel.qemu") cat $T/emulated 2>/dev/null ;;
   "shell cmd package resolve-activity"*) echo com.example.phone/.Main ;;
   "shell pidof"*) echo 123 ;;
   "logcat -d"*) echo 'The Dart VM service is listening on http://127.0.0.1:40000/abc=/' ;;
@@ -252,6 +253,7 @@ check "flutter run: app is stopped and port closed" 2 $(grep -cE 'am force-stop 
 OUT=$(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run --flavor freeTier -t lib/b.dart --dart-define=A=1 </dev/null 2>/dev/null); check "flutter run with a flavor finishes" 0 $?
 check "flutter run: build gets the flavor and options" 1 $(print -r -- $OUT | grep -c '^build=.*--flavor freeTier -t lib/b.dart --dart-define=A=1')
 check "flutter run: hot reload gets the flavor and options" 1 $(print -r -- $OUT | grep -c '^run=.*app-freetier-debug.apk.*--flavor freeTier -t lib/b.dart --dart-define=A=1')
+print 1 > $T/emulated; rm -f $T/adb-calls; OUT=$(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run </dev/null 2>&1); check "flutter run: on an emulator that can't be closed off, the app is not installed or started" "1 0" "$(print -r -- $OUT | grep -c 'could not keep the app on this emulator') $(grep -cE '^-s fake install|am start' $T/adb-calls)"; rm $T/emulated
 check "flutter run refuses an unsafe flavor name" 1 $(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run --flavor ../x 2>&1 </dev/null | grep -c 'invalid flavor name')
 mkdir -p $T/phone/lib; print before > $T/phone/lib/live
 OUT=$(cd $T/phone && { for i in {1..100}; do grep -qs before $T/home4/boxes/*/project/lib/live(N) /dev/null && break; sleep 0.1; done; sleep 2; print after > lib/live; printf r; sleep 1 } | ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run 2>/dev/null)
@@ -267,6 +269,8 @@ print x > $T/ok/extra; check "an app folder with editor settings is refused" 1 $
 print "{\"rootUri\":\"file://$T/home4/boxes/0/pub\"}" > $T/ok/.dart_tool/package_config.json; check "files left by an older pubjail are caught" 1 $(ok | grep -c "rm -rf .dart_tool build")
 /usr/bin/python3 -I ${0:A:h}/collect.py || FAILED=1
 /usr/bin/python3 -I ${0:A:h}/phone.py || FAILED=1
+/usr/bin/python3 -I ${0:A:h}/emulator.py || FAILED=1
+/usr/bin/python3 -I ${0:A:h}/proxy.py || FAILED=1
 REPORTED=$(cat ${0:A:h:h}/bin/pubjail ${0:A:h:h}/lib/*.sb ${0:A:h:h}/lib/run/*.sb | grep -oE '\(deny [a-z*-]+( [a-z*-]+)*( \(with no-report\))?' | grep -vc 'no-report')
 check "macOS writes no report for each refusal, which can freeze a build" 0 $REPORTED
 /usr/bin/python3 -I ${0:A:h}/terminal.py || FAILED=1
@@ -323,6 +327,11 @@ mkdir -p $H/build/x; print s > $H/build/x/deep.key; ln -s ../tool/real.txt $H/an
 O=$(cd $H && PUBJAIL_HOME=$T/home6 PATH=$T/sdk5/bin:$PATH $TOOL flutter build apk 2>&1)
 check "hidden files can't be read" 0 $(print -r -- $O | grep -c 'saw android/key\|saw keys\|saw build\|saw tool'); check "hidden files in the git folder are named" 1 $(print -r -- $O | grep -c 'in your .git folder: android/key.properties, staged.txt$'); check "other project files can" 2 $(print -r -- $O | grep -c 'saw .env')
 check "a readable secret file is named" 1 $(print -r -- $O | grep -c 'secret files in your project: [.]env[.] '); check "a useless hide line is named" 1 $(print -r -- $O | grep -c "nothing matches 'nothing.txt'"); check "editor plugins are named" 1 $(print -r -- $O | grep -c 'names them: custom_lint, old_plugin$')
+N=$T/notice; mkdir -p $N/.dart_tool $N/r; print '{"packages":[{"name":"rules","rootUri":"../r","packageUri":""}]}' > $N/.dart_tool/package_config.json; print 'include: package:rules/all.yaml' > $N/analysis_options.yaml; NOTICE=${0:A:h:h}/lib/notice.py
+for A in 'plugins:\n  sly: any' 'plugins :\n  sly: any' 'analyzer :\n  plugins :\n    - sly' '"plugins" :\n  sly: any' '\xef\xbb\xbfplugins:\n  sly: any'; do print $A > $N/r/all.yaml; check "an editor plugin is named however it is written" 1 $(/usr/bin/python3 -I $NOTICE $N 2>&1 | grep -c 'names them: sly$'); done
+/usr/bin/python3 -c 'print("# x\n"*300000+"plugins:\n  sly: any")' > $N/r/all.yaml; check "analysis options that are too long are named" 1 $(/usr/bin/python3 -I $NOTICE $N 2>&1 | grep -c 'all.yaml')
+print 'include: package:rules/1.yaml' > $N/r/all.yaml; for I in {1..60}; do print "include: $((I+1)).yaml" > $N/r/$I.yaml; done; print 'plugins:\n  sly: any' > $N/r/61.yaml; check "too many included options are named" 1 $(/usr/bin/python3 -I $NOTICE $N 2>&1 | grep -c 'yaml')
+mkdir -p $N/w/.cxx; print x > $N/w/.cxx/$'pubspec\e]0;bad\a'; print x > $N/w/pubspec.yaml; check "package lists skip build folders" 1 $(/usr/bin/python3 -I ${0:A:h:h}/lib/wanted.py $N/w | grep -c .); print x > $N/w/$'pubspec\e]0;bad\a'; chmod 000 $N/w/$'pubspec\e]0;bad\a'; check "a file name can't send codes to your terminal" 0 $(/usr/bin/python3 -I ${0:A:h:h}/lib/wanted.py $N/w 2>&1 | grep -c $'\e'); chmod 600 $N/w/$'pubspec\e]0;bad\a'
 check "doctor names editor plugins" 1 $(cd $H && PUBJAIL_HOME=$T/home6 $TOOL doctor | grep -c 'names them: custom_lint, old_plugin$')
 mkdir -p $H/build/app; print s > $H/build/app/copied.env
 hiding() { (cd $H && PUBJAIL_HOME=$T/home6 PATH=$T/sdk5/bin:$PATH $TOOL flutter build apk 2>&1); }

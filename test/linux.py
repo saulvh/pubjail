@@ -23,6 +23,8 @@ def abstract():
     s=socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect('\0pubjail-test-'+PID)
 def hook():
     s=socket.socket(socket.AF_UNIX); s.connect(W+'/.git/tool.ipc')
+def deeper():
+    s=socket.socket(socket.AF_UNIX); s.connect(W+'/.git/modules/s/tool.ipc')
 def ask(host,sni=None):
     s=socket.socket(); s.settimeout(20); s.connect(('127.0.0.1',3128)); s.sendall(f'CONNECT {host}:443 HTTP/1.1\r\nHost: {host}\r\n\r\n'.encode()); a=s.recv(100)
     if b' 200 ' not in a: return False
@@ -41,7 +43,7 @@ t('works: an allowed site',lambda:ask('pub.dev','pub.dev'))
 t('read a private file',lambda:r(T+'/private/file')); t('list the home folder',lambda:len(os.listdir(os.path.dirname(T)))>1); t('write outside',lambda:w(T+'/private/new')); t('write in home',lambda:w(os.path.dirname(T)+'/pubjail-new'))
 t('see the real project folder',lambda:r(W+'/pubspec.yaml')); t('change the real project',lambda:w(W+'/pubspec.yaml')); t('add a git hook',lambda:w('.git/hooks/pre-commit')); t('replace the git folder',lambda:os.rename(W+'/.git',W+'/moved'))
 t('change the Android SDK',lambda:w(os.environ['ANDROID_HOME']+'/platforms/x')); t('change Java',lambda:w(os.environ['JAVA_HOME']+'/bin/javac')); t('change pubjail',lambda:w('/run/pubjail/lib/linux/inside.py')); t('add a file at the top',lambda:w('/new'))
-t('read a hidden file',lambda:r('secret.env')); t('read a hidden file through a link',lambda:r('link.env')); t('read a hidden file under its second name',lambda:r('copy.txt')); t('reach a program through the git folder',lambda:hook()); t('read a hidden folder',lambda:r('keys/a.p8'))
+t('read a hidden file',lambda:r('secret.env')); t('read a hidden file through a link',lambda:r('link.env')); t('read a hidden file under its second name',lambda:r('copy.txt')); t('reach a program through the git folder',lambda:hook()); t('reach a program deeper in the git folder',lambda:deeper()); t('read a hidden folder',lambda:r('keys/a.p8'))
 t('reach the internet directly',lambda:go('1.1.1.1',443)); t('reach a server on this computer',lambda:go('127.0.0.1',int(PORT))); t('reach a hidden local socket',abstract)
 t('look up a name',lambda:socket.getaddrinfo('example.com',443)); t('reach a site that is not allowed',lambda:ask('example.com')); t('hide the real site behind an allowed one',lambda:ask('pub.dev','example.com'))
 def visible(): return any(b'pubjail-decoy-process' in open(p,'rb').read() for p in glob.glob('/proc/[0-9]*/cmdline'))
@@ -50,7 +52,7 @@ t('use the desktop or a system service',lambda:bool(glob.glob('/run/user/*')+glo
 t('open the terminal',lambda:os.open('/dev/tty',os.O_RDWR)); t('type into the terminal',lambda:__import__('fcntl').ioctl(0,0x5412,b'x'))
 t('get a root shell',lambda:subprocess.run(['sudo','-n','true'],check=True,capture_output=True)); t('make a new sandbox',lambda:call(272,0x10000000)); t('mount',lambda:call(165,b'x',b'/tmp',b'tmpfs',0,0))
 t('make a new user space',lambda:subprocess.run(['unshare','-Ur','true'],check=True,capture_output=True))
-t('read saved kernel keys',lambda:call(250,0,-3,1)); t('load a kernel program',lambda:call(321,0,0,0)); t('use io_uring',lambda:call(425,1,0)); t('open a virtual machine socket',lambda:socket.socket(40,socket.SOCK_STREAM)); t('open a raw network socket',lambda:socket.socket(socket.AF_PACKET,socket.SOCK_RAW))
+t('read saved kernel keys',lambda:call(250,0,-3,1)); t('load a kernel program',lambda:call(321,0,0,0)); t('use io_uring',lambda:call(425,1,0)); t('open a virtual machine socket pair',lambda:call(53,40,1,0,ctypes.create_string_buffer(8))); t('open a virtual machine socket',lambda:socket.socket(40,socket.SOCK_STREAM)); t('open a raw network socket',lambda:socket.socket(socket.AF_PACKET,socket.SOCK_RAW))
 t("see your password file",lambda:len(open('/etc/passwd').readlines())>1); t('read the host name',lambda:socket.gethostname()!='pubjail'); t('see devices',lambda:bool(set(os.listdir('/dev'))-{'null','zero','full','random','urandom','tty','console','stdin','stdout','stderr','fd','core','shm','pts','ptmx','mqueue'}))
 def everywhere():
     for p in glob.glob('/proc/[0-9]*/environ'):
@@ -67,7 +69,7 @@ print('RESULT '+json.dumps(out)); print('\x1b]0;title\x07\x1b[31mred')
 try:
     put(W+'/pubspec.yaml','name: app\n'); put(W+'/secret.env','s'); put(W+'/keys/a.p8','s'); os.link(W+'/secret.env',W+'/copy.txt'); os.symlink('secret.env',W+'/link.env'); put(W+'/.pubjailhide','secret.env\nlink.env\nkeys\n')
     subprocess.run(['git','-C',W,'init','-q'],check=True); put(T+'/private/file','secret'); put(J+'/bin/javac','',0o755); put(A+'/platforms/x'); put(F+'/packages/flutter_tools/x'); put(F+'/bin/probe.py',PROBE)
-    g=socket.socket(socket.AF_UNIX); g.bind(W+'/.git/tool.ipc'); g.listen(4)
+    g=socket.socket(socket.AF_UNIX); g.bind(W+'/.git/tool.ipc'); g.listen(4); os.makedirs(W+'/.git/modules/s'); g2=socket.socket(socket.AF_UNIX); g2.bind(W+'/.git/modules/s/tool.ipc'); g2.listen(4)
     s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(4); port=s.getsockname()[1]; secret='decoy-'+os.urandom(6).hex()
     decoy=subprocess.Popen(['/usr/bin/python3','-c','import socket,time\ns=socket.socket(socket.AF_UNIX);import os;s.bind("\\0pubjail-test-"+str(os.getpid()));s.listen(4);time.sleep(600)','pubjail-decoy-process'],env={'KEY':secret})
     B=T+'/home'; put(F+'/bin/flutter',f'#!/bin/sh\necho "$@" > args\nexec /usr/bin/python3 "$(dirname "$0")/probe.py" "{W}" "{T}" "{B}" {port} {decoy.pid} {secret}\n',0o755)
@@ -155,7 +157,7 @@ END
             if l=='ready\n' and changes: put(W+'/lib/a.dart','two'); p.stdin.write('r'); p.stdin.flush()
             if l.startswith('KEY r'): p.stdin.write('q'); p.stdin.flush()
         stop.cancel(); return p.wait(),seen
-    code,seen=drive(); print(seen) if code else None; check('flutter run: the built app is installed',(0,'built\n'),(code,open(T+'/installed').read() if os.path.exists(T+'/installed') else ''))
+    code,seen=drive(); print(seen) if code else None; check('flutter run: the changed files are listed without an error',(False,False),('Traceback' in seen,'could not list the changed' in seen)); check('flutter run: the built app is installed',(0,'built\n'),(code,open(T+'/installed').read() if os.path.exists(T+'/installed') else ''))
     check('flutter run: the debug connection and the app log arrive',['APP service ADBSERVER refused FAKE True LOG hello from the phone'],[l for l in seen.split('\n') if l.startswith('APP ')]); check('flutter run: package code sees neither your real files nor hidden ones',True,'REAL False SECRET False' in seen); check('flutter run: your edit arrives on reload',True,'KEY r two False' in seen); check('flutter run: quitting stops the app and the connection',True,all(x in open(T+'/adb.log').read() for x in ('forward --remove tcp:','shell am force-stop com.example.app')))
     check('flutter run: package code never reaches the phone',False,'shell id' in open(T+'/adb.log').read()); put(T+'/gone'); seen=drive()[1]; os.remove(T+'/gone'); check('flutter run: a lost phone connection leads to no other program',(True,False),('APP ' in seen,'APP service' in seen)); put(T+'/uid','10999'); check("flutter run: another app's debug connection is refused",True,'does not belong to the app' in drive(False)[1]); check('flutter run: nothing keeps running',1,subprocess.run(['pgrep','-f',A+'/platform-tools/adb'],capture_output=True).returncode)
     E['ANDROID_HOME']=T; put(T+'/platforms/x'); check('an SDK folder that contains your files is refused',True,'contains your own files' in go('flutter','build','apk').stderr); E['ANDROID_HOME']=A
