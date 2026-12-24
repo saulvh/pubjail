@@ -100,7 +100,59 @@ try:
         check(f'{n} pubjail stops the build',1,subprocess.run(['pgrep','-fx','sleep 300'],capture_output=True).returncode)
     check('two builds at once are refused',True,'another pubjail build is running' in busy.stderr)
     check('a crash of pubjail stops the proxy',0,int(subprocess.run(['pgrep','-fc',ROOT+'/lib/proxy.py'],capture_output=True,text=True).stdout))
-    check('an unsupported target is refused',1,go('flutter','build','web').returncode); check('flutter run is refused',1,go('flutter','run').returncode); check('other commands are refused',2,go('flutter','doctor').returncode); check('it needs a project',1,go('flutter','build','apk',cwd=T).returncode)
+    check('an unsupported target is refused',1,go('flutter','build','web').returncode); check('flutter run needs adb',1,go('flutter','run').returncode); check('other commands are refused',2,go('flutter','doctor').returncode); check('it needs a project',1,go('flutter','build','apk',cwd=T).returncode)
+    put(A+'/platform-tools/adb',f"""#!/bin/sh
+[ "$1" = -s ] && shift 2
+echo "$*" >> {T}/adb.log
+case "$*" in
+  devices) printf 'List of devices attached\\nphone1\\tdevice\\n' ;;
+  "shell getprop ro.product.cpu.abi") echo x86_64 ;;
+  "shell getprop ro.product.model") echo 'Pixel 9; x' ;;
+  "install "*) cp "$4" {T}/installed; echo Success ;;
+  *resolve-activity*) echo com.example.app/.Main ;;
+  "shell pidof "*) echo 77 ;;
+  *"list packages -U"*) echo "package:com.example.app uid:10123" ;;
+  "shell cat /proc/net/tcp"*) echo "  0: 0100007F:9C40 00000000:0000 0A 00000000:00000000 00:00000000 00000000 $(cat {T}/uid) 0" ;;
+  "forward tcp:0 tcp:40000") echo {port} ;;
+  "logcat -d"*) echo 'The Dart VM service is listening on http://127.0.0.1:40000/abc=/' ;;
+  "logcat -v time"*) echo 'hello from the phone'; exec sleep 200 ;;
+esac
+""",0o755); put(A+'/build-tools/35.0.0/aapt2','#!/bin/sh\necho com.example.app\n',0o755); put(T+'/uid','10123'); put(W+'/lib/a.dart','one'); put(W+'/android/app/build.gradle.kts','applicationId = "com.example.app"\n')
+    def answer():
+        while True:
+            try: c=s.accept()[0]
+            except OSError: return
+            c.sendall(b'service'); c.close()
+    threading.Thread(target=answer,daemon=True).start()
+    put(F+'/bin/flutter',f"""#!/bin/sh
+if [ "$2" = build ]; then mkdir -p build/app/outputs/flutter-apk; echo built > build/app/outputs/flutter-apk/app-debug.apk; exit 0; fi
+[ "$1" = build ] && {{ mkdir -p build/app/outputs/flutter-apk; echo built > build/app/outputs/flutter-apk/app-debug.apk; exit 0; }}
+exec /usr/bin/python3 - 3<&0 <<'END'
+import os,socket,subprocess,time
+def ask(n):
+    try:
+        c=socket.create_connection(('127.0.0.1',n),3); d=c.recv(9); return d.decode()
+    except OSError: return 'refused'
+adb=os.environ['ANDROID_HOME']+'/platform-tools/adb'; time.sleep(1)
+print('APP',ask({port}),'ADBSERVER',ask(5037),'FAKE',subprocess.run([adb,'forward','tcp:0','tcp:1'],capture_output=True,text=True).stdout.strip()=='{port}','LOG',open(os.environ['ANDROID_HOME']+'/../log').read().strip(),flush=True)
+print('DIRECT',os.path.exists('{A}/platform-tools/adb') and subprocess.run(['{A}/platform-tools/adb','shell','id'],capture_output=True).returncode,'REAL',os.path.exists('{W}/lib/a.dart'),'SECRET',os.path.exists('secret.env'),flush=True)
+print('ready',flush=True)
+while d:=os.read(3,9):
+    print('KEY',d.decode().strip(),open('lib/a.dart').read(),os.path.exists('secret.env'),flush=True)
+    if b'q' in d: break
+END
+""",0o755); [os.remove(p) for p in __import__('glob').glob(B+'/flutter-copies/*')]
+    N={**E,'GITHUB_ACTIONS':''}
+    def drive(changes=True):
+        p=subprocess.Popen([TOOL,'flutter','run'],cwd=W,env=N,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True); seen=''; stop=threading.Timer(90,p.kill); stop.start()
+        for l in p.stdout:
+            seen+=l
+            if l=='ready\n' and changes: put(W+'/lib/a.dart','two'); p.stdin.write('r'); p.stdin.flush()
+            if l.startswith('KEY r'): p.stdin.write('q'); p.stdin.flush()
+        stop.cancel(); return p.wait(),seen
+    code,seen=drive(); print(seen) if code else None; check('flutter run: the built app is installed',(0,'built\n'),(code,open(T+'/installed').read() if os.path.exists(T+'/installed') else ''))
+    check('flutter run: the debug connection and the app log arrive',True,'APP service ADBSERVER refused FAKE True LOG hello from the phone' in seen); check('flutter run: package code sees neither your real files nor hidden ones',True,'REAL False SECRET False' in seen); check('flutter run: your edit arrives on reload',True,'KEY r two False' in seen); check('flutter run: quitting stops the app and the connection',True,all(x in open(T+'/adb.log').read() for x in ('forward --remove tcp:','shell am force-stop com.example.app')))
+    check('flutter run: package code never reaches the phone',False,'shell id' in open(T+'/adb.log').read()); put(T+'/uid','10999'); check("flutter run: another app's debug connection is refused",True,'does not belong to the app' in drive(False)[1]); check('flutter run: nothing keeps running',1,subprocess.run(['pgrep','-f',A+'/platform-tools/adb'],capture_output=True).returncode)
     E['ANDROID_HOME']=T; put(T+'/platforms/x'); check('an SDK folder that contains your files is refused',True,'contains your own files' in go('flutter','build','apk').stderr); E['ANDROID_HOME']=A
     check('an output folder outside the project is refused',True,'inside your project' in go('flutter','build','apk','--split-debug-info=../out').stderr)
     go('flutter','build','apk') if not os.path.isdir(X) else None; subprocess.run(['/usr/bin/python3','-c','import os,sys\nos.chdir(sys.argv[1])\nfor i in range(3000): os.mkdir("dddd"); os.chdir("dddd")',X],check=True); os.chmod(X+'/home',0o000); os.chmod(X,0o000); check('clean deletes the build folder',(0,False),(go('clean').returncode,os.path.exists(X))); go('clean','--all'); check('clean --all deletes the rest',False,os.path.exists(B+'/store')); check('the version matches',True,go('--version').stdout.startswith('pubjail '))

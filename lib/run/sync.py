@@ -65,8 +65,8 @@ def sync(reset):
         g=os.path.join(copy,'.git')
         if not os.path.islink(g): remove(g); os.symlink(os.path.join(source,'.git'),g)
     with open(state,'w') as f: json.dump(new,f)
-if not command:
-    sync(True); sys.exit()
+if command in ([],['--changes']):
+    sync(not command); sys.exit()
 signal.signal(signal.SIGINT,signal.SIG_IGN)
 child=subprocess.Popen(command,stdin=subprocess.PIPE,preexec_fn=lambda:signal.signal(signal.SIGINT,signal.SIG_DFL))
 signal.signal(signal.SIGTERM,lambda *a:child.terminate())

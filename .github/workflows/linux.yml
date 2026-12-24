@@ -28,3 +28,28 @@ jobs:
       - run: cd "$HOME/app" && time "$HOME/.local/bin/pubjail" flutter build apk --debug
       - if: always()
         run: grep -hE '^(DENY|ERR)' "$HOME/.pubjail/state/proxy.log" | sort | uniq -c | head -20; ls -l "$HOME"/app/build/app/outputs/flutter-apk
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./
+      - run: git clone -q --depth 1 -b 3.44.0 https://github.com/flutter/flutter.git "$HOME/flutter" && echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+      - run: sudo chmod 666 /dev/kvm
+      - run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "system-images;android-34;default;x86_64" "ndk;$(sed -nE 's/.*ndkVersion: String = "([0-9.]+)".*/\1/p' "$HOME"/flutter/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt)" "cmake;3.22.1" > /dev/null
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n test -k "system-images;android-34;default;x86_64"
+      - run: |
+          nohup "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          flutter create --platforms=android "$HOME/app"
+          timeout 300 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+      - run: cd "$HOME/app" && env -u GITHUB_ACTIONS /usr/bin/python3 -I "$GITHUB_WORKSPACE/test/github/drive.py" pubjail flutter run
+      - run: |
+          cd "$HOME/app" && flutter pub add rhttp && pubjail flutter build apk --debug --target-platform android-x64
+          unzip -l build/app/outputs/flutter-apk/app-debug.apk | grep librhttp.so
+      - if: failure()
+        run: tail -5 "$RUNNER_TEMP/emulator.log"; grep -hE '^(DENY|ERR)' "$HOME/.pubjail/state/proxy.log" | sort | uniq -c | head -20
