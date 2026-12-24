@@ -187,7 +187,7 @@ jobs:
 **What it protects during the build**
 - Keys and passwords in the environment, in the home folder and in the runner's temporary folder can't be read.
 - A build can't become administrator, or add variables and programs to later steps. Text that it prints can't give GitHub commands.
-- If pubjail finds an access token in `.git`, or a sign-in file from Google's `auth` action, it stops before the build.
+- If pubjail finds an access token in a `.git` folder in the project, or a sign-in file from Google's `auth` action, it stops before the build.
 
 **What it doesn't protect**
 - **Other steps.** `flutter pub get`, `flutter test`, `dart run` or Gradle without pubjail run package code with everything that step can reach. After a build, treat the project folder as changed by packages, and don't run its code in the step that has your keys.
@@ -275,7 +275,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **`pubjail flutter run` on an iPhone** was tested on one iPhone 15 Pro with iOS 27.2.1, over Wi-Fi, with one new app. Install, logs, an edit with hot reload, hot restart and quit worked. The start took about 80 s.
 - **GitHub Actions:** on every push, the action builds an app with planted code that looks for a dummy key, on Ubuntu (Android) and Mac (Android and iPhone). The signing example above is tested on Ubuntu.
 - **Linux:** GitHub's Ubuntu 24.04 machines run 82 checks and build a new Flutter 3.44.0 app on every push. No other Linux version was tested.
-- **`make test`** on a Mac runs 341 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
+- **`make test`** on a Mac runs 344 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
 

@@ -12,7 +12,7 @@
 
 - New action: `uses: saulvh/pubjail@v0.6.0` installs pubjail on GitHub's Ubuntu and Mac machines. The README shows how to build without keys and sign afterwards.
 - Text printed by a build, and file names chosen by a package, can't give commands to GitHub.
-- pubjail stops on GitHub when it finds an access token in `.git`, or a saved Google sign-in in the project.
+- pubjail stops on GitHub when it finds an access token in a `.git` folder in the project, or a saved Google sign-in in the project.
 
 **Also**
 

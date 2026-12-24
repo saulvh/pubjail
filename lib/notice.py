@@ -90,7 +90,15 @@ def saved_in(path):
         if key.startswith('http.') and key.endswith('extraheader') and value or key.startswith('credential.') and 'password=' in value.lower(): return True
     return False
 def tokens():
-    base=os.path.join(project,'.git'); found=[]
+    found=logins(os.path.join(project,'.git'))
+    for d,ds,_ in os.walk(project):
+        r=os.path.relpath(d,project); ds[:]=[n for n in ds if os.path.normpath(os.path.join(r,n)) not in hidden]
+        if '.git' in ds:
+            ds.remove('.git')
+            if d!=project: found+=logins(os.path.join(d,'.git'))
+    return found
+def logins(base):
+    found=[]
     if os.path.islink(base) or not os.path.isdir(base): return found
     for d,ds,fs in os.walk(base):
         top='HEAD' in fs or d==base
@@ -105,7 +113,7 @@ def tokens():
 GITHUB=os.environ.get('GITHUB_ACTIONS')=='true'
 if token:=tokens():
     print(f'pubjail: WARNING: a password or access token is saved in {show(token)}, and package code can read it')
-    if GITHUB: sys.exit('pubjail: stopped before the build. Set persist-credentials: false in your checkout step, or use actions/checkout v6 or newer')
+    if GITHUB: sys.exit('pubjail: stopped before the build. Set persist-credentials: false in every checkout step, or use actions/checkout v6 or newer')
 if GITHUB and (google:=[n for n in secret if like(os.path.basename(n),('gha-creds-*.json',))]): sys.exit(f'pubjail: stopped before the build, because package code could read the Google sign-in saved in {show(google)}. Run that sign-in step after the build')
 if secret: print(f'pubjail: package code can read these secret files in your project: {show(secret)}. To hide one, add it to .pubjailhide')
 if hidden and os.path.lexists(os.path.join(project,'.git')):
