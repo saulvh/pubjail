@@ -27,7 +27,7 @@
 (deny sysctl-read (with no-report) (sysctl-name-prefix "kern.proc") (sysctl-name-prefix "net.local.") (sysctl-name-prefix "net.inet.") (sysctl-name-prefix "net.inet6."))
 (allow ipc-posix-shm* (ipc-posix-name-prefix "apple.sim.") (ipc-posix-name-prefix "sim.not.") (ipc-posix-name-prefix "/FBW") (ipc-posix-name-prefix "/com.apple.chrono.") (ipc-posix-name-prefix "/runningboard/"))
 (allow iokit-get-properties)
-(deny iokit-get-properties (with no-report) (iokit-property "IOPlatformSerialNumber") (iokit-property "IOPlatformUUID"))
+(deny iokit-get-properties (with no-report) (iokit-property "IOPlatformSerialNumber") (iokit-property "IOPlatformUUID") (iokit-property "SerialNumber") (iokit-property "Serial Number") (iokit-property "IOMACAddress") (iokit-property "IOConsoleUsers") (iokit-property "HIDIdleTime") (iokit-property "DisplayAttributes"))
 (allow iokit-open (iokit-user-client-class "RootDomainUserClient"))
 (allow system-socket system-info system-necp-client-action)
 (allow network-bind network-inbound (local ip (string-append "localhost:" (param "PORT"))))

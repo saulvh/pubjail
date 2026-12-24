@@ -36,6 +36,7 @@ run_cleanup() {
   [[ -n $TTY ]] && stty $TTY <&0 2>/dev/null
   if [[ -n $IPHONE ]]; then
     [[ -n $LOG_PID ]] && kill $LOG_PID 2>/dev/null && wait $LOG_PID 2>/dev/null
+    [[ ! -f $STATE/simulator ]] || /usr/bin/python3 -I $ROOT/lib/run/simulator.py clear $STATE || print -u2 -r -- "pubjail: the simulator is still there; run pubjail clean"
     rm -rf $STATE/phone $STATE/phone.json; return
   fi
   [[ -n $LOG_PID ]] && kill $LOG_PID 2>/dev/null

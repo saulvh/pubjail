@@ -1,9 +1,9 @@
-import ctypes,glob,json,os,pty,random,re,select,shutil,signal,socket,subprocess,sys,threading,time
+import ctypes,glob,json,os,plistlib,pty,random,re,select,shutil,signal,socket,subprocess,sys,threading,time
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); import phone
 from phone import fail
 HERE=os.path.dirname(os.path.abspath(__file__)); HOME=os.path.realpath(os.path.expanduser('~')); FOLDER=HOME+'/Library/Developer/CoreSimulator/Devices'
 KEEP={'com.apple.metal.simulator','com.apple.metal.simulator.SpringBoard','com.apple.metal.simulator.backboardd','com.apple.metal.simulator.SBRendererService','com.apple.IOSurface.Remote','com.apple.CoreSimulator.SimFramebufferServer','IndigoHIDRegistrationPort'}
-CLIPBOARD=('com.apple.coredevice.dtpasteboardd','com.apple.coredevice.feature.pasteboard')
+CLIPBOARD=('com.apple.coredevice.dtpasteboardd','com.apple.coredevice.feature.pasteboard'); BRIDGE='com.apple.CoreSimulator.bridge'; OLD_CLIPBOARD='com.apple.CoreSimulator.SimPasteboardInterface'
 ID=re.compile(r'[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')
 def simctl(*c,seconds=120,env={}):
     try: r=subprocess.run(['/usr/bin/xcrun','simctl',*c],stdin=subprocess.DEVNULL,capture_output=True,text=True,errors='replace',timeout=seconds,env={'PATH':'/usr/bin:/bin:/usr/sbin:/sbin','HOME':HOME,'LANG':'en_US.UTF-8',**env})
@@ -49,38 +49,30 @@ def programs(udid):
 def compiler(out,*c):
     r=phone.run('/usr/bin/xcrun',*c,'-o',out,text=True)
     if r.returncode: fail("could not prepare the simulator's sandbox: "+last(r.stderr.strip()))
-def stop(udid):
-    place=os.path.join(FOLDER,udid,'data').encode(); f=ctypes.CDLL(None).sandbox_check; f.argtypes=[ctypes.c_int,ctypes.c_char_p,ctypes.c_int]; mine=lambda p:locked(p,'/Users') and f(p,b'file-write-data',1|0x40000000,ctypes.c_char_p(place+b'/pubjail'))==0
-    clean=0; end=time.monotonic()+15
-    while time.monotonic()<end:
-        every=[int(x) for x in subprocess.run(['/bin/ps','-axo','pid='],capture_output=True,text=True).stdout.split()]; found=[p for p in every if p>1 and mine(p)]
-        for p in found:
-            try: os.kill(p,signal.SIGKILL)
-            except OSError: pass
-        clean=0 if found else clean+1
-        if clean==3: return True
-        time.sleep(.05)
-    return False
+def stop(udid): return subprocess.run(['/usr/bin/python3','-I',os.path.join(os.path.dirname(HERE),'stop.py'),os.path.join(FOLDER,udid,'data')],stdin=subprocess.DEVNULL).returncode==0
 def erase(path):
-    if os.path.islink(path): os.unlink(path); return
-    for c in (['/bin/rm','-rf'],['/bin/chmod','-RNP'],['/usr/bin/chflags','-RP','nouchg,nouappnd'],['/bin/chmod','-RP','u+rwx'],['/bin/rm','-rf']):
-        if os.path.lexists(path): phone.run(*c,path)
+    steps='for i in 1 2 3 4 5 6; do /bin/rm -rf "$1" 2>/dev/null; [ -e "$1" ] || [ -L "$1" ] || exit 0; /usr/bin/find -P "$1" -type l -exec /bin/chmod -h -N {} + 2>/dev/null; /usr/bin/find -P "$1" ! -type l -exec /bin/chmod -N {} + 2>/dev/null; /usr/bin/find -P "$1" -exec /usr/bin/chflags -h nouchg,nouappnd {} + 2>/dev/null; /usr/bin/find -P "$1" ! -type l -exec /bin/chmod -N {} + 2>/dev/null; /usr/bin/find -P "$1" ! -type l -exec /bin/chmod u+rwx {} + 2>/dev/null; done; exit 1'
+    return phone.run('/usr/bin/sandbox-exec','-D','TARGET='+path,'-f',os.path.join(os.path.dirname(HERE),'clean.sb'),'/bin/sh','-c',steps,'sh',path).returncode==0
+def warn(m): print('pubjail: WARNING: '+m,file=sys.stderr,flush=True)
 def clear(note):
     try:
         with open(note) as f: old=f.read().split()
-    except OSError: return
-    for u in old:
-        if not ID.fullmatch(u): continue
-        if not stop(u): fail('a program in the last simulator could not be stopped')
+    except (OSError,ValueError): old=['?'] if os.path.lexists(note) else None
+    if old is None: return
+    if not old or not all(ID.fullmatch(u) for u in old): warn('the note about the last simulator is damaged. If a simulator named "pubjail iPhone ..." is left, delete it in Xcode and do not start it: outside pubjail it is not locked')
+    for u in (u for u in old if ID.fullmatch(u)):
+        place=os.path.join(FOLDER,u); stopped=stop(u)
         for p in ('data/tmp','data'):
-            if os.path.islink(os.path.join(FOLDER,u,p)): os.unlink(os.path.join(FOLDER,u,p))
+            if os.path.islink(os.path.join(place,p)): os.unlink(os.path.join(place,p))
         for n in range(3):
             simctl('shutdown',u); simctl('delete',u); code,text=simctl('list','devices')
             if not code and u not in text: break
-            erase(os.path.join(FOLDER,u,'data')); time.sleep(1)
+            erase(os.path.join(place,'data')); time.sleep(1)
         else: fail(f'the simulator {u} could not be deleted. Delete it in Xcode, and do not start it: outside pubjail it is not locked')
-        for p in (f'{HOME}/Library/Logs/CoreSimulator/{u}','/private/var/tmp/com.apple.CoreSimulator.SimDevice.'+u): erase(p)
-    os.remove(note)
+        if not stopped and not stop(u): warn('a program from the simulator is still running, inside its sandbox')
+        for p in (f'{HOME}/Library/Logs/CoreSimulator/{u}','/private/var/tmp/com.apple.CoreSimulator.SimDevice.'+u):
+            if os.path.lexists(p) and not erase(p): warn(f'could not delete {p}')
+    if os.path.lexists(note): os.remove(note)
 class Simulator:
     def __init__(self,kind,runtime,state): self.kind,self.runtime,self.state=kind,runtime,state; self.note=os.path.join(state,'simulator'); self.udid=None; self.holder=None; self.over=False
     def close(self,*_):
@@ -106,9 +98,18 @@ class Simulator:
         if code: fail('the simulator did not finish starting: '+last(text))
         self.check()
         simctl('spawn',u,'launchctl','bootout',f'user/{os.getuid()}/{CLIPBOARD[0]}',seconds=30)
-        shut=host(u)-KEEP|{CLIPBOARD[1],'com.apple.CoreSimulator.host.bootstrap_port'}
+        given=os.path.join(device,'bridge.plist'); domain=f'user/{os.getuid()}'
+        try:
+            with open(os.path.join(device,'data/Library/LaunchDaemons',BRIDGE+'.plist'),'rb') as f: bridge=plistlib.load(f)
+            del bridge['MachServices'][OLD_CLIPBOARD]
+            with open(given,'wb') as f: plistlib.dump(bridge,f)
+        except (OSError,ValueError,KeyError,TypeError,plistlib.InvalidFileException): fail("could not close the simulator's clipboard, so the app was not installed")
+        if simctl('spawn',u,'launchctl','bootout',f'{domain}/{BRIDGE}',seconds=30)[0]: fail("could not close the simulator's clipboard, so the app was not installed")
+        shut=host(u)-KEEP|{CLIPBOARD[1],OLD_CLIPBOARD,'com.apple.CoreSimulator.host.bootstrap_port'}
         self.holder=subprocess.Popen([hold,phone.run('/usr/bin/xcode-select','-p',text=True).stdout.strip(),u,*sorted(shut)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,start_new_session=True)
         if not select.select([self.holder.stdout],[],[],60)[0] or self.holder.stdout.readline().strip()!='ready': fail("could not close the simulator's connections to your Mac, so the app was not installed")
+        code,text=simctl('spawn',u,'launchctl','bootstrap',domain,given,seconds=30)
+        if code: fail('the simulator did not restart its helper: '+last(text))
     def check(self):
         first,every=programs(self.udid)
         if len(first)!=1 or len(every)<20 or not all(locked(p,'/Users') for p in every if alive(p)): fail("the simulator is not in pubjail's sandbox, so the app was not installed")

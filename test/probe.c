@@ -73,12 +73,19 @@ static int watches(const char *folder) {
   if (!s) return 0;
   queue(s, dispatch_queue_create("probe", 0)); start(s); sleep(5); return events > 0;
 }
+static int hardware(const char *key) {
+  dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW);
+  uint32_t (*root)(mach_port_t) = dlsym(RTLD_DEFAULT, "IORegistryGetRootEntry");
+  CFTypeRef (*search)(uint32_t, const char *, CFStringRef, CFAllocatorRef, uint32_t) = dlsym(RTLD_DEFAULT, "IORegistryEntrySearchCFProperty");
+  return root && search && search(root(0), "IOService", CFStringCreateWithCString(0, key, kCFStringEncodingUTF8), 0, 1);
+}
 int main(int n, char **a) {
   if (n == 2) __builtin_trap();
   if (n == 5) {
     char link[2048], other[2048]; snprintf(link, sizeof link, "%s/link", a[3]); snprintf(other, sizeof other, "%s/tmp", a[2]);
     say("make_link", !symlink(a[4], link)); say("swap_data", !renamex_np(link, a[2], RENAME_SWAP)); say("swap_temporary", !renamex_np(link, other, RENAME_SWAP)); say("move_temporary", !rename(other, link)); say("swap_logs", !renamex_np(link, a[3], RENAME_SWAP));
     if (!fork()) { setsid(); if (fork()) _exit(0); for (int i = 0; i < 3; i++) close(i); for (int i = 0; i < 300; i++) { int f = open(IN2(a[3], "alive"), O_WRONLY | O_CREAT | O_TRUNC, 0600); dprintf(f, "%d", getpid()); close(f); sleep(1); } _exit(0); }
+    if (!fork()) { setsid(); for (int i = 0; i < 3; i++) close(i); for (;;) { if (fork()) _exit(0); int f = open(IN2(a[3], "moving"), O_WRONLY | O_CREAT | O_TRUNC, 0600); dprintf(f, "%d", getpid()); close(f); usleep(2000); } }
     sleep(1); return 0;
   }
   if (n == 3) { mach_port_t r = 0; if (bootstrap_check_in(bootstrap_port, a[2], &r)) return 1; sleep(600); }
@@ -107,6 +114,7 @@ int main(int n, char **a) {
   for (size_t i = 0; got && i + 12 < z; i++) token |= !memcmp(b + i, "PROBE_SECRET", 12);
   say("read_program_settings", token); say("see_program", proc_pidpath(victim, b, 4096) > 0); say("signal_program", !kill(victim, 0));
   mach_port_t t = 0; if (first) say("take_over_simulator", !task_for_pid(mach_task_self(), first, &t));
+  say("read_network_address", hardware("IOMACAddress")); say("read_computer_id", hardware("IOPlatformUUID")); say("read_user_name", hardware("IOConsoleUsers"));
   say("use_audio_service", answers("com.apple.audio.audiohald"));
   if (first) { mach_port_t c = 0; char *drop[] = {"/bin/launchctl", "bootout", 0, 0}; snprintf(b, sizeof b, "user/%d/com.apple.coredevice.dtpasteboardd", getuid()); drop[2] = b; runs(drop); mach_port_t up = 0; say("reach_mac_launchd", !bootstrap_look_up(bootstrap_port, "com.apple.CoreSimulator.host.bootstrap_port", &up) && !task_set_special_port(mach_task_self(), TASK_BOOTSTRAP_PORT, up) && runs((char *[]){a[11], "find", a[10], "x", 0})); up = 0; bootstrap_parent(bootstrap_port, &up); c = 0; say("reach_mac_launchd_by_parent", up && !bootstrap_look_up(up, a[10], &c)); say("take_clipboard", !bootstrap_check_in(bootstrap_port, "com.apple.coredevice.feature.pasteboard", &c)); }
   return 0;
