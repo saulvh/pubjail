@@ -15,7 +15,7 @@ static void stop(void) {
 }
 static volatile time_t seen;
 static void *watch(void *x) {
-  for (;; usleep(200000)) if (time(0) - seen > 3) { stop(); _exit(7); }
+  for (;; usleep(200000)) if (time(0) - seen > 3) { stop(); _exit(9); }
 }
 static void *refuse(void *x) {
   static union { mach_msg_header_t head; char bytes[1 << 20]; } m;

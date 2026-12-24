@@ -162,6 +162,7 @@ class Simulator:
         if len(first)!=1 or len(every)<20 or not all(locked(p,'/Users') for p in every if alive(p)): fail("the simulator is not in pubjail's sandbox, so the app was not installed")
     def broken(self):
         if self.holder.poll()==7: fail('a program in the simulator tried to take over a closed connection to your Mac, so the simulator was stopped')
+        if self.holder.poll()==9: fail('the simulator did not answer for more than 3 seconds, so pubjail stopped it. This can happen when your Mac is very busy')
     def start(self,app,bundle,ready):
         u=self.udid; place=os.path.join(FOLDER,u,'incoming'); os.makedirs(place); inside=os.path.join(place,'App.app'); shutil.copytree(app,inside,symlinks=True)
         code,text=simctl('install',u,inside,seconds=300)

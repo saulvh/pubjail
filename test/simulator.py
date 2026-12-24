@@ -32,17 +32,24 @@ try:
         with open(taker+'/Info.plist','wb') as f: plistlib.dump({'CFBundleIdentifier':front,'CFBundleExecutable':'taker','CFBundleName':'taker','CFBundlePackageType':'XPC!','CFBundleVersion':'1','CFBundleShortVersionString':'1','XPCService':{'ServiceType':'Application','_AdditionalSubServices':{back:True},'_AdditionalServices':{f'com.example.control{i}':True}}},f)
         simulator.simctl('spawn',sim.udid,'launchctl','bootstrap',f'user/{os.getuid()}',taker,seconds=30)
     time.sleep(2); owned=[n for n,h in zip(names,halves) if re.search(r'"'+re.escape(n)+r'"',simulator.simctl('spawn',sim.udid,'launchctl','print',f'user/{os.getuid()}/{h[0]}',seconds=30)[1])]
-    given=[subprocess.run(['/usr/bin/xcrun','simctl',c,sim.udid],input=b'dummy',capture_output=True,timeout=60) for c in ('pbcopy','pbpaste')*5]
-    taken=[]; developer=subprocess.run(['/usr/bin/xcode-select','-p'],capture_output=True,text=True).stdout.strip()
-    for i in range(300):
-        if {l for l in taken if 'ARRIVED id 10' in l}>={'ARRIVED id 102','ARRIVED id 103'}: break
-        if i%60==0:
-            try: sent=subprocess.run([T+'/sender',developer,sim.udid,*names],capture_output=True,text=True,timeout=60); print('note  control messages:',sent.returncode,sent.stdout.strip(),sent.stderr.strip()[-200:],flush=True)
-            except subprocess.TimeoutExpired: print('note  control messages: no answer',flush=True)
-        time.sleep(1)
-        if os.path.exists(data+'/taken'):
-            with open(data+'/taken') as f: taken=f.read().split('\n')
-    check('simulator: a program that owns the clipboard names gets nothing from your Mac '+' '.join(owned+taken),len(owned)==2 and {l for l in taken if 'ARRIVED' in l}=={'ARRIVED id 102','ARRIVED id 103'})
+    developer=subprocess.run(['/usr/bin/xcode-select','-p'],capture_output=True,text=True).stdout.strip()
+    def heard():
+        try:
+            with open(data+'/taken') as f: return f.read().split('\n')
+        except OSError: return []
+    def listening(before):
+        for i in range(4):
+            try: subprocess.run([T+'/sender',developer,sim.udid,*names],capture_output=True,timeout=60)
+            except subprocess.TimeoutExpired: pass
+            for _ in range(150):
+                missing=[k for k in (0,1) if heard().count(f'ARRIVED id 10{k+2}')<=before.count(f'ARRIVED id 10{k+2}')]
+                if not missing: return True
+                time.sleep(1)
+            for k in missing: simulator.simctl('spawn',sim.udid,'launchctl','kickstart','-k',f'user/{os.getuid()}/{halves[k][0]}',seconds=60)
+        return False
+    ready=listening([]); given=[subprocess.run(['/usr/bin/xcrun','simctl',c,sim.udid],input=b'dummy',capture_output=True,timeout=60) for c in ('pbcopy','pbpaste')*5]; still=listening(heard()); taken=heard(); first=simulator.programs(sim.udid)[0]
+    if not (ready and still): print('note  watchdog:',sim.holder.poll(),'main program:',bool(first) and simulator.alive(first[0]),flush=True)
+    check('simulator: a program that owns the clipboard names gets nothing from your Mac '+' '.join(owned+taken),ready and still and len(owned)==2 and {l for l in taken if 'ARRIVED' in l}=={'ARRIVED id 102','ARRIVED id 103'})
     check('simulator: the clipboard cannot be sent in or read',all(r.returncode for r in given) and not any(b'dummy' in r.stdout for r in given))
     left=simulator.host(sim.udid)-{'com.apple.metal.simulator','com.apple.metal.simulator.SpringBoard','com.apple.metal.simulator.backboardd','com.apple.metal.simulator.SBRendererService','com.apple.IOSurface.Remote','IndigoHIDRegistrationPort'}-set(sim.holder.args[4:])-set(names); check('simulator: no other connection to your Mac is open '+' '.join(left),not left)
     reports=os.path.expanduser('~/Library/Logs/DiagnosticReports'); quiet=place+'/pubjail-crash-test'; shutil.copy(place+'/inside',quiet)
@@ -82,7 +89,7 @@ try:
     check('simulator: it keeps running when nothing is wrong',calm)
     os.kill(first,signal.SIGSTOP); began=time.monotonic(); ended=0
     while time.monotonic()-began<15 and (sim.holder.poll() is None or simulator.alive(first)): time.sleep(.1)
-    check('simulator: it is stopped when its main program no longer answers',sim.holder.poll()==7 and not simulator.alive(first)); sim.close()
+    check('simulator: it is stopped when its main program no longer answers',sim.holder.poll()==9 and not simulator.alive(first)); sim.close()
     shutil.rmtree(T+'/work'); os.makedirs(T+'/work'); sim=simulator.Simulator(*simulator.choose(''),T+'/state'); sim.boot(T+'/work'); udid=sim.udid; inside=simulator.programs(udid)[1]; began=len(inside); sim.holder.stdin.close(); end=time.monotonic()+15
     while time.monotonic()<end and any(simulator.alive(p) for p in inside): time.sleep(.2)
     left=len([p for p in inside if simulator.alive(p)]); check(f'simulator: it stops when pubjail is killed ({began}, then {left})',began>50 and not left); open(T+'/state/simulator','w').close(); sim.close(); check('simulator: it is deleted even when the note about it is empty',udid not in simulator.simctl('list','devices')[1])
