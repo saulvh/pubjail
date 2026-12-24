@@ -20,7 +20,7 @@ def probe(command,first,mac=''):
     r=subprocess.run([*command,F,str(port),str(other),lan,f'/.vol/{st.st_dev}/{st.st_ino}',os.ttyname(s),str(victim.pid),str(first),'/'+shared,service,mac],stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=120); return dict(l.split('=',1) for l in r.stdout.split('\n') if '=' in l)
 sim=None; helper=victim
 try:
-    service=f'com.apple.lsd.pubjail{os.getpid()}'; helper=subprocess.Popen([T+'/mac','offer',service]); time.sleep(1); free_run=probe([T+'/mac'],0); check('simulator: without the sandbox, every probe gets through '+' '.join(k for k,v in free_run.items() if v!='yes'),len(free_run)==31 and set(free_run.values())=={'yes'})
+    service=f'com.apple.lsd.pubjail{os.getpid()}'; helper=subprocess.Popen([T+'/mac','offer',service]); time.sleep(1); free_run=probe([T+'/mac'],0); check('simulator: without the sandbox, every probe gets through '+' '.join(k for k,v in free_run.items() if v!='yes'),len(free_run)==32 and set(free_run.values())=={'yes'})
     os.makedirs(T+'/state'); os.makedirs(T+'/work'); sim=simulator.Simulator(*simulator.choose(''),T+'/state'); sim.boot(T+'/work')
     place=os.path.join(simulator.FOLDER,sim.udid,'incoming'); os.makedirs(place); shutil.copy(T+'/inside',place); shutil.copy(T+'/mac',place); first=simulator.programs(sim.udid)[0][0]
     r=probe(['/usr/bin/xcrun','simctl','spawn',sim.udid,place+'/inside'],first,place+'/mac')
@@ -42,8 +42,13 @@ try:
     names={p:subprocess.run(['/bin/ps','-o','command=','-p',str(p)],capture_output=True,text=True).stdout for p in hit-inside}; strange=[c.strip()[:80] for c in names.values() if c.strip() and 'SimulatorRuntime' not in c and udid not in c]
     check('simulator: only its own programs are chosen to be stopped '+str(strange),len(hit)>50 and not strange)
     subprocess.run(['/bin/mkdir','-p',F+'/rule']); subprocess.run(['/bin/chmod','+a','everyone deny delete',F+'/rule']); os.symlink(F+'/rule',logs+'/trap'); subprocess.run(['/bin/chmod','-h','+a','everyone deny delete',logs+'/trap']); os.mkdir(logs+'/kept'); open(logs+'/kept/file','w').close(); os.chflags(logs+'/kept/file',2); seen=simulator.alive(hidden) and os.path.exists(logs+'/moving')
+    for base in (logs,data):
+        here=os.open(base,os.O_RDONLY)
+        for _ in range(8): os.mkdir('d'*200,dir_fd=here); below=os.open('d'*200,os.O_RDONLY,dir_fd=here); os.close(here); here=below
+        os.fchdir(here); open('locked','w').close(); os.chflags('locked',2); os.symlink('locked','link'); subprocess.run(['/bin/chmod','-h','+a','everyone deny delete','link']); os.chdir('/'); os.close(here)
     stopped=[]; [signal.signal(n,lambda *_:stopped.append(1)) for n in (signal.SIGTERM,signal.SIGINT)]; began=len([p for p in inside if simulator.alive(p)]); quick=simulator.stop(udid); left=len([p for p in inside if simulator.alive(p)]); check(f'simulator: every program is stopped before the clean-up ({began}, then {left})',began>50 and quick and not left); threading.Timer(.4,os.kill,[os.getpid(),signal.SIGTERM]).start(); sim.close()
     check('simulator: it is deleted afterwards, also when it is stopped twice',udid not in simulator.simctl('list','devices')[1] and not os.path.exists(T+'/state/simulator') and not stopped)
+    trash=os.path.join(subprocess.run(['/usr/bin/getconf','DARWIN_USER_TEMP_DIR'],capture_output=True,text=True).stdout.strip(),'Deleting-'+udid); [time.sleep(1) for _ in range(20) if os.path.lexists(trash)]; check('simulator: locked and deeply nested files are deleted too',not os.path.lexists(trash) and not os.path.lexists(place2))
     time.sleep(1); check('simulator: hidden programs inside are stopped too',seen and not simulator.alive(hidden) and not subprocess.run(['/usr/bin/pgrep','-f',udid],capture_output=True).stdout); check('simulator: no files stay behind, and linked folders are left alone',not os.path.lexists(logs) and not os.path.lexists('/private/var/tmp/com.apple.CoreSimulator.SimDevice.'+udid) and os.path.exists(F+'/tmp/keep') and os.path.exists(F+'/private') and 'deny delete' in subprocess.run(['/bin/ls','-lde',F+'/rule'],capture_output=True,text=True).stdout); subprocess.run(['/bin/chmod','-N',F+'/rule'])
     with open(T+'/work/rules','wb') as f: f.write(b'x'*64)
     udid=simulator.simctl('create','pubjail test',sim.kind['identifier'],sim.runtime['identifier'])[1].split('\n')[-1]

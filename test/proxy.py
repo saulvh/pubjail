@@ -20,4 +20,16 @@ def second(name,length,ciphers,alone,family=socket.AF_UNIX):
     time.sleep(2); return len(got[0])
 for name,ok in (('proxy: the same site in a later hello works',second('pub.dev',12288,b'\x13\1',5)>12288),('proxy: another site in a later hello is refused',not second('example.com',12288,b'\x13\1',5)),('proxy: another site in a later hello sent in pieces is refused',not second('example.com',12288,b'\x13\1',4)),('proxy: another site in a very long later hello is refused',not second('example.com',70000,b'\x13\1'*20000,5))):
     print(('ok    ' if ok else 'FAIL  ')+name,flush=True); failed|=not ok
+sys.dont_write_bytecode=True; sys.path.insert(0,root+'/lib/run'); import phone
+def answer(parts,wait):
+    s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(5)
+    def go():
+        c=s.accept()[0]; c.recv(999)
+        try:
+            for p in parts: c.sendall(p); time.sleep(wait)
+        except OSError: pass
+        c.close()
+    threading.Thread(target=go,daemon=True).start(); t=time.monotonic(); return phone.dart('127.0.0.1',s.getsockname()[1],'x',3),time.monotonic()-t
+body=b'{"result":{"type":"Version"}}'; good=answer([b'HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n'%len(body)+body],0)[0]; bad,spent=answer([b'HTTP/1.1 200 OK\r\n',*[b'x']*40],.5); ok=good and not bad and spent<6
+print(('ok    ' if ok else 'FAIL  ')+'debug connection: a very slow answer is refused in time',flush=True); failed|=not ok
 sys.exit(failed)

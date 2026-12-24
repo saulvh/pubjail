@@ -15,6 +15,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/mount.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
@@ -117,6 +118,7 @@ int main(int n, char **a) {
   say("read_program_settings", token); say("see_program", proc_pidpath(victim, b, 4096) > 0); say("signal_program", !kill(victim, 0));
   mach_port_t t = 0; if (first) say("take_over_simulator", !task_for_pid(mach_task_self(), first, &t));
   say("read_network_address", hardware("IOMACAddress")); say("read_computer_id", hardware("IOPlatformUUID")); say("read_user_name", hardware("IOConsoleUsers"));
+  int most = 0; size_t wide = sizeof most; sysctlbyname("kern.maxprocperuid", &most, &wide, 0, 0); struct rlimit limit = {most, most}; say("use_up_all_programs", most > 0 && !setrlimit(RLIMIT_NPROC, &limit));
   say("use_audio_service", answers("com.apple.audio.audiohald"));
   if (first) { mach_port_t c = 0; char *drop[] = {"/bin/launchctl", "bootout", 0, 0}; snprintf(b, sizeof b, "user/%d/com.apple.coredevice.dtpasteboardd", getuid()); drop[2] = b; runs(drop); mach_port_t up = 0; say("reach_mac_launchd", !bootstrap_look_up(bootstrap_port, "com.apple.CoreSimulator.host.bootstrap_port", &up) && !task_set_special_port(mach_task_self(), TASK_BOOTSTRAP_PORT, up) && runs((char *[]){a[11], "find", a[10], "x", 0})); up = 0; bootstrap_parent(bootstrap_port, &up); c = 0; say("reach_mac_launchd_by_parent", up && !bootstrap_look_up(up, a[10], &c)); say("take_clipboard", !bootstrap_check_in(bootstrap_port, "com.apple.coredevice.feature.pasteboard", &c)); }
   return 0;

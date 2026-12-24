@@ -6,6 +6,8 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
+#include <sys/sysctl.h>
 #include <unistd.h>
 extern int __mac_syscall(const char *, int, void *);
 static void leave(int n) { _exit(128 + n); }
@@ -37,6 +39,11 @@ __attribute__((constructor)) static void guard(void) {
     int f = source ? open(source, O_RDONLY) : -1;
     ssize_t n = f < 0 ? -1 : read(f, rules, sizeof rules);
     struct { const void *data; uint64_t size, rest[6]; } p = {rules, (uint64_t)n, {0}};
+    int most = 0; size_t wide = sizeof most; struct rlimit limit;
+    if (sysctlbyname("kern.maxprocperuid", &most, &wide, 0, 0) || getrlimit(RLIMIT_NPROC, &limit)) _exit(97);
+    if (limit.rlim_cur < (rlim_t)most) most = (int)limit.rlim_cur;
+    if (most > 1000) limit.rlim_cur = limit.rlim_max = (rlim_t)most - 300;
+    if (setrlimit(RLIMIT_NPROC, &limit)) _exit(97);
     if (n <= 0 || n == sizeof rules || __mac_syscall("Sandbox", 0, &p)) _exit(97);
     close(f);
     catch_crashes();

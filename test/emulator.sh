@@ -9,8 +9,10 @@ U=$("$ADB" -s "$E" shell cmd package list packages -U "$APP" | tr -d '\r' | sed 
 "$ADB" -s "$E" root > /dev/null; sleep 3; "$ADB" -s "$E" wait-for-device; bad=0
 try() { "$ADB" -s "$E" shell "su $1,$1,3003 sh -c 'sleep 1 | nc -w 3 $2 $3 >/dev/null 2>&1 && echo open || echo closed'" | tr -d '\r'; }
 check() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1: $3"; bad=1; fi; }
-check "emulator: another app reaches a dummy server on this computer" open "$(try 19999 10.0.2.2 "$PORT")"
+check "emulator: a program outside the block reaches a dummy server on this computer" open "$(try 2000 10.0.2.2 "$PORT")"
 check "emulator: the app that pubjail started does not" closed "$(try "$U" 10.0.2.2 "$PORT")"
+D=$("$ADB" -s "$E" shell cmd package list packages -U com.android.providers.downloads | tr -d '\r' | sed -n 's/^package:com.android.providers.downloads uid://p' | head -1)
+check "emulator: nor does the download service" closed "$(try "$D" 10.0.2.2 "$PORT")"
 check "emulator: nor adb on this computer" closed "$(try "$U" 10.0.2.2 5037)"
 check "emulator: nor adb in the emulator" closed "$(try "$U" 127.0.0.1 5555)"
 "$ADB" -s "$E" unroot > /dev/null; kill $S; exit $bad
