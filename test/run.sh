@@ -326,7 +326,9 @@ check "a package can't hide its build folder" 1 "$(grep -c '^refused' $T/hide.ou
 LEFT=$(cat $T/home8/boxes/*/project/detached); kill -0 $LEFT 2>/dev/null; check "a detached process was started" 0 $?
 /bin/chmod +a "everyone deny readattr,readsecurity" $T/home8/boxes/*(N/); kill -INT $HIDE; wait $HIDE 2>/dev/null
 kill -0 $LEFT 2>/dev/null; check "an interrupted build leaves no process, even when its folder is hidden" 1 $?; kill -9 $LEFT 2>/dev/null
-(cd $T/hide && PUBJAIL_HOME=$T/home8 PATH=$T/sdk8/bin:$PATH $TOOL clean --all >/dev/null 2>&1); [[ -e $T/home8/boxes ]]; check "clean deletes a hidden build folder" 1 $?
+(cd $T/hide && PUBJAIL_HOME=$T/home8 PATH=$T/sdk8/bin:$PATH $TOOL clean >/dev/null 2>&1); check "clean deletes a hidden build folder" 0 "$(ls $T/home8/boxes | wc -l | tr -d ' ')"
+mkdir -p $T/hidden-sim/a; print x > $T/hidden-sim/a/f; /bin/chmod +a "everyone deny readattr,readsecurity,list,search" $T/hidden-sim
+check "a hidden simulator folder is noticed and deleted" "True True False" "$(/usr/bin/python3 -I -c 'import sys; sys.dont_write_bytecode=True; sys.path.insert(0,sys.argv[1]); import simulator as s; p=sys.argv[2]; print(s.there(p),s.erase(p),s.there(p))' $HERE/../lib/run $T/hidden-sim)"
 mkdir -p $T/sdk7/bin $T/sdk7/packages/flutter_tools; print "#!/bin/sh\n$PY -I reach.py inside . short" > $T/sdk7/bin/flutter; chmod +x $T/sdk7/bin/flutter; R=(); load "$(cd $T/hole && PUBJAIL_HOME=$T/home5 PATH=$T/sdk7/bin:$PATH $TOOL flutter build ios --no-codesign 2>/dev/null)"
 for K in $SERVICES; do check "reach (iPhone build): $K" no ${R[$K]:-missing}; done
 K=$T/again; mkdir -p $K/lib $T/sdk6/bin $T/sdk6/packages/flutter_tools/gradle $T/sdk6/packages/integration_test/android; print 'name: again' > $K/pubspec.yaml; mkdir -p $K/lib/deep; print original > $K/lib/main.dart; print x > $K/lib/deep/x

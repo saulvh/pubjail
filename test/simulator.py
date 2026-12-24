@@ -54,7 +54,7 @@ try:
     subprocess.run(['/usr/bin/xcrun','--sdk','iphonesimulator','clang','-arch','arm64','-arch','x86_64','-mios-simulator-version-min=14.0',os.path.join(root,'test/swap.c'),'-o',app+'/swap'],check=True)
     simulator.simctl('install',sim.udid,app); inside=simulator.simctl('get_app_container',sim.udid,bundle)[1]; simulator.simctl('launch',sim.udid,bundle); time.sleep(30)
     with open(inside+'/result') as f: result=f.read().split('\n')
-    check('simulator: an app cannot get its crashes reported or its files unmarked '+' '.join(result),result==['remove 0','change 0','read 1','clone 0','unmark 0','report 0','swap 1',''])
+    check('simulator: an app cannot get its crashes reported or its files unmarked '+' '.join(result),result==['remove 0','change 0','read 1','clone 0','seen 1','lock 0','unmark 0','report 0','swap 1',''])
     bare=subprocess.run(['/usr/bin/find',inside,'!','-xattrname','com.apple.quarantine'],capture_output=True,text=True).stdout; check('simulator: everything an app writes is marked as downloaded '+bare,not bare and len(os.listdir(inside))>8)
     known=subprocess.run(['/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister','-dump'],capture_output=True).stdout; check('simulator: an app that turns into a Mac program and crashes is not registered on your Mac',scheme.encode() not in known and len(known)>9999 and not [n for n in os.listdir(reports) if 'swap' in n and '-' in n and os.path.getmtime(reports+'/'+n)>begun])
     udid=sim.udid; data=os.path.join(simulator.FOLDER,udid,'data'); logs=f'{simulator.HOME}/Library/Logs/CoreSimulator/{udid}'; os.makedirs(F+'/tmp'); open(F+'/tmp/keep','w').close()

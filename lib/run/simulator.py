@@ -50,14 +50,19 @@ def compiler(out,*c):
     r=phone.run('/usr/bin/xcrun',*c,'-o',out,text=True)
     if r.returncode: fail("could not prepare the simulator's sandbox: "+last(r.stderr.strip()))
 def stop(udid): return subprocess.run(['/usr/bin/python3','-I',os.path.join(os.path.dirname(HERE),'stop.py'),os.path.join(FOLDER,udid,'data')],stdin=subprocess.DEVNULL).returncode==0
+def there(path):
+    try: os.lstat(path)
+    except FileNotFoundError: return False
+    except OSError: pass
+    return True
 def erase(path):
-    steps='for i in 1 2 3 4 5 6; do /bin/rm -rf "$1" 2>/dev/null; [ -e "$1" ] || [ -L "$1" ] || exit 0; /usr/bin/find -P "$1" -type l -execdir /bin/chmod -h -N {} + 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /usr/bin/chflags -R nouchg,nouappnd "$1" 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /bin/chmod -R u+rwx "$1" 2>/dev/null; done; exit 1'
+    steps='for i in 1 2 3 4 5 6; do /bin/rm -rf "$1" 2>/dev/null; /bin/mkdir "$1" 2>/dev/null && exec /bin/rmdir "$1"; /bin/chmod -N "$1" 2>/dev/null; /usr/bin/find -P "$1" -type l -execdir /bin/chmod -h -N {} + 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /usr/bin/chflags -R nouchg,nouappnd "$1" 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /bin/chmod -R u+rwx "$1" 2>/dev/null; done; exit 1'
     return phone.run('/usr/bin/sandbox-exec','-D','TARGET='+path,'-f',os.path.join(os.path.dirname(HERE),'clean.sb'),'/bin/sh','-c',steps,'sh',path).returncode==0
 def warn(m): print('pubjail: WARNING: '+m,file=sys.stderr,flush=True)
 def clear(note):
     try:
         with open(note) as f: old=f.read().split()
-    except (OSError,ValueError): old=['?'] if os.path.lexists(note) else None
+    except (OSError,ValueError): old=['?'] if there(note) else None
     if old is None: return
     if not old or not all(ID.fullmatch(u) for u in old): warn('the note about the last simulator is damaged. If a simulator named "pubjail iPhone ..." is left, delete it in Xcode and do not start it: outside pubjail it is not locked')
     for u in (u for u in old if ID.fullmatch(u)):
@@ -66,15 +71,15 @@ def clear(note):
             if os.path.islink(p): os.unlink(p)
         simctl('shutdown',u); stopped=stop(u) and stopped or stop(u)
         if not stopped: warn('a program from the simulator is still running, inside its sandbox')
-        if os.path.lexists(data) and not erase(data): warn(f'could not delete everything in {data}')
+        if there(data) and not erase(data): warn(f'could not delete everything in {data}')
         for n in range(3):
             simctl('shutdown',u); simctl('delete',u); code,text=simctl('list','devices')
             if not code and u not in text: break
             time.sleep(1)
         else: fail(f'the simulator {u} could not be deleted. Delete it in Xcode, and do not start it: outside pubjail it is not locked')
         for p in (f'{HOME}/Library/Logs/CoreSimulator/{u}','/private/var/tmp/com.apple.CoreSimulator.SimDevice.'+u):
-            if os.path.lexists(p) and not erase(p): warn(f'could not delete {p}')
-    if os.path.lexists(note): os.remove(note)
+            if there(p) and not erase(p): warn(f'could not delete {p}')
+    if there(note): os.remove(note)
 class Simulator:
     def __init__(self,kind,runtime,state): self.kind,self.runtime,self.state=kind,runtime,state; self.note=os.path.join(state,'simulator'); self.udid=None; self.holder=None; self.over=False
     def close(self,*_):

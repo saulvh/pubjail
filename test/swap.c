@@ -41,6 +41,10 @@ int main(void) {
   snprintf(given, sizeof given, "%s/../incoming/swap.app", getenv("SIMULATOR_SHARED_RESOURCES_DIRECTORY"));
   fprintf(out, "read %d\n", !access(given, R_OK));
   fprintf(out, "clone %d\n", !clonefile(given, at("whole"), 0));
+  struct stat now;
+  const char *data = getenv("SIMULATOR_SHARED_RESOURCES_DIRECTORY");
+  int seen = !stat(data, &now), lock = !chmod(data, now.st_mode & 07777) + !chflags(data, now.st_flags);
+  fprintf(out, "seen %d\nlock %d\n", seen, lock);
   struct { uint64_t pid; const char *name; uint64_t none; const char *title, *path; uint64_t rest[3], kind; } mark = {0, "", 0, "", "", {0}, 2};
   fprintf(out, "unmark %d\n", !__mac_syscall("Quarantine", 87, &mark));
   f = open(at("after"), O_WRONLY | O_CREAT, 0755);
