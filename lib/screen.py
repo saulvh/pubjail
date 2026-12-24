@@ -20,7 +20,7 @@ outputs={p.fileno():(t,codecs.getincrementaldecoder('utf-8')('replace')) for p,t
 inputs=[0] if keys else []; terminal=keys and os.isatty(0)
 ended=None
 GITHUB=os.environ.get('GITHUB_ACTIONS')=='true'; held={1:'',2:''}; fresh={0:True,1:True,2:True}
-BLANK='\u115f\u1160\u2800\u3164\uffa0'
+BLANK='\u115f\u1160\u2800\u3164\uffa0\U0001d159'
 def plain(text): return ''.join(' ' if c in BLANK or c.isspace() else c for c in text if unicodedata.category(c) not in ('Mn','Me')).lstrip(' ').casefold()
 def named(text,begins): return '\n'.join('build: '+l.lstrip(' \t'+BLANK) if (i or begins) and plain(l).startswith('pubjail:') else l for i,l in enumerate(text.split('\n')))
 def clean(target,text,last=False):
@@ -31,7 +31,9 @@ def clean(target,text,last=False):
     if not GITHUB:
         if sys.argv[1]=='whole' or not text: return text
         begins=fresh[0] or fresh[target]; start=text.rfind('\n')+1; end=len(text)-len(late); part=plain(text[start:end])
-        if not last and (start or begins) and part and 'pubjail:'.startswith(part) and end-start<1000: end=start
+        if not last and (start or begins) and part and 'pubjail:'.startswith(part):
+            if end-start<1000: end=start
+            else: text=text[:start]+'build: '+part+late; end=len(text)-len(late)
         held[target]=text[end:]; shown=named(text[:end],begins)
         for k in (0,target): fresh[k]=(start>0 or fresh[k]) and not plain(text[start:end])
         return shown

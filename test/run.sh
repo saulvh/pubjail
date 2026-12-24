@@ -327,6 +327,9 @@ LEFT=$(cat $T/home8/boxes/*/project/detached); kill -0 $LEFT 2>/dev/null; check 
 /bin/chmod +a "everyone deny readattr,readsecurity" $T/home8/boxes/*(N/); kill -INT $HIDE; wait $HIDE 2>/dev/null
 kill -0 $LEFT 2>/dev/null; check "an interrupted build leaves no process, even when its folder is hidden" 1 $?; kill -9 $LEFT 2>/dev/null
 (cd $T/hide && PUBJAIL_HOME=$T/home8 PATH=$T/sdk8/bin:$PATH $TOOL clean >/dev/null 2>&1); check "clean deletes a hidden build folder" 0 "$(ls $T/home8/boxes | wc -l | tr -d ' ')"
+mkdir -p $T/home8/state/lock; print 999999 > $T/home8/state/lock/pid; CLEANED=$(cd $T/hide && PUBJAIL_HOME=$T/home8 PATH=$T/sdk8/bin:$PATH $TOOL clean 2>&1); check "clean works after pubjail was killed" "0 gone" "$? $([[ -e $T/home8/state/lock ]] || echo gone)"
+mkdir -p $T/home8/state/lock; print $$ > $T/home8/state/lock/pid; print another time > $T/home8/state/lock/began; (cd $T/hide && PUBJAIL_HOME=$T/home8 PATH=$T/sdk8/bin:$PATH $TOOL clean >/dev/null 2>&1); check "clean works when another program has the old number" 0 $?
+mkdir -p $T/home8/state/lock; print $$ > $T/home8/state/lock/pid; (cd $T/hide && PUBJAIL_HOME=$T/home8 PATH=$T/sdk8/bin:$PATH $TOOL clean >/dev/null 2>&1); check "clean waits for a running build" 1 $?; rm -rf "${T:?}/home8/state/lock"
 mkdir -p $T/hidden-sim/a; print x > $T/hidden-sim/a/f; /bin/chmod +a "everyone deny readattr,readsecurity,list,search" $T/hidden-sim
 mkdir -p $T/stuck/a/b $T/linked; print x > $T/linked/f; ln -s $T/linked $T/stuck/a/link; ln -s $T/linked $T/stuck/a/link2; /bin/chmod -h +a "everyone deny read,readattr,readsecurity,writesecurity,delete" $T/stuck/a/link2; /usr/bin/chflags -h uchg $T/stuck/a/link2; D=$T/stuck; for i in {1..60}; do D+=/d; mkdir $D; done
 for i in {1..61}; do /bin/chmod 0 $D; /usr/bin/chflags uchg $D; D=${D:h}; done; /bin/chmod +a "everyone deny readattr,writeattr,readsecurity,writesecurity,delete,list,search" $T/stuck/a; /usr/bin/chflags uchg $T/stuck/a

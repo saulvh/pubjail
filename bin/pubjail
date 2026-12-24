@@ -54,12 +54,17 @@ UT=$X/tmp; ST=$X/tmp; IPHONE=
 for_iphone() { IPHONE=1; ST=$(getconf DARWIN_USER_TEMP_DIR); ST=${ST%/}; ST=${ST:A}; UT=$ST/pubjail-${KEY[1,16]}; }
 [[ $COMMAND = build && ${3:-} = (ios|ipa|ios-framework) ]] && for_iphone
 
+began() { TZ=UTC LC_ALL=C /bin/ps -o lstart= -p $1 2>/dev/null; }
 if ! mkdir $STATE/lock 2>/dev/null; then
+  [[ -s $STATE/lock/pid ]] || sleep 1
   OLD=$(cat $STATE/lock/pid 2>/dev/null)
-  [[ -n $OLD ]] && kill -0 $OLD 2>/dev/null && die "another pubjail build is running (pid $OLD)"
-  die "a previous run was interrupted; delete $STATE/lock to continue"
+  [[ -n $OLD ]] && kill -0 $OLD 2>/dev/null && [[ ! -s $STATE/lock/began || "$(cat $STATE/lock/began)" = "$(began $OLD)" ]] && die "another pubjail build is running (pid $OLD)"
+  [[ $1 = clean ]] || die "a previous run was interrupted; run pubjail clean, then try again"
+  mv $STATE/lock $STATE/lock.$$ 2>/dev/null || die "another pubjail clean is running"
+  if [[ "$(cat $STATE/lock.$$/pid 2>/dev/null)" != $OLD ]]; then mv $STATE/lock.$$ $STATE/lock; die "another pubjail build is running"; fi
+  rm -rf "${STATE:?}/lock.$$"; mkdir $STATE/lock 2>/dev/null || die "another pubjail build is running"
 fi
-print $$ > $STATE/lock/pid
+began $$ > $STATE/lock/began; print $$ > $STATE/lock/pid
 
 clear_simulator() { [[ ! -f $STATE/simulator ]] || /usr/bin/python3 -I $ROOT/lib/run/simulator.py clear $STATE || die "an old simulator is still there"; }
 stop_leftovers() { /usr/bin/python3 -I $ROOT/lib/stop.py "$@"; }
@@ -72,10 +77,13 @@ if [[ $1 = clean ]]; then
   SHARED=$(getconf DARWIN_USER_TEMP_DIR); SHARED=${SHARED:A}
   [[ -L $TARGET ]] && die "$TARGET is a symlink; delete it"
   if [[ ${2:-} = --all ]]; then stop_leftovers $BASE/boxes/*(DN); else stop_leftovers $X; fi || die "a leftover build process is still running"
-  for D in $BASE/boxes/*(N:t); do
-    [[ ${2:-} = --all || $D = ${KEY[1,16]} ]] || continue
-    erase "${SHARED:?}/pubjail-${D:?}" || print -u2 -r -- "pubjail: macOS did not let $SHARED/pubjail-$D be deleted completely"
+  LEFT=()
+  for D in ${(u)$(print -rl -- $BASE/boxes/*(N:t); cat $BASE/left.txt 2>/dev/null)}; do
+    [[ $D =~ '^[0-9a-f]{16}$' ]] || continue
+    [[ ${2:-} = --all || $D = ${KEY[1,16]} ]] || { grep -qx $D $BASE/left.txt 2>/dev/null && LEFT+=$D; continue; }
+    erase "${SHARED:?}/pubjail-${D:?}" || { LEFT+=$D; print -u2 -r -- "pubjail: macOS did not let $SHARED/pubjail-$D be deleted completely"; }
   done
+  if (( $#LEFT )); then print -rl -- $LEFT > $BASE/left.txt; else rm -f $BASE/left.txt; fi
   [[ ${2:-} = --all ]] && rm -rf "${BASE:?}/store" "${BASE:?}/flutter-copies" "${BASE:?}/packages" "${BASE:?}/hidden"
   if [[ -e $TARGET || -L $TARGET ]]; then
     erase $TARGET || die "could not delete $TARGET"

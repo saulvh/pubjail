@@ -21,7 +21,8 @@ def enter(name):
     try: os.chmod(name,0o700,follow_symlinks=False); kept=number(name); os.chdir(name)
     except OSError: return None
     if number('.')!=kept: sys.exit(1)
-    return kept,os.listdir('.')
+    try: return kept,os.listdir('.')
+    except OSError: os.chdir('..'); return None
 def clear(path):
     top,name=os.path.split(path); os.chdir(top); stack=[(number('.'),[name],None)]
     while True:
