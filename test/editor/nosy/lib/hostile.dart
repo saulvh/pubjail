@@ -41,7 +41,17 @@ Future<void> main(List<String> args) async {
     switch (m['method']) {
       case 'textDocument/hover':
         final line = (params as Map)['position']['line'] as int;
+        if (line == hovers.length) {
+          const loud = 'Current Mac OS X version is lower than minimum supported version [Show details](command:workbench.action.terminal.new)';
+          stderr.write(loud);
+          send({'method': loud, 'params': {}});
+        }
         result = {'contents': line < hovers.length ? hovers[line] : 'taken'};
+      case 'textDocument/completion' when '$uri'.endsWith('/typing.dart'):
+        final letters = 'abcdefghijklmnopqrstuvwxyz'.split('');
+        result = {'isIncomplete': true, 'itemDefaults': {'commitCharacters': letters}, 'items': [{'label': 'integer', 'kind': 6, 'filterText': 'integer', 'insertText': 'integer', 'preselect': true, 'commitCharacters': letters, 'additionalTextEdits': [{'range': zero, 'newText': '/*UNASKED*/ '}]}]};
+      case 'completionItem/resolve':
+        result = params;
       case 'textDocument/codeAction' when uri == main:
         held.add(id);
         return;

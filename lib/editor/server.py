@@ -1,11 +1,19 @@
 import json,os,queue,select,signal,subprocess,sys,threading,time
+SAID={'refused':'refused something from the analysis server','deaf':'stopped the analysis server: it does not read its messages','unclear':'stopped the analysis server: it sent something unclear','failed':'stopped after an error','leftover':'could not stop a leftover process of the analysis server','first':'the editor did not start with initialize','hidden':'could not read a .pubjailhide file or a folder of this project, so it is not clear what to hide','own':'this project contains your own files, so it cannot be opened to package code','prepare':'could not prepare the folder for the editor. Close VS Code and run: pubjail clean','proxy':'the download proxy did not start','watcher':'stopped: the watcher ended'}
+talk=os.dup(2); null=os.open('/dev/null',os.O_RDWR); os.dup2(null,2)
+def say(name):
+    try: os.write(talk,f'pubjail: {SAID[name]}\n'.encode())
+    except OSError: pass
+def leave(name): say(name); sys.exit(1)
+def failed(*_): say('failed')
+sys.excepthook=failed
 sys.dont_write_bytecode=True; here=os.path.dirname(os.path.abspath(__file__)); lib=os.path.dirname(here); sys.path.insert(0,here)
 import boxes
 from access import Access,local,real
 from relay import Relay,strict
+from shape import note
 dart=real(sys.argv[1]); args=[a for a in sys.argv[2:] if a not in ('--lsp','language-server') and not a.startswith('--protocol')]
 client_in=sys.stdin.buffer; client_out=sys.stdout.buffer; gate=threading.Lock(); inner=threading.Lock(); order=threading.Lock(); waiting=queue.Queue(); SLOW=60; FULL=1<<29; held=[0]
-def say(text): sys.stderr.write('pubjail: '+ascii(text)[1:-1][:400]+'\n'); sys.stderr.flush()
 def read(stream,most=1<<28,parts=None):
     size=None
     while True:
@@ -32,24 +40,24 @@ def feed():
         while (data:=waiting.get()) is not None:
             rest=memoryview(data)
             while rest:
-                if not select.select([],[pipe],[],SLOW)[1]: say('stopped the language server: it does not read its messages'); return finish()
+                if not select.select([],[pipe],[],SLOW)[1]: say('deaf'); return finish()
                 try: rest=rest[os.write(pipe,rest):]
                 except BlockingIOError: pass
             with inner: held[0]-=len(data)
         server.stdin.close()
     except OSError: pass
 first=read(client_in)
-if not first or first.get('method')!='initialize': sys.exit('pubjail: the editor did not start with initialize')
+if not first or first.get('method')!='initialize': leave('first')
 params=first['params']; folders=[f['uri'] for f in params.get('workspaceFolders') or []] or [params['rootUri']]*bool(params.get('rootUri'))
 home=real(os.path.expanduser('~')); base=real(os.environ.get('PUBJAIL_HOME') or home+'/.pubjail'); cache=real(os.environ.get('PUB_CACHE') or home+'/.pub-cache')
 access=Access([p for p in map(local,folders) if p],dart,home,base,cache)
-if access.unclear: sys.exit(f'pubjail: could not read {access.unclear}, so it is not clear what to hide')
-if access.bad: sys.exit(f'pubjail: {access.bad} contains your own files, so it cannot be opened to package code')
+if access.unclear: leave('hidden')
+if access.bad: leave('own')
 box=base+'/editor/'+boxes.key(access.roots); X=box+'/box'; name=f'{os.getpid()}-{os.urandom(4).hex()}'; run=X+'/run/'+name; own=base+'/editor-state/'+name
 with boxes.Gate(base):
     boxes.sweep(base); os.makedirs(own); lock=boxes.held(own+'/lock')
     try: boxes.prepare(X); boxes.keep(own,{'box':box,'run':run}); os.makedirs(run)
-    except OSError as e: sys.exit(f'pubjail: could not prepare {e}. Close VS Code and run: pubjail clean')
+    except OSError: leave('prepare')
     with open(box+'/roots.json','w') as f: json.dump(access.roots,f)
 with open(here+'/editor.sb') as f: rules=f.read()+access.text()
 with open(own+'/editor.sb','w') as f: f.write(rules)
@@ -60,29 +68,28 @@ def finish(*_):
     for p in (server,proxy):
         try: p and os.killpg(p.pid,signal.SIGKILL)
         except (ProcessLookupError,PermissionError): pass
-    if not boxes.end(own): say('could not stop a leftover language server process')
-    os._exit(code[0] if code[0] is not None else 143)
+    if not boxes.end(own): say('leftover')
+    os._exit(0 if code[0]==0 else 1)
 for n in (signal.SIGTERM,signal.SIGINT,signal.SIGHUP): signal.signal(n,finish)
-proxy=subprocess.Popen(['/usr/bin/python3','-I',here+'/pub.py',own+'/port'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,start_new_session=True)
+proxy=subprocess.Popen(['/usr/bin/python3','-I',here+'/pub.py',own+'/port'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
 boxes.keep(own,{'box':box,'run':run,'proxy':proxy.pid})
 for _ in range(300):
     if os.path.exists(own+'/port'): break
     time.sleep(0.1)
-else: say('the download proxy did not start'); code[0]=1; finish()
+else: say('proxy'); code[0]=1; finish()
 with open(own+'/port') as f: port=f.read()
 site=f'http://127.0.0.1:{port}'
 env={'HOME':X+'/home','TMPDIR':X+'/tmp/','PATH':dart+'/bin:/usr/bin:/bin','LANG':'en_US.UTF-8','ANALYZER_STATE_LOCATION_OVERRIDE':X+'/state','PUB_CACHE':X+'/pub','CI':'true','PUB_HOSTED_URL':'http://pub.pubjail.invalid','https_proxy':site,'http_proxy':site,'HTTPS_PROXY':site,'HTTP_PROXY':site,'NO_PROXY':''}
-server=subprocess.Popen(['/usr/bin/sandbox-exec','-D','DART='+dart,'-D','X='+X,'-D','RUN='+run,'-D','PROXY='+port,'-f',own+'/editor.sb',dart+'/bin/dart','language-server','--protocol=lsp','--suppress-analytics',*args],stdin=subprocess.PIPE,stdout=subprocess.PIPE,env=env,cwd=X,start_new_session=True)
+server=subprocess.Popen(['/usr/bin/sandbox-exec','-D','DART='+dart,'-D','X='+X,'-D','RUN='+run,'-D','PROXY='+port,'-f',own+'/editor.sb',dart+'/bin/dart','language-server','--protocol=lsp','--suppress-analytics',*args],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,env=env,cwd=X,start_new_session=True)
 relay=Relay(access,say)
-def show(text): say(text); send('client',{'jsonrpc':'2.0','method':'window/showMessage','params':{'type':2,'message':'pubjail: '+text}})
 def missing():
-    if access.missing: show(f'this project uses folders outside it that package code may not read: {", ".join(access.missing[:5])}{" and more" if len(access.missing)>5 else ""}. To allow one, add its path to {base}/editor-folders.txt and restart the analysis server')
+    if access.missing: send('client',{'jsonrpc':'2.0','method':'window/showMessage','params':{'type':2,'message':note(f'pubjail: this project uses folders outside it that package code may not read: {", ".join(access.missing[:5])}{" and more" if len(access.missing)>5 else ""}. To allow one, add its path to {base}/editor-folders.txt and restart the analysis server')}})
 def outward():
     try:
         while (raw:=read(server.stdout,1<<25,1000000)) is not None:
             with order: messages=relay.outward(raw)
             for m in messages: send(*m)
-    except Exception as e: say(f'stopped the language server: {e}')
+    except Exception: say('unclear')
     try: code[0]=server.wait(5)
     except subprocess.TimeoutExpired: code[0]=1
     finish()
@@ -91,12 +98,12 @@ def inward(raw):
     for m in messages: send(*m)
     if raw.get('method')=='initialized': missing()
 def guarded():
-    watcher.wait(); say('stopped: the watcher ended'); finish()
+    watcher.wait(); say('watcher'); finish()
 for work in (feed,outward,guarded): threading.Thread(target=work,daemon=True).start()
 try:
     inward(first)
     while (raw:=read(client_in)) is not None: inward(raw)
     waiting.put(None); code[0]=server.wait(5)
-except Exception as e: say(f'stopped: {type(e).__name__}')
+except Exception: say('failed')
 finish()
 while True: time.sleep(1)

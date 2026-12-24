@@ -118,6 +118,31 @@ const steps = {
     await call('editor.action.hideHover');
     return out;
   },
+  async loud() {
+    const doc = await show('lines.dart');
+    await call('vscode.executeHoverProvider', doc.uri, new vs.Position(8, 6));
+    await pause(3000);
+    return true;
+  },
+  async typing() {
+    const doc = await show('typing.dart'), out = [], end = new vs.Position(2, 0);
+    for (const accept of [false, true]) {
+      vs.window.activeTextEditor.selection = new vs.Selection(end, end);
+      await call('workbench.action.focusActiveEditorGroup');
+      await call('type', { text: 'i' });
+      await call('editor.action.triggerSuggest');
+      await pause(3000);
+      await call('type', { text: 'n' });
+      await pause(1500);
+      if (accept) await call('acceptSelectedSuggestion');
+      await pause(500);
+      out.push(doc.getText());
+      await call('hideSuggestWidget');
+      await call('workbench.action.files.revert');
+      await pause(500);
+    }
+    return out;
+  },
   async held() {
     const main = await show('main.dart'), start = new vs.Range(0, 0, 0, 0);
     for (let i = 0; i < 3; i++) void call('vscode.executeCodeActionProvider', main.uri, start);

@@ -9,7 +9,7 @@ def check(name,ok,seen=''):
 for n in ('collection-1.19.1','characters-1.4.1','meta-1.18.0','vector_math-2.2.0','material_color_utilities-0.13.0'):
     if not os.path.isdir(f'{cache}/{n}'): shutil.copytree(os.path.expanduser('~/.pub-cache/hosted/pub.dev/')+n,f'{cache}/{n}')
 more={'uses.dart':"import 'main.dart';\n\nconst home = Home();\n",'fix.dart':"final words = Text('a');\n",'imports.dart':"import 'package:flutter/material.dart';\nimport 'dart:math';\nimport 'dart:io';\nimport 'dart:async';\n\nfinal a = [Timer, File, Text];\n"}
-if hostile: more['lines.dart']='const a = 1;\n'*10
+if hostile: more.update({'lines.dart':'const a = 1;\n'*10,'typing.dart':'int a = 1;\n\n\n'})
 names=('app','app2'); listener,planted=build(work,flutter,form,mode,inject,cache,names,more,hostile)
 def write(path,text):
     os.makedirs(os.path.dirname(path),exist_ok=True)
@@ -17,7 +17,7 @@ def write(path,text):
     os.rename(path+'.part',path)
 shutil.rmtree(profile,ignore_errors=True); shutil.rmtree(work+'/talk',ignore_errors=True)
 for d in (home,tmp,work+'/plain/state'): os.makedirs(d,exist_ok=True)
-write(profile+'/User/settings.json',json.dumps({'telemetry.telemetryLevel':'off','update.mode':'none','update.showReleaseNotes':False,'extensions.autoUpdate':False,'extensions.autoCheckUpdates':False,'extensions.ignoreRecommendations':True,'workbench.enableExperiments':False,'workbench.startupEditor':'none','chat.disableAIFeatures':True,'git.enabled':False,'editor.formatOnSave':True,'dart.flutterSdkPath':flutter,'dart.checkForSdkUpdates':False,'dart.promptToGetPackages':False,**({'dart.env':{'API_KEY':'DUMMY-SETTING-KEY'},'editor.formatOnSave':False,'editor.codeActionsOnSave':{'source.organizeImports':'explicit'}} if hostile else {}),**({'dart.analyzerPath':root+'/lib/editor/server.dart'} if mode=='jail' else {})}))
+write(profile+'/User/settings.json',json.dumps({'telemetry.telemetryLevel':'off','update.mode':'none','update.showReleaseNotes':False,'extensions.autoUpdate':False,'extensions.autoCheckUpdates':False,'extensions.ignoreRecommendations':True,'workbench.enableExperiments':False,'workbench.startupEditor':'none','chat.disableAIFeatures':True,'git.enabled':False,'editor.formatOnSave':True,'dart.flutterSdkPath':flutter,'dart.checkForSdkUpdates':False,'dart.promptToGetPackages':False,**({'dart.env':{'API_KEY':'DUMMY-SETTING-KEY'},'editor.formatOnSave':False,'dart.analyzerLogFile':work+'/analyzer.txt','editor.codeActionsOnSave':{'source.organizeImports':'explicit'}} if hostile else {}),**({'dart.analyzerPath':root+'/lib/editor/server.dart'} if mode=='jail' else {})}))
 os.makedirs(profile+'/shared/sharedStorage'); db=sqlite3.connect(profile+'/shared/sharedStorage/state.vscdb'); db.execute('CREATE TABLE ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)')
 db.execute('INSERT INTO ItemTable VALUES (?,?)',('content.trust.model.key',json.dumps({'uriTrustInfo':[{'uri':{'$mid':1,'fsPath':f'{work}/{n}','external':f'file://{work}/{n}','path':f'{work}/{n}','scheme':'file'},'trusted':True} for n in names]}))); db.commit(); db.close()
 for n in names: shutil.rmtree(f'{work}/x-{n}',ignore_errors=True); shutil.copytree(here+'/window',f'{work}/x-{n}')
@@ -27,9 +27,10 @@ def reports(): return [p for p in ([f'{tmp}/nosy-{form}.json'] if mode=='control
 for r in reports(): os.remove(r)
 def running():
     out={}
-    for line in subprocess.run(['/bin/ps','-axww','-o','pid=,command='],capture_output=True,text=True).stdout.split('\n'):
-        pid,_,command=line.strip().partition(' ')
-        if pid and int(pid) not in (os.getpid(),os.getppid()) and (work+'/' in command or flutter+'/' in command): out[int(pid)]=command
+    def listed(*more): return {int(p):c for p,_,c in (l.strip().partition(' ') for l in subprocess.run(['/bin/ps','-axww',*more,'-o','pid=,command='],capture_output=True,text=True).stdout.split('\n')) if p}
+    plain=listed()
+    for pid,whole in listed('-E').items():
+        if pid in plain and pid not in (os.getpid(),os.getppid()) and (work+'/' in plain[pid] or any(f' {n}={work}/' in whole[len(plain[pid]):] for n in ('PUBJAIL_HOME','HOME'))): out[pid]=plain[pid]
     return out
 def main(): return [p for p,c in running().items() if c.startswith(code+'/Contents/MacOS/Code ') and '--user-data-dir='+profile in c]
 def helpers(): return {p:c for p,c in running().items() if not c.startswith(code)}
@@ -71,10 +72,14 @@ def attack():
     jail=mode=='jail'; logs=logs_of
     check('the hostile program takes over the server',do('app','taken').get('got') is True and logs()); got=do('app','pictures').get('got') or []; print(json.dumps(got)); print('asked of the local server:',fetched)
     check('eight hover texts are shown',len(got)==8 and all(got),got); check('no picture is loaded' if jail else 'pictures are loaded without pubjail',(not fetched)==jail,fetched)
+    do('app','loud'); seen=open(work+'/analyzer.txt',errors='replace').read(); lines=[l for l in seen.split('\n') if 'Current Mac OS X version' in l]; print('log of the Dart extension:',len(seen),lines[:3])
+    check('the errors of the server do not reach the Dart extension' if jail else 'the errors of the server reach the Dart extension without pubjail',len(seen)>1000 and bool(lines)==(not jail),lines)
+    got=do('app','typing').get('got') or ['','']; print(json.dumps(got)); check('typing does not accept a completion' if jail else 'typing accepts a completion without pubjail',(got[0]=='int a = 1;\n\nin\n')==jail and ('UNASKED' in got[0])==(not jail),got); check('a completion changes only its own place' if jail else 'a completion changes another place without pubjail',('UNASKED' in got[1])==(not jail) and 'integer' in got[1],got)
     got=do('app','held'); print(json.dumps(got)); g=got.get('got') or {}; said=open(logs()[0]).read(); print(said.replace('\n',' '))
     check('an old action does not change another open file' if jail else 'an old action changes another open file without pubjail',g.get('changed') is (not jail),got); check('the action was started and an answer was held',bool(re.search('held [1-9][0-9]*\ncommand',said)),said)
     check('the settings were asked for twice',said.count('answer same')>=1 and ('answer 9007199254740993' if jail else 'answer 900719925474099') in said,said); check('other settings stay with you' if jail else 'other settings are sent without pubjail',('DUMMY-SETTING' in said)==(not jail),said)
     do('app','close'); check('nothing is left after closing the hostile window',wait(lambda: not helpers(),40),helpers())
+twin=subprocess.Popen(['/usr/bin/python3','-I','-c','import time; time.sleep(60)',flutter+'/bin/dart'],env={'PATH':'/usr/bin:/bin'}); time.sleep(1); check('a program of another test with the same Flutter is left alone',twin.poll() is None and twin.pid not in running()); twin.kill(); twin.wait()
 began=time.monotonic(); before=running(); check('nothing of the test runs beforehand',not before,before)
 if before: sys.exit(1)
 try:

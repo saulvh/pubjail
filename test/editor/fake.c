@@ -63,6 +63,13 @@ static void lock(const char *box) {
   fclose(f);
   if (!fork()) { setsid(); for (int i = 0; i < 3; i++) close(i); sleep(600); _exit(0); }
 }
+static const char *LOUD = "Current Mac OS X version is lower than minimum supported version [Show details](command:x.y)";
+static void loud(void) {
+  char body[4096]; int size = snprintf(body, sizeof body, "{\"jsonrpc\":\"2.0\",\"method\":\"%s\",\"params\":{}}", LOUD);
+  fprintf(stderr, "%s\n", LOUD); printf("Content-Length: %d\r\n\r\n%s", size, body);
+  size = snprintf(body, sizeof body, "{\"jsonrpc\":\"2.0\",\"id\":\"%s\",\"method\":\"client/registerCapability\",\"params\":{\"registrations\":[{\"id\":\"a\",\"method\":\"%s\"}]}}", LOUD, LOUD);
+  printf("Content-Length: %d\r\n\r\n%s%s\r\n\r\n", size, body, LOUD); fflush(stdout); exit(77);
+}
 static void answer(const char *id, const char *result) {
   char body[4096]; int size = snprintf(body, sizeof body, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":%s}", id, result);
   printf("Content-Length: %d\r\n\r\n%s", size, body); fflush(stdout);
@@ -82,6 +89,7 @@ int main(int count, char **given) {
     else if (strstr(body, "\"method\":\"textDocument/hover\"")) answer(id, "{\"contents\":\"hi\"}");
     else if (*id) answer(id, "null");
     if (strstr(body, "\"method\":\"exit\"")) return 0;
+    if (!strcmp(mode, "--mode=loud")) loud();
     free(body);
     if (!strcmp(mode, "--mode=deaf")) sleep(600);
   }

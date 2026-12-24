@@ -104,7 +104,7 @@ Problems, completion, hover, go to definition, rename, quick fixes, organize imp
 | A plugin in the sandbox can… | |
 |---|---|
 | read this project, Flutter, your downloaded packages and folders in `editor-folders.txt` | yes, except `.git`, `.env` files, keys and files you [hide](#hide-your-secret-files) |
-| read other files | **blocked**, but it sees the names of files that change. For a path it knows, it also sees the size and date, where a symbolic link points and the names of extended attributes |
+| read other files | **blocked**, but it sees the names of files that change. By trying file numbers, a program can also list the names of other files and folders. For each of them it sees the size and date, where a symbolic link points and the names of extended attributes |
 | see which programs are running | yes |
 | write files itself | only in its own folder in `~/.pubjail` |
 | connect to the internet | **blocked**. pubjail downloads packages from `pub.dev` for it, up to 5,000 requests per window, so `pub.dev` sees the names it asks for |
@@ -116,6 +116,7 @@ Problems, completion, hover, go to definition, rename, quick fixes, organize imp
 - **A project can turn this off.** Its own `.vscode/settings.json` can replace `dart.analyzerPath` once you trust the folder. Check that file before you trust a project.
 - **VS Code asks you first** when a change touches another file, `pubspec.yaml`, `analysis_options.yaml` or a build hook, or creates or renames a file. It shows the changes, and only those you tick are made. A rename is done without asking only when every change replaces the whole old name, not a part of a longer one.
 - **Folders outside your project,** such as a shared package next to it, can't be read until you add them to `~/.pubjail/editor-folders.txt`. VS Code shows a message that names them.
+- **Completion** changes only the word at your cursor, and can add `import` lines or names after `show` at the top of the open file. A plugin can choose which suggestion comes first, so look at it before you press Enter or Tab. Typing other keys never accepts one.
 - **What you lose:** hover text shows no images and only `https` links, text without formatting appears as a code block, and some signs get an extra space, such as `List< int>`. Organize imports and fix all change only the open file. A fix can't delete or replace files, and one with fields to fill in works only in the open file. Go to definition leads only to files of this project, Flutter, your packages and folders in `editor-folders.txt`. Dart files that you haven't saved yet, hidden files and files of other projects get no analysis. In `pubspec.yaml` and build hooks, completion inserts only the name you pick.
 - **The warning about editor plugins** before a build and in `pubjail doctor` still appears, because pubjail doesn't read your VS Code settings.
 

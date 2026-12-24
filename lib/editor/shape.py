@@ -85,7 +85,7 @@ def renamed(value): return ([f for f in value if f in ({'scheme':'file','pattern
 GIVE=(bool,{'documentSelector':selector})
 CAPABILITIES={**{n+'Provider':GIVE for n in ('callHierarchy','color','definition','documentFormatting','documentHighlight','documentRangeFormatting','documentSymbol','foldingRange','hover','implementation','inlineValue','references','selectionRange','typeDefinition','typeHierarchy','workspaceSymbol')},
     'codeActionProvider':(bool,{'codeActionKinds':[KIND]}),'codeLensProvider':{'resolveProvider':no},'renameProvider':(bool,{'prepareProvider':bool}),'documentLinkProvider':{'resolveProvider':no},'inlayHintProvider':(bool,{'resolveProvider':no}),
-    'completionProvider':{'resolveProvider':bool,'triggerCharacters':[str],'allCommitCharacters':[str],'completionItem':{'labelDetailsSupport':bool}},
+    'completionProvider':{'resolveProvider':bool,'triggerCharacters':[str],'completionItem':{'labelDetailsSupport':bool}},
     'documentOnTypeFormattingProvider':{'firstTriggerCharacter':str,'moreTriggerCharacter':[str]},'signatureHelpProvider':{'triggerCharacters':[str],'retriggerCharacters':[str]},
     'semanticTokensProvider':{'legend':{'tokenTypes':[str],'tokenModifiers':[str]},'full':(bool,{'delta':bool}),'range':bool,'documentSelector':selector},
     'workspace':{'workspaceFolders':{'supported':bool,'changeNotifications':(bool,str)},'fileOperations':{'willRename':{'filters':renamed}}},
@@ -127,7 +127,7 @@ def snippet(shape):
         return NOTHING if any(t is not None and unsafe(t) for t in texts) else out
     return checked
 EDIT=snippet({'range!':RANGE,'newText!':exact,'insertTextFormat':oneof(1,2)}); PLAIN={'range!':RANGE,'newText!':exact}
-ITEM=snippet({'label!':note,'labelDetails':{'detail':note,'description':note},'kind':num,'tags':[num],'detail':note,'documentation':documentation,'deprecated':flag,'preselect':flag,'sortText':exact,'filterText':exact,'insertText':exact,'insertTextFormat':oneof(1,2),'insertTextMode':oneof(1,2),'textEdit':({'newText!':exact,'insert!':RANGE,'replace!':RANGE},PLAIN),'textEditText':exact,'additionalTextEdits':every(PLAIN),'commitCharacters':[like('.',4)],'data':lambda v:v})
+ITEM=snippet({'label!':note,'labelDetails':{'detail':note,'description':note},'kind':num,'tags':[num],'detail':note,'documentation':documentation,'deprecated':flag,'sortText':exact,'filterText':exact,'insertText':exact,'insertTextFormat':oneof(1,2),'insertTextMode':oneof(1,2),'textEdit':({'newText!':exact,'insert!':RANGE,'replace!':RANGE},PLAIN),'textEditText':exact,'additionalTextEdits':every(PLAIN),'data':lambda v:v})
 def tree(shape,name):
     def grow(v):
         out=pick(v,shape)
@@ -147,7 +147,7 @@ OUTLINE=tree({'element!':ELEMENT,'range!':RANGE,'codeRange!':RANGE},'children')
 FLUTTER=tree({'kind!':note,'label':note,'className':note,'variableName':note,'attributes':[{'name!':note,'label':note,'valueRange':RANGE}],'dartElement':ELEMENT,'range!':RANGE,'codeRange!':RANGE},'children')
 def answers(jump,action): return {
     'textDocument/hover':{'contents!':contents,'range':RANGE},
-    'textDocument/completion':({'isIncomplete':flag,'items!':[ITEM],'itemDefaults':{'commitCharacters':[like('.',4)],'editRange':({'insert!':RANGE,'replace!':RANGE},RANGE),'insertTextFormat':oneof(1),'insertTextMode':oneof(1,2),'data':lambda v:v}},[ITEM]),'completionItem/resolve':ITEM,
+    'textDocument/completion':({'isIncomplete':flag,'items!':[ITEM],'itemDefaults':{'editRange':({'insert!':RANGE,'replace!':RANGE},RANGE),'insertTextFormat':oneof(1),'insertTextMode':oneof(1,2),'data':lambda v:v}},[ITEM]),'completionItem/resolve':ITEM,
     **{'textDocument/'+n:LOCATIONS for n in ('definition','typeDefinition','implementation','references')},**{'dart/textDocument/'+n:LOCATIONS for n in ('super','imports','augmented','augmentation')},
     'textDocument/documentHighlight':[{'range!':RANGE,'kind':oneof(1,2,3)}],'textDocument/documentSymbol':[(tree({'name!':note,'detail':note,'kind!':num,'tags':[num],'deprecated':flag,'range!':RANGE,'selectionRange!':RANGE},'children'),{'name!':note,'kind!':num,'tags':[num],'deprecated':flag,'containerName':note,'location!':LOCATION})],
     'workspace/symbol':[{'name!':note,'kind!':num,'tags':[num],'deprecated':flag,'containerName':note,'location!':LOCATION}],

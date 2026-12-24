@@ -71,3 +71,19 @@ def quoted(text,places):
     for p in sorted(places): out.append(text[at:p]+'\x01'); at=p
     try: tokens(''.join(out)+text[at:]); return True
     except Unclear: return False
+GAP=r'[ \t\r\n]|//[^\r\n]*|/\*(?:(?!\*/|/\*).)*\*/'; TEXT=r"""(?:'[^'\r\n\\$]*'|"[^"\r\n\\$]*")"""; NAME='[A-Za-z_$][A-Za-z0-9_$]*'
+HEAD=re.compile(rf'({GAP})|(?:@[A-Za-z_$][A-Za-z0-9_$.]*(?:\([^()]*\))?(?:{GAP})*)*(?:import|export|library|part)\b(?:{TEXT}|[^;\'"{{}}])*;',re.S)
+IMPORT=re.compile(rf"""[ \t\r\n]{{0,9}}(?:import (?:'(?:dart:|package:)?[A-Za-z0-9_./-]+'|"(?:dart:|package:)?[A-Za-z0-9_./-]+")(?: deferred)?(?: as {NAME})?(?: (?:show|hide) {NAME}(?:, {NAME})*)*;[ \t\r\n]{{0,9}}){{1,20}}""")
+def head(text):
+    at=1 if text.startswith('\ufeff') else 0
+    if text.startswith('#!',at): at=re.compile(r'[^\r\n]*').match(text,at).end()
+    spots={at}
+    while (m:=HEAD.match(text,at)): at=m.end(); spots.add(at)
+    return spots
+SHOW=re.compile(f'show {NAME}(?:, {NAME})*')
+def imports(text,spots,edits):
+    def fits(a,b,new):
+        if len(new)>2000: return False
+        if a==b: return a in spots and bool(IMPORT.fullmatch(new))
+        old=text[a:b]; return a<b<=max(spots) and bool(SHOW.fullmatch(old) and SHOW.fullmatch(new)) and set(old[5:].split(', '))<=set(new[5:].split(', '))
+    return all(fits(*e) for e in edits)
