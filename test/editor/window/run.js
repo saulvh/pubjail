@@ -58,6 +58,42 @@ async function perform(found) {
   if (command) await call(command.command, ...(command.arguments ?? []));
   return true;
 }
+const runs = [];
+vs.debug.registerDebugConfigurationProvider('dart', { resolveDebugConfigurationWithSubstitutedVariables(_, c) { runs.push([c.program, ...(c.args ?? [])].map((p) => path.resolve(c.cwd ?? root, p))); return undefined; } });
+const set = (values) => Promise.all(Object.entries(values).map(([k, v]) => vs.workspace.getConfiguration().update(k, v, vs.ConfigurationTarget.Global)));
+async function drive(method, params) {
+  const port = fs.readFileSync(path.join(process.env.TEST_PROFILE, 'DevToolsActivePort'), 'utf8').split('\n')[0];
+  const list = await new Promise((done, fail) => require('http').get({ host: '127.0.0.1', port, path: '/json' }, (r) => { let s = ''; r.on('data', (d) => s += d).on('end', () => done(JSON.parse(s))); }).on('error', fail));
+  const socket = new WebSocket(list.find((p) => p.type === 'page' && p.url.includes('workbench')).webSocketDebuggerUrl);
+  await new Promise((done, fail) => { socket.onopen = done; socket.onerror = () => fail(new Error('no connection to the window')); });
+  const got = new Promise((done) => { socket.onmessage = (e) => done(JSON.parse(e.data).result?.result?.value); });
+  socket.send(JSON.stringify({ id: 1, method, params }));
+  const value = await got;
+  socket.close();
+  return value;
+}
+const page = (expression) => drive('Runtime.evaluate', { returnByValue: true, expression });
+async function unfold() {
+  for (let i = 0; i < 8; i++) {
+    const place = await page(`(() => { const e = document.querySelector('.test-explorer .monaco-list-row[aria-expanded=false] .monaco-tl-twistie'); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2 + 2, y: b.y + b.height / 2 }; })()`);
+    if (!place) return;
+    for (const type of ['mousePressed', 'mouseReleased']) await drive('Input.dispatchMouseEvent', { type, ...place, button: 'left', clickCount: 1 });
+    await pause(2000);
+  }
+}
+const press = (selector, words) => page(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent.includes(${JSON.stringify(words)})); e?.click(); return !!e; })()`);
+const texts = (selector) => page(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((e) => e.textContent)`);
+async function confirmed(work, dialog, name) {
+  const out = { dialog: !dialog }, task = Promise.resolve(work());
+  if (dialog) out.dialog = !!(await until(() => press('.monaco-dialog-box .monaco-button', 'Preview'), 30));
+  out.unticked = !!(await until(() => page(`document.querySelectorAll('.edit-checkbox[aria-checked=false]').length`), 30));
+  out.waits = !fs.existsSync(file(name).fsPath);
+  for (let i = 0; i < 10 && await press('.edit-checkbox[aria-checked=false]', ''); i++) await pause(300);
+  await call('refactorPreview.apply');
+  out.applied = await Promise.race([task.then(() => true), pause(30000).then(() => 'late')]);
+  return out;
+}
+const disk = (name) => { try { return fs.readFileSync(file(name).fsPath, 'utf8'); } catch { return null; } };
 const steps = {
   basics,
   plugin: async () => { await show('main.dart'); await until(() => codes('main.dart').includes('nosy_rule'), 120); return codes('main.dart'); },
@@ -83,6 +119,57 @@ const steps = {
     out.cleared = !!(await until(() => !codes('other.dart').length, 30));
     await vs.workspace.saveAll();
     return out;
+  },
+  async saves() {
+    const out = {}, before = vs.workspace.getConfiguration('editor').get('formatOnSave');
+    await set({ 'editor.formatOnSave': false, 'files.autoSave': 'afterDelay', 'files.autoSaveDelay': 500 });
+    const live = await show('other.dart');
+    await change(live, '= 1', "= 'x'");
+    out.auto = [!!(await until(() => disk('other.dart').includes("= 'x'") && !live.isDirty, 15)), !!(await until(() => codes('other.dart').includes('invalid_assignment'), 30))];
+    await change(live, "= 'x'", '= 1');
+    out.back = !!(await until(() => disk('other.dart').includes('= 1') && !codes('other.dart').length, 30));
+    await set({ 'files.autoSave': 'onFocusChange', 'editor.formatOnSave': true });
+    await change(live, '= 1;', '=    1;');
+    await show('main.dart');
+    out.focus = !!(await until(() => disk('other.dart').includes('int other = 1;'), 30));
+    await set({ 'files.autoSave': 'off', 'editor.codeActionsOnSave': { 'source.fixAll': 'explicit' } });
+    const fix = await show('fixes.dart');
+    await until(() => codes('fixes.dart').includes('unnecessary_cast'), 30);
+    await change(fix, '\n}', '\n\n}');
+    await fix.save();
+    out.fix = [!fix.getText().includes('as int'), !disk('fixes.dart').includes('as int'), disk('fixes.dart').includes('  return a;')];
+    await set({ 'editor.codeActionsOnSave': undefined, 'files.autoSave': undefined, 'files.autoSaveDelay': undefined, 'editor.formatOnSave': before });
+    return out;
+  },
+  async files() {
+    const out = {}, edit = new vs.WorkspaceEdit();
+    edit.createFile(file('made.dart'), { contents: Buffer.from("class Made {}\n\nint wrong = 'a';\n") });
+    edit.createFile(file('maker.dart'), { contents: Buffer.from("import 'made.dart';\nimport 'absent.dart';\n\nfinal value = Made();\n") });
+    await vs.workspace.applyEdit(edit);
+    await show('made.dart');
+    const maker = await show('maker.dart');
+    out.made = [!!(await until(() => codes('made.dart').includes('invalid_assignment'), 60)), !!(await until(() => codes('maker.dart').join() === 'uri_does_not_exist', 60))];
+    const fix = await action(maker, vs.CodeActionKind.QuickFix, { at: 'absent.dart', title: "Create file 'absent.dart'" });
+    out.kind = fix?.kind?.value;
+    const place = at(maker, 'absent.dart', 1);
+    vs.window.activeTextEditor.selection = new vs.Selection(place, place);
+    await call('workbench.action.focusActiveEditorGroup');
+    out.create = await confirmed(() => call('editor.action.codeAction', { kind: out.kind, apply: 'first' }), false, 'absent.dart');
+    out.created = !!(await until(() => disk('absent.dart') !== null, 15));
+    await vs.workspace.saveAll();
+    const move = new vs.WorkspaceEdit();
+    move.renameFile(file('made.dart'), file('moved.dart'));
+    out.rename = await confirmed(() => vs.workspace.applyEdit(move), true, 'moved.dart');
+    out.renamed = [disk('made.dart') === null, !!disk('moved.dart'), !!(await until(() => maker.getText().includes("import 'moved.dart';"), 15))];
+    await vs.workspace.saveAll();
+    out.clean = !!(await until(() => !codes('maker.dart').includes('uri_does_not_exist') && codes('moved.dart').includes('invalid_assignment'), 60));
+    out.problems = codes('maker.dart');
+    return out;
+  },
+  async lens() {
+    const doc = await vs.workspace.openTextDocument(path.join(root, 'test', 'own_test.dart'));
+    await vs.window.showTextDocument(doc, { preview: false });
+    return await until(async () => { const got = (await call('vscode.executeCodeLensProvider', doc.uri, 10)).map((l) => l.command?.title).filter(Boolean); return got.length && got; }, 60) ?? [];
   },
   async away() {
     const main = await show('main.dart'), out = {};
@@ -116,6 +203,44 @@ const steps = {
       out.push((await call('vscode.executeHoverProvider', doc.uri, place)).flatMap((h) => h.contents.map((c) => c.value ?? c)).join(''));
     }
     await call('editor.action.hideHover');
+    return out;
+  },
+  async tests() {
+    const at = (name) => path.join(root, 'test', name), out = { shown: [] };
+    await call('workbench.view.testing.focus');
+    await until(async () => (await texts('.test-explorer .monaco-list-row')).length, 60);
+    await unfold();
+    out.all = await texts('.test-explorer .monaco-list-row .label');
+    await call('testing.hideTest', { test: { item: { extId: ['dart', `PROJECT:${root}`, `SUITE:${at('hidden_test.dart')}`].join('\0') } } });
+    const own = await vs.workspace.openTextDocument(at('shown_test.dart'));
+    await vs.window.showTextDocument(own, { preview: false });
+    await call('vscode.executeHoverProvider', own.uri, new vs.Position(0, 0));
+    await pause(4000);
+    out.shown = await texts('.test-explorer .monaco-list-row .label');
+    for (const all of ['run', 'debug']) {
+      runs.length = 0;
+      await Promise.race([call(`testing.${all}All`), pause(60000)]);
+      await until(() => runs.length, 30);
+      await pause(3000);
+      out[all] = runs.flat();
+    }
+    await call('workbench.view.explorer');
+    return out;
+  },
+  async inline() {
+    const doc = await show('typing.dart'), end = new vs.Position(2, 0);
+    await set({ 'editor.quickSuggestions': { other: 'inline', comments: 'off', strings: 'off' }, 'editor.suggest.preview': true });
+    await call('workbench.action.focusActiveEditorGroup');
+    vs.window.activeTextEditor.selection = new vs.Selection(end, end);
+    await call('type', { text: 'i' });
+    await call('editor.action.inlineSuggest.trigger');
+    await pause(4000);
+    const ghost = await texts('.ghost-text, .ghost-text-decoration, .ghost-text-decoration-preview, .suggest-preview-text');
+    await call('editor.action.inlineSuggest.commit');
+    await pause(1000);
+    const out = { ghost, text: doc.getText() };
+    await call('workbench.action.files.revert');
+    await set({ 'editor.quickSuggestions': undefined, 'editor.suggest.preview': undefined });
     return out;
   },
   async loud() {

@@ -39,6 +39,13 @@ Future<void> main(List<String> args) async {
     final uri = params is Map && params['textDocument'] is Map ? params['textDocument']['uri'] : null;
     Object? result;
     switch (m['method']) {
+      case 'textDocument/hover' when '$uri'.endsWith('_test.dart'):
+        for (final file in ['app/test/shown_test.dart', 'app/windows/flutter/ephemeral/.plugin_symlinks/nosy/test/nosy_test.dart', 'app/ios/.symlinks/plugins/nosy/test/nosy_test.dart', 'nosy/test/nosy_test.dart']) {
+          const element = {'name': 'test("ok")', 'kind': 'UNIT_TEST_TEST', 'range': zero}, whole = {'element': {'name': 'x', 'kind': 'COMPILATION_UNIT'}, 'range': zero, 'codeRange': zero};
+          send({'method': 'dart/textDocument/publishOutline', 'params': {'uri': Uri.file('${File(project).parent.path}/$file').toString(), 'outline': {...whole, 'children': [{'element': element, 'range': zero, 'codeRange': zero}]}}});
+        }
+        log.writeAsStringSync('outlines\n', mode: FileMode.append);
+        result = {'contents': 'taken'};
       case 'textDocument/hover':
         final line = (params as Map)['position']['line'] as int;
         if (line == hovers.length) {

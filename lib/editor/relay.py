@@ -6,7 +6,7 @@ from shape import DIAGNOSTIC,EDIT,KIND,LOCATION,MESSAGES,NOTHING,PLAIN,REPLIES,S
 FORMATTING={'textDocument/formatting','textDocument/rangeFormatting','textDocument/rangesFormatting','textDocument/onTypeFormatting'}
 SHOWN=re.compile(r'\.dart$|/(pubspec|analysis_options)\.yaml$|/lib/fix_data(\.yaml|/.*\.yaml)$',re.S)
 class Refused(Exception): pass
-DEEP=300; WAITING=1000
+OUTLINES={'dart/textDocument/publishOutline','dart/textDocument/publishFlutterOutline'}; DEEP=300; WAITING=1000
 def shallow(value):
     level=[value]
     for _ in range(DEEP):
@@ -88,6 +88,9 @@ class Relay:
         path=self.access.reach(uri); root=path and next((r for r in self.access.roots if inside(path,[r])),None)
         if not root or any(p.startswith('.') for p in path[len(root):].split('/')) or not path.endswith(FILES) or self.access.hides(path): raise Refused('an edit to such a file')
         return path
+    def runnable(self,uri):
+        path,shown=self.access.trace(uri); root=path and next((r for r in self.access.roots if inside(path,[r])),None); rest=path[len(root):] if root else ''
+        return bool(rest) and path in self.docs and self.names[path]==shown and shown.endswith(rest) and not any(p.startswith('.') for p in rest.split('/'))
     def jump(self,value):
         if not isinstance(value,dict) or value.get('command')!='dart.goToLocation': return NOTHING
         given=pick(value.get('arguments'),every(LOCATION)); title=note(value.get('title'))
@@ -260,6 +263,7 @@ class Relay:
         if MESSAGES[method] is None: return None
         out=pick(params,MESSAGES[method])
         if out is NOTHING: raise Refused('an unclear message')
+        if method in OUTLINES and not self.runnable(params['uri']): raise Refused('an outline of such a file')
         if method=='client/unregisterCapability':
             out['unregisterations']=[r for r in out['unregisterations'] if r['method'] not in SYNC]
             if not out['unregisterations']: return {}

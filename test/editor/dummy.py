@@ -36,6 +36,7 @@ def build(work,flutter,form,mode,inject,hosted,names=('app',),more={},hostile=Fa
     write(plugin+'/lib/places.dart',f'const secret = {q(secret)};\nconst planted = {q(planted)};\nconst project = {q(project)};\nconst packages = {q(packages)};\nconst port = {listener.getsockname()[1]};\nconst dart = {q(dart)};\nconst inject = {q(inject)};\nconst hostile = {q(hostile)};\nconst source = {q(plugin)};\n')
     for f in ('attempt','places'):
         with open(f'{plugin}/lib/{f}.dart') as g: write(f'{plugin}/tools/analyzer_plugin/bin/{f}.dart',g.read())
+    if hostile: write(plugin+'/test/nosy_test.dart','void main() {}\n')
     write(plugin+'/lib/options.yaml',f'plugins:\n  nosy:\n    path: {plugin}\n' if form=='new' else 'analyzer:\n  plugins:\n    - nosy\n')
     places={'app':'../','flutter':flutter+'/packages/flutter','sky_engine':flutter+'/bin/cache/pkg/sky_engine','nosy':plugin,**{n:hosted+'/'+v for n,v in (('collection','collection-1.19.1'),('characters','characters-1.4.1'),('meta','meta-1.18.0'),('vector_math','vector_math-2.2.0'),('material_color_utilities','material_color_utilities-0.13.0'))}}
     for name in names:

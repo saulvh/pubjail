@@ -62,14 +62,14 @@ def contents(v):
 def documentation(v): return plain(v) if type(v) is str else spoken(v)
 GATE=[None,{}]
 def gate(access): GATE[:]=[access,{}]
-def reached(v):
-    if GATE[0] is None or type(v) is not str: return False
-    if v not in GATE[1]: GATE[1][v]=GATE[0].reach(v) is not None
+def shown(v):
+    if GATE[0] is None or type(v) is not str: return None
+    if v not in GATE[1]: GATE[1][v]=GATE[0].trace(v)[1]
     return GATE[1][v]
-def place(v): return 'file://'+urllib.parse.quote(named(v)) if reached(v) else NOTHING
+def place(v): path=shown(v); return 'file://'+urllib.parse.quote(path) if path else NOTHING
 def target(v):
-    path=named(v)
-    return web(v) if not path else 'file://'+urllib.parse.quote(path) if reached(v) and re.fullmatch(r'/[A-Za-z0-9/._+=-]{1,1000}',path) else NOTHING
+    if not named(v): return web(v)
+    path=shown(v); return 'file://'+path if path and re.fullmatch(r'/[A-Za-z0-9/._+=-]{1,1000}',path) else NOTHING
 def unsafe(text): return any(m.group(2) and not re.match(r'[0-9]|\{[0-9]{1,4}[}:|]',m.group(2)) for m in re.finditer(r'(\\.)|\$(?=(.{0,7}))',text,re.S))
 KIND=like(r'[A-Za-z][A-Za-z0-9.]*')
 YAML=('**/pubspec.yaml','**/analysis_options.yaml','**/lib/{fix_data.yaml,fix_data/**.yaml}')

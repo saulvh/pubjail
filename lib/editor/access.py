@@ -54,23 +54,24 @@ class Access:
         self.flutter=flutter if os.path.isdir(flutter+'/packages/flutter') else dart
         self.tools=[cache+'/hosted',cache+'/git',self.flutter,dart]; self.folders=list(self.roots)
         self.dependencies(); self.hide()
-    def reach(self,uri):
-        path=named(uri)
-        if not path: return None
-        todo=path.split('/'); at=''; links=0; places=self.folders+self.tools
+    def reach(self,uri): return self.trace(uri)[0]
+    def trace(self,uri):
+        path=shown=named(uri); no=None,None
+        if not path: return no
+        todo=path.split('/'); at=''; links=0; crossed=False; places=self.folders+self.tools; own=[fold(p) for p in places]
         while todo:
             part=todo.pop(0)
             if part in ('','.'): continue
             if part=='..': at=os.path.dirname(at).rstrip('/'); continue
             try: link=os.readlink(at+'/'+part)
             except OSError as e:
-                if e.errno not in (errno.EINVAL,errno.ENOENT): return None
+                if e.errno not in (errno.EINVAL,errno.ENOENT): return no
                 at+='/'+part
-                if not inside(at,places) and inside(fold(real(at)),[fold(self.base)]): return None
+                if not inside(at,places) and inside(fold(real(at)),[fold(self.base)]): return no
                 continue
-            links+=1; todo=link.split('/')+todo; at='' if link.startswith('/') else at
-            if links>40: return None
-        path=real(at or '/'); return path if inside(path,places) and not inside(fold(path),[fold(self.base)]) else None
+            links+=1; crossed=crossed or inside(fold(real(at or '/')),own); todo=link.split('/')+todo; at='' if link.startswith('/') else at
+            if links>40: return no
+        path=real(at or '/'); shown=path if crossed else shown; return (path,shown) if inside(path,places) and not inside(fold(path),[fold(self.base)]) and not ODD.search(shown) else no
     def patterns(self,d):
         path=d+'/.pubjailhide'
         if gone(path): return []

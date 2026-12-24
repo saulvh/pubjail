@@ -9,15 +9,22 @@ def check(name,ok,seen=''):
 for n in ('collection-1.19.1','characters-1.4.1','meta-1.18.0','vector_math-2.2.0','material_color_utilities-0.13.0'):
     if not os.path.isdir(f'{cache}/{n}'): shutil.copytree(os.path.expanduser('~/.pub-cache/hosted/pub.dev/')+n,f'{cache}/{n}')
 more={'uses.dart':"import 'main.dart';\n\nconst home = Home();\n",'fix.dart':"final words = Text('a');\n",'imports.dart':"import 'package:flutter/material.dart';\nimport 'dart:math';\nimport 'dart:io';\nimport 'dart:async';\n\nfinal a = [Timer, File, Text];\n"}
-if hostile: more.update({'lines.dart':'const a = 1;\n'*10,'typing.dart':'int a = 1;\n\n\n'})
+if hostile: more.update({'lines.dart':'const a = 1;\n'*10,'typing.dart':'int a = 1;\n\n\n','../test/shown_test.dart':'void main() {}\n','../test/hidden_test.dart':'void main() {}\n'})
+else: more.update({'fixes.dart':'int fixes(int a) {\n  return a as int;\n}\n','../test/own_test.dart':'void main() {}\n'})
+shutil.rmtree(work+'/app/test',ignore_errors=True)
+for n in ('made','moved','maker','absent'): os.path.exists(f'{work}/app/lib/{n}.dart') and os.remove(f'{work}/app/lib/{n}.dart')
 names=('app','app2'); listener,planted=build(work,flutter,form,mode,inject,cache,names,more,hostile)
+LINKS=[work+'/app/'+p+'/nosy' for p in ('windows/flutter/ephemeral/.plugin_symlinks','ios/.symlinks/plugins')]
+for p in LINKS:
+    os.makedirs(os.path.dirname(p),exist_ok=True); os.path.islink(p) and os.remove(p)
+    if hostile: os.symlink(work+'/nosy',p)
 def write(path,text):
     os.makedirs(os.path.dirname(path),exist_ok=True)
     with open(path+'.part','w') as f: f.write(text)
     os.rename(path+'.part',path)
 shutil.rmtree(profile,ignore_errors=True); shutil.rmtree(work+'/talk',ignore_errors=True)
 for d in (home,tmp,work+'/plain/state'): os.makedirs(d,exist_ok=True)
-write(profile+'/User/settings.json',json.dumps({'telemetry.telemetryLevel':'off','update.mode':'none','update.showReleaseNotes':False,'extensions.autoUpdate':False,'extensions.autoCheckUpdates':False,'extensions.ignoreRecommendations':True,'workbench.enableExperiments':False,'workbench.startupEditor':'none','chat.disableAIFeatures':True,'git.enabled':False,'editor.formatOnSave':True,'dart.flutterSdkPath':flutter,'dart.checkForSdkUpdates':False,'dart.promptToGetPackages':False,**({'dart.env':{'API_KEY':'DUMMY-SETTING-KEY'},'editor.formatOnSave':False,'dart.analyzerLogFile':work+'/analyzer.txt','editor.codeActionsOnSave':{'source.organizeImports':'explicit'}} if hostile else {}),**({'dart.analyzerPath':root+'/lib/editor/server.dart'} if mode=='jail' else {})}))
+write(profile+'/User/settings.json',json.dumps({'telemetry.telemetryLevel':'off','update.mode':'none','update.showReleaseNotes':False,'extensions.autoUpdate':False,'extensions.autoCheckUpdates':False,'extensions.ignoreRecommendations':True,'workbench.enableExperiments':False,'workbench.startupEditor':'none','chat.disableAIFeatures':True,'git.enabled':False,'window.dialogStyle':'custom','window.menuStyle':'custom','editor.formatOnSave':True,'dart.flutterSdkPath':flutter,'dart.checkForSdkUpdates':False,'dart.promptToGetPackages':False,**({'dart.env':{'API_KEY':'DUMMY-SETTING-KEY'},'editor.formatOnSave':False,'dart.analyzerLogFile':work+'/analyzer.txt','editor.codeActionsOnSave':{'source.organizeImports':'explicit'}} if hostile else {}),**({'dart.analyzerPath':root+'/lib/editor/server.dart'} if mode=='jail' else {})}))
 os.makedirs(profile+'/shared/sharedStorage'); db=sqlite3.connect(profile+'/shared/sharedStorage/state.vscdb'); db.execute('CREATE TABLE ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)')
 db.execute('INSERT INTO ItemTable VALUES (?,?)',('content.trust.model.key',json.dumps({'uriTrustInfo':[{'uri':{'$mid':1,'fsPath':f'{work}/{n}','external':f'file://{work}/{n}','path':f'{work}/{n}','scheme':'file'},'trusted':True} for n in names]}))); db.commit(); db.close()
 for n in names: shutil.rmtree(f'{work}/x-{n}',ignore_errors=True); shutil.copytree(here+'/window',f'{work}/x-{n}')
@@ -40,8 +47,8 @@ def wait(test,seconds):
     while not (v:=test()) and time.monotonic()<end: time.sleep(0.2)
     return v
 def start(name):
-    env={'HOME':home,'USER':os.environ.get('USER','user'),'PATH':'/usr/bin:/bin:/usr/sbin:/sbin','LANG':'en_US.UTF-8','TMPDIR':tmp+'/','PUB_CACHE':work+'/pubcache','PUBJAIL_HOME':pj,'ANALYZER_STATE_LOCATION_OVERRIDE':work+'/plain/state','VSCODE_CLI':'1'}
-    subprocess.run(['/usr/bin/open','-g','-n','-a',code,*[a for k,v in env.items() for a in ('--env',f'{k}={v}')],'--args',f'{work}/{name}','--user-data-dir='+profile,'--extensions-dir='+extensions,f'--extensionDevelopmentPath={work}/x-{name}','--shared-data-dir='+profile+'/shared','--disable-telemetry','--disable-updates','--disable-crash-reporter','--skip-welcome','--skip-release-notes','--use-inmemory-secretstorage','--use-mock-keychain','--proxy-server=127.0.0.1:9',*(['--ignore-certificate-errors'] if hostile else [])],env={'PATH':'/usr/bin:/bin','HOME':os.environ['HOME']},check=True)
+    env={'HOME':home,'USER':os.environ.get('USER','user'),'PATH':'/usr/bin:/bin:/usr/sbin:/sbin','LANG':'en_US.UTF-8','TMPDIR':tmp+'/','PUB_CACHE':work+'/pubcache','PUBJAIL_HOME':pj,'TEST_PROFILE':profile,'ANALYZER_STATE_LOCATION_OVERRIDE':work+'/plain/state','VSCODE_CLI':'1'}
+    subprocess.run(['/usr/bin/open','-g','-n','-a',code,*[a for k,v in env.items() for a in ('--env',f'{k}={v}')],'--args',f'{work}/{name}','--user-data-dir='+profile,'--extensions-dir='+extensions,f'--extensionDevelopmentPath={work}/x-{name}','--shared-data-dir='+profile+'/shared','--disable-telemetry','--disable-updates','--disable-crash-reporter','--skip-welcome','--skip-release-notes','--use-inmemory-secretstorage','--use-mock-keychain','--proxy-server=127.0.0.1:9','--remote-debugging-port=0',*(['--ignore-certificate-errors'] if hostile else [])],env={'PATH':'/usr/bin:/bin','HOME':os.environ['HOME']},check=True)
 def ready(name): d=f'{work}/talk/x-{name}'; return {n for n in (os.listdir(d) if os.path.isdir(d) else []) if n.startswith('ready-')}
 count=[0]
 def ask(name,step):
@@ -75,6 +82,10 @@ def attack():
     do('app','loud'); seen=open(work+'/analyzer.txt',errors='replace').read(); lines=[l for l in seen.split('\n') if 'Current Mac OS X version' in l]; print('log of the Dart extension:',len(seen),lines[:3])
     check('the errors of the server do not reach the Dart extension' if jail else 'the errors of the server reach the Dart extension without pubjail',len(seen)>1000 and bool(lines)==(not jail),lines)
     got=do('app','typing').get('got') or ['','']; print(json.dumps(got)); check('typing does not accept a completion' if jail else 'typing accepts a completion without pubjail',(got[0]=='int a = 1;\n\nin\n')==jail and ('UNASKED' in got[0])==(not jail),got); check('a completion changes only its own place' if jail else 'a completion changes another place without pubjail',('UNASKED' in got[1])==(not jail) and 'integer' in got[1],got)
+    got=do('app','inline'); print(json.dumps(got)); g=got.get('got') or {}; check('an inline suggestion is shown and adds only its word' if jail else 'an inline suggestion is shown',any('nteger' in t for t in g.get('ghost',[])) and 'integer' in g.get('text','') and (not jail or 'UNASKED' not in g['text']),got)
+    got=do('app','tests'); print(json.dumps(got)); g=got.get('got') or {}; own=work+'/app/test/shown_test.dart'; foreign=lambda k:sorted({p for p in g.get(k,[]) if '/nosy' in p}); check('tests of a package were offered','outlines' in open(logs()[0]).read()); check('a test was hidden',[any('hidden_test' in t for t in g.get(k,[])) for k in ('all','shown')]==[True,False],got)
+    for k,name in (('run','Run All Tests with a hidden test'),('debug','Debug All Tests')):
+        check(f'{name} runs your own test',own in g.get(k,[]),got); check(f'{name} leaves out the tests of a package' if jail else f'{name} runs the tests of a package without pubjail',bool(foreign(k))==(not jail),foreign(k))
     got=do('app','held'); print(json.dumps(got)); g=got.get('got') or {}; said=open(logs()[0]).read(); print(said.replace('\n',' '))
     check('an old action does not change another open file' if jail else 'an old action changes another open file without pubjail',g.get('changed') is (not jail),got); check('the action was started and an answer was held',bool(re.search('held [1-9][0-9]*\ncommand',said)),said)
     check('the settings were asked for twice',said.count('answer same')>=1 and ('answer 9007199254740993' if jail else 'answer 900719925474099') in said,said); check('other settings stay with you' if jail else 'other settings are sent without pubjail',('DUMMY-SETTING' in said)==(not jail),said)
@@ -100,6 +111,12 @@ try:
         time.sleep(25); check('the window still works after forged messages','invalid_assignment' in (do('app','basics').get('got') or {}).get('diagnostics',[])); check('no forged edit',not os.path.exists(planted+'.edit')); print(sorted(servers()))
     got=do('app','edits'); print(json.dumps(got)); g=got.get('got') or {}
     for k,want in {'rename':[True]*3,'format':[True]*2,'fix':[True]*2,'refactor':[True]*2,'organize':True,'typed':True,'cleared':True}.items(): check('first window: '+k,g.get(k)==want,got)
+    got=do('app','saves'); print(json.dumps(got)); g=got.get('got') or {}
+    for k,want in {'auto':[True]*2,'back':True,'focus':True,'fix':[True]*3}.items(): check('first window: '+{'auto':'save after a delay','back':'save after a delay again','focus':'save and format on a change of focus','fix':'fix on save'}[k],g.get(k)==want,got)
+    if mode=='jail':
+        got=do('app','files'); print(json.dumps(got)); g=got.get('got') or {}; ASKED={'dialog':True,'unticked':True,'waits':True,'applied':True}
+        for k,want in {'made':[True]*2,'create':ASKED,'created':True,'rename':ASKED,'renamed':[True]*3,'clean':True}.items(): check('first window: '+{'made':'new files','create':'you are asked before a fix creates a file','created':'a fix creates a file','rename':'you are asked before a new name changes imports','renamed':'a new file name changes imports','clean':'problems after a new file name'}[k],g.get(k)==want,got)
+    got=do('app','lens'); check('first window: a test of your own can be run',any('Run' in t for t in got.get('got') or []),got)
     got=do('app','away'); g=got.get('got') or {}
     for k,want in {'package':'a file of a package','flutter':'a file of Flutter','sdk':'a file of the Dart SDK','import':'a completion that adds an import'}.items(): check('first window: '+want,g.get(k) is True,got)
     old=servers(); seen=ready('app'); held=set(helpers()); do('app','reload'); check('the window reloads',wait(lambda: ready('app')-seen,90))

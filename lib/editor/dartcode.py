@@ -14,11 +14,21 @@ def comment(text,at):
         at=m.end(); level+=1 if m.group()=='/*' else -1
         if not level: break
     return at
+def remark(text): return text.rstrip(' ') if text.startswith('//') and '@dart' in text else ' '.join(text.split())
 def scan(text,at,out,nested):
-    depth=0
+    depth=0; noted=None; last=''; gap=False
     while at<len(text):
-        if (m:=SPACE.match(text,at)): at=m.end(); continue
-        if (end:=comment(text,at))>at: out.append(('comment',' '.join(text[at:end].split()))); at=end; continue
+        if (m:=SPACE.match(text,at)): at=m.end(); gap=True; continue
+        if (end:=comment(text,at))>at: out.append(('comment',remark(text[at:end]))); at=end; gap=True; continue
+        c=text[at]
+        if noted is not None:
+            if c=='<': noted+=1
+            elif c=='>': noted=noted-1 if noted else None
+            elif not noted:
+                if c=='(' and gap: out.append(('space',''))
+                if c!='.' and last not in ('@','.'): noted=None
+        if c=='@': noted=0
+        last=c; gap=False
         if (m:=QUOTE.match(text,at)): at=string(text,at,m,out); continue
         if (m:=WORD.match(text,at)): out.append(('word',m.group())); at=m.end(); continue
         if (m:=NUMBER.match(text,at)): out.append(('number',m.group())); at=m.end(); continue
@@ -72,7 +82,8 @@ def quoted(text,places):
     for p in sorted(places): out.append(text[at:p]+'\x01'); at=p
     try: tokens(''.join(out)+text[at:]); return True
     except Unclear: return False
-DIRECTIVES={'import','export','library','part'}; NAME='[A-Za-z_$][A-Za-z0-9_$]*'; SHOW=re.compile(f'show {NAME}(?:, {NAME})*'); NOTE=re.compile(rf'@{NAME}(?:\.{NAME}){{0,9}}')
+DIRECTIVES={'import','export','library','part'}; NAME='[A-Za-z_$][A-Za-z0-9_$]*'; SHOW=re.compile(f'show {NAME}(?:, {NAME})*'); GAP='[ \t\r\n]'; ADDRESS=r"""(?:'[^'"$\\\r\n]*'|"[^'"$\\\r\n]*")"""; NAMES=rf'{GAP}+(show|hide){GAP}+{NAME}(?:{GAP}*,{GAP}*{NAME})*'; PART=re.compile(NAMES)
+WHOLE=re.compile(rf'import{GAP}*{ADDRESS}(?:{GAP}*if{GAP}*\([^()]*\){GAP}*{ADDRESS})*(?:{GAP}*deferred)?(?:{GAP}*as{GAP}+{NAME})?((?:{NAMES})*){GAP}*;'); NOTE=re.compile(rf'@{NAME}(?:\.{NAME}){{0,9}}')
 IMPORT=re.compile(rf"""[ \t\r\n]{{0,9}}(?:import (?:'[A-Za-z0-9_./:-]+'|"[A-Za-z0-9_./:-]+")(?: deferred)?(?: as {NAME})?(?: (?:show|hide) {NAME}(?:, {NAME})*)*;[ \t\r\n]{{0,9}}){{1,20}}"""); PLACE=re.compile(r"""import ['"]([^'"]+)""")
 class Head:
     def __init__(self,text):
@@ -85,10 +96,15 @@ class Head:
                     if not noted: self.spots.update(range(at,end+1) if text[at] in ' \t\r\n' else (end,))
                     at=end
                 elif (m:=NOTE.match(text,at)): at=self.rest(m.end(),'(',')') if text.startswith('(',m.end()) else m.end(); noted=True
-                elif (m:=WORD.match(text,at)) and m.group() in DIRECTIVES: at=self.rest(m.end(),'',';'); noted=False; self.spots.add(at)
+                elif (m:=WORD.match(text,at)) and m.group() in DIRECTIVES: self.shown(at,end:=self.rest(m.end(),'',';')); at=end; noted=False; self.spots.add(at)
                 else: break
         except (Unclear,RecursionError): pass
     def skip(self,at): m=SPACE.match(self.text,at); return m.end() if m else comment(self.text,at)
+    def shown(self,at,end):
+        m=WHOLE.fullmatch(self.text,at,end); at=m.start(1) if m else end
+        while m and (n:=PART.match(self.text,at,m.end(1))):
+            if SHOW.fullmatch(self.text,n.start(1),n.end()): self.shows.add((n.start(1),n.end()))
+            at=n.end()
     def rest(self,at,opening,closing):
         depth=0; text=self.text
         while at<len(text):
@@ -97,9 +113,7 @@ class Head:
                 end=string(text,at,m,[]); inner=text[m.end():end-len(m.group(1))]
                 if not opening and len(m.group(1))==1 and '$' not in inner and '\\' not in inner: self.strings.append((m.end(),m.end()+len(inner)))
                 at=end; continue
-            if (m:=not opening and SHOW.match(text,at) or WORD.match(text,at)):
-                if m.re is SHOW: self.shows.add(m.span())
-                at=m.end(); continue
+            if (m:=WORD.match(text,at)): at=m.end(); continue
             c=text[at]; at+=1
             if c==opening: depth+=1
             elif c==closing:
