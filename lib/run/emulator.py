@@ -1,5 +1,5 @@
 import ipaddress,re,subprocess,sys,time
-NO=('10.0.2.0/24',),('fe80::/10','fec0::/10')
+NO=('10.0.2.0/24','255.255.255.255'),('fe80::/10','fec0::/10')
 SYSTEM,APPS='1000-1999','10000-4294967294'
 def fail(m): sys.exit('pubjail: '+''.join(c for c in m if c.isprintable()))
 def warn(m): print('pubjail: '+m,file=sys.stderr,flush=True)
@@ -35,9 +35,9 @@ class Emulator:
         return False
     def firewall(self):
         ports=sorted({5555,*(int(p) for n in ('service.adb.tcp.port','persist.adb.tcp.port') if (p:=self.get(n)).isdigit() and 0<int(p)<65536)}); mine=own()
-        for tool,places,near,here in zip(('iptables','ip6tables'),NO,(('10.0.2.2','67'),('fec0::/10','53')),mine):
+        for tool,places,near,here in zip(('iptables','ip6tables'),NO,((('10.0.2.2','67'),('10.0.2.3','53'),('255.255.255.255','67')),(('fec0::/10','53'),)),mine):
             both=[('-d',p) for p in here]+[('-p','tcp','--dport',str(p)) for p in ports]
-            for u,rules in ((APPS,[('-d',p) for p in places]+both),(SYSTEM,[('-p','tcp','-d',p) for p in places]+[('-p','udp','-d',near[0],'!','--dport',near[1])]+both)):
+            for u,rules in ((APPS,[('-d',p) for p in places]+both),(SYSTEM,[('-p','tcp','-d',p) for p in places]+[('-p','udp','-d',p,'!','--dport',n) for p,n in near]+both)):
                 for r in rules:
                     rule=('OUTPUT','-m','owner','--uid-owner',u,*r,'-j','REJECT')
                     if self.ask('shell',tool,'-w','-C',*rule)[0]: self.ask('shell',tool,'-w','-I',*rule)
@@ -52,16 +52,15 @@ class Emulator:
         finally: back=root or not self.ask('unroot')[0] and self.who('2000')
         if not done or not back: fail('could not keep the app on this emulator away from programs on your computer, so it was not started. Use another emulator with a "Google APIs" image, or a phone')
         if self.ask('reverse','--list')[1]: warn('ports that you opened with adb reverse can be used by the app')
-    def switch(self,on): return not self.ask('shell','pm','enable' if on else 'disable-user','--user','0',self.app)[0]
+    def remove(self): return not self.ask('shell','cmd','package','uninstall','-k',self.app)[0]
 if __name__=='__main__':
     step,*rest=sys.argv[1:]; e=Emulator(*rest)
     if e.here():
         if step=='off':
             e.ask('shell','am','force-stop',e.app)
-            if e.switch(False): warn(f'{e.app} is switched off on the emulator until the next pubjail flutter run, because it is only closed off from your computer until the emulator restarts')
-            else: warn(f'could not switch {e.app} off on the emulator. Delete it there before you restart the emulator')
+            if e.remove(): warn(f'removed {e.app} from the emulator and kept its data for the next run, because an app there is only closed off from your computer until the emulator restarts')
+            else: warn(f'could not remove {e.app} from the emulator. Delete it there before you restart the emulator')
         elif step=='after':
             try: e.guard()
-            except SystemExit: e.switch(False); raise
-            if not e.switch(True): fail(f'could not switch {e.app} on')
+            except SystemExit: e.remove(); raise
         elif e.uid(): e.ask('shell','am','force-stop',e.app); e.guard()
