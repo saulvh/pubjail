@@ -111,7 +111,7 @@ class Access:
             if at is not None: os.close(at)
     def text_of(self,found):
         try:
-            with open(os.open(found.path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC),encoding='utf-8',newline='') as f: return f.read(1<<24) if number_of(os.fstat(f.fileno()))==found.number else None
+            with open(os.open(found.path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC),encoding='utf-8-sig',newline='') as f: return f.read(1<<24) if number_of(os.fstat(f.fileno()))==found.number else None
         except (OSError,UnicodeDecodeError): return None
     def patterns(self,d):
         path=d+'/.pubjailhide'

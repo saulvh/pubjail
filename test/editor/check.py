@@ -44,7 +44,7 @@ def listen():
             if method is None: answers[m['id']]=(m,time.monotonic())
             elif method=='textDocument/publishDiagnostics': diagnostics[m['params']['uri']]=(m['params']['diagnostics'],time.monotonic())
             elif method=='workspace/applyEdit': edits.append(m['params']); send({'id':m['id'],'result':{'applied':True}})
-            elif method=='workspace/configuration': leaked.extend(i.get('section') for i in m['params']['items'] if i.get('section')!='dart'); send({'id':m['id'],'result':[{} for _ in m['params']['items']]})
+            elif method=='workspace/configuration': leaked.extend(i.get('section') for i in m['params']['items'] if i.get('section')!='dart'); send({'id':m['id'],'result':[{'flutterWidgetPreview':'disabled'} for _ in m['params']['items']]})
             elif method=='window/showDocument': opened.append(m['params']); send({'id':m['id'],'result':{'success':True}})
             elif method=='client/registerCapability': registered.update(r['method'] for r in m['params']['registrations']); send({'id':m['id'],'result':None})
             elif 'id' in m: send({'id':m['id'],'result':None})

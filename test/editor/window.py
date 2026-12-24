@@ -1,7 +1,7 @@
 import json,os,re,shutil,signal,sqlite3,ssl,subprocess,sys,threading,time
 sys.dont_write_bytecode=True; here=os.path.dirname(os.path.abspath(__file__)); root=os.path.dirname(os.path.dirname(here)); sys.path.insert(0,here)
 from dummy import build
-mode,form=sys.argv[1:3]; work,flutter,extensions=map(os.path.realpath,sys.argv[3:6]); inject='inject' in sys.argv[6:]; hostile='hostile' in sys.argv[6:]
+mode,form=sys.argv[1:3]; work,flutter,extensions=map(os.path.realpath,sys.argv[3:6]); inject='inject' in sys.argv[6:]; hostile='hostile' in sys.argv[6:]; shows='preview' in sys.argv[6:]
 code='/Applications/Visual Studio Code.app'; pj=work+'/pj'; profile=f'{work}/v-{mode}'; home=work+'/plain/home'; tmp=work+'/plain/tmp'; cache=work+'/pubcache/hosted/pub.dev'; bad=[]
 def check(name,ok,seen=''):
     print(('ok    ' if ok else 'FAIL  ')+name+('' if ok else f': {json.dumps(seen)[:500]}'),flush=True)
@@ -24,7 +24,8 @@ def write(path,text):
     os.rename(path+'.part',path)
 shutil.rmtree(profile,ignore_errors=True); shutil.rmtree(work+'/talk',ignore_errors=True)
 for d in (home,tmp,work+'/plain/state'): os.makedirs(d,exist_ok=True)
-write(profile+'/User/settings.json',json.dumps({'telemetry.telemetryLevel':'off','update.mode':'none','update.showReleaseNotes':False,'extensions.autoUpdate':False,'extensions.autoCheckUpdates':False,'extensions.ignoreRecommendations':True,'workbench.enableExperiments':False,'workbench.startupEditor':'none','chat.disableAIFeatures':True,'git.enabled':False,'window.dialogStyle':'custom','window.menuStyle':'custom','editor.formatOnSave':True,'dart.flutterSdkPath':flutter,'dart.checkForSdkUpdates':False,'dart.promptToGetPackages':False,**({'dart.env':{'API_KEY':'DUMMY-SETTING-KEY'},'editor.formatOnSave':False,'dart.analyzerLogFile':work+'/analyzer.txt','editor.codeActionsOnSave':{'source.organizeImports':'explicit'}} if hostile else {}),**({'dart.analyzerPath':root+'/lib/editor/server.dart'} if mode=='jail' else {})}))
+SETTINGS={'telemetry.telemetryLevel':'off','update.mode':'none','update.showReleaseNotes':False,'extensions.autoUpdate':False,'extensions.autoCheckUpdates':False,'extensions.ignoreRecommendations':True,'workbench.enableExperiments':False,'workbench.startupEditor':'none','chat.disableAIFeatures':True,'git.enabled':False,'window.dialogStyle':'custom','window.menuStyle':'custom','editor.formatOnSave':True,'dart.flutterSdkPath':flutter,'dart.checkForSdkUpdates':False,'dart.promptToGetPackages':False,**({'dart.env':{'API_KEY':'DUMMY-SETTING-KEY'},'editor.formatOnSave':False,'dart.analyzerLogFile':work+'/analyzer.txt','editor.codeActionsOnSave':{'source.organizeImports':'explicit'}} if hostile else {}),**({'dart.analyzerPath':root+'/lib/editor/server.dart','dart.flutterWidgetPreview':'disabled'} if mode=='jail' else {})}
+write(profile+'/User/settings.json',json.dumps(SETTINGS)); shutil.rmtree(work+'/app/.vscode',ignore_errors=True)
 os.makedirs(profile+'/shared/sharedStorage'); db=sqlite3.connect(profile+'/shared/sharedStorage/state.vscdb'); db.execute('CREATE TABLE ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)')
 db.execute('INSERT INTO ItemTable VALUES (?,?)',('content.trust.model.key',json.dumps({'uriTrustInfo':[{'uri':{'$mid':1,'fsPath':f'{work}/{n}','external':f'file://{work}/{n}','path':f'{work}/{n}','scheme':'file'},'trusted':True} for n in (*names,'pair.code-workspace','many.code-workspace')]}))); db.commit(); db.close()
 for n in (*names,'pair','many'): shutil.rmtree(f'{work}/x-{n}',ignore_errors=True); shutil.copytree(here+'/window',f'{work}/x-{n}')
@@ -48,7 +49,7 @@ def wait(test,seconds):
     while not (v:=test()) and time.monotonic()<end: time.sleep(0.2)
     return v
 def start(name,place=None):
-    env={'HOME':home,'USER':os.environ.get('USER','user'),'PATH':'/usr/bin:/bin:/usr/sbin:/sbin','LANG':'en_US.UTF-8','TMPDIR':tmp+'/','PUB_CACHE':work+'/pubcache','PUBJAIL_HOME':pj,'TEST_PROFILE':profile,'ANALYZER_STATE_LOCATION_OVERRIDE':work+'/plain/state','VSCODE_CLI':'1'}
+    env={'HOME':home,'USER':os.environ.get('USER','user'),'PATH':'/usr/bin:/bin:/usr/sbin:/sbin','LANG':'en_US.UTF-8','TMPDIR':tmp+'/','PUB_CACHE':work+'/pubcache','PUBJAIL_HOME':pj,'TEST_PROFILE':profile,'ANALYZER_STATE_LOCATION_OVERRIDE':work+'/plain/state','VSCODE_CLI':'1',**({'CI':'true','BOT':'true','FLUTTER_SUPPRESS_ANALYTICS':'true','DART_SUPPRESS_ANALYTICS':'true','CHROME_EXECUTABLE':'/usr/bin/false','BROWSER':'/usr/bin/false'} if shows else {})}
     subprocess.run(['/usr/bin/open','-g','-n','-a',code,*[a for k,v in env.items() for a in ('--env',f'{k}={v}')],'--args',f'{work}/{place or name}','--user-data-dir='+profile,'--extensions-dir='+extensions,f'--extensionDevelopmentPath={work}/x-{name}','--shared-data-dir='+profile+'/shared','--disable-telemetry','--disable-updates','--disable-crash-reporter','--skip-welcome','--skip-release-notes','--use-inmemory-secretstorage','--use-mock-keychain','--proxy-server=127.0.0.1:9','--remote-debugging-port=0',*(['--ignore-certificate-errors'] if hostile else [])],env={'PATH':'/usr/bin:/bin','HOME':os.environ['HOME']},check=True)
 def ready(name): d=f'{work}/talk/x-{name}'; return {n for n in (os.listdir(d) if os.path.isdir(d) else []) if n.startswith('ready-')}
 count=[0]
@@ -97,12 +98,27 @@ def attack():
     check('an old action does not change another open file' if jail else 'an old action changes another open file without pubjail',g.get('changed') is (not jail),got); check('the action was started and an answer was held',bool(re.search('held [1-9][0-9]*\ncommand',said)),said)
     check('the settings were asked for twice',said.count('answer same')>=1 and ('answer 9007199254740993' if jail else 'answer 900719925474099') in said,said); check('other settings stay with you' if jail else 'other settings are sent without pubjail',('DUMMY-SETTING' in said)==(not jail),said)
     do('app','close'); check('nothing is left after closing the hostile window',wait(lambda: not helpers(),40),helpers())
+def previews():
+    sandboxed=lambda: [c for c in helpers().values() if 'language-server' in c and '--protocol=lsp' in c]; plain=lambda: [c for c in helpers().values() if 'language-server' in c and '--protocol=lsp' not in c]; tool=lambda: [c for c in helpers().values() if 'widget-preview' in c]
+    def shut():
+        do('app','close'); own=lambda: {p:c for p,c in helpers().items() if not c.endswith('/stay.dart')}; check('nothing is left after closing it, except what the plugin left outside the sandbox',wait(lambda: not own(),60),own()); left=[p for p in helpers() if p not in own()]; check('the plugin left something only outside the sandbox',bool(left)==os.path.exists(planted),helpers())
+        for p in [*main(),*left]: os.kill(p,signal.SIGTERM)
+        wait(lambda: not main(),20); shutil.rmtree(work+'/talk/x-app',ignore_errors=True)
+    def opened(name):
+        for r in reports(): os.remove(r)
+        os.path.exists(planted) and os.remove(planted); start('app'); check(f'{name}: the window opens',wait(lambda: ready('app'),90))
+    opened('preview off'); basics('preview off',do('app','basics')); check('preview off: the plugin ran in the sandbox',wait(reports,240) and not os.path.exists(planted)); got=do('app','preview'); print(json.dumps(got)); check('preview off: VS Code has no preview to show',(got.get('got') or {}).get('command') is False,got)
+    began=time.monotonic(); wait(lambda: tool() or plain() or os.path.exists(planted),60); check(f'preview off: nothing starts outside the sandbox in {time.monotonic()-began:.0f} s',not tool() and not plain() and not os.path.exists(planted) and len(sandboxed())>=1,helpers())
+    do('app','turn'); said=do('app','said'); check('preview turned on later: VS Code says what to do','user settings' in (said.get('got') or ''),said); check('preview turned on later: the server stops',wait(lambda: not sandboxed(),30),helpers()); shut()
+    write(profile+'/User/settings.json',json.dumps(SETTINGS)); write(work+'/app/.vscode/settings.json',json.dumps({'dart.flutterWidgetPreview':'startLazily'})); opened('preview turned on by the project'); said=do('app','said'); check('preview turned on by the project: VS Code says what to do','settings of this project' in (said.get('got') or ''),said); check('preview turned on by the project: the server stops',wait(lambda: not sandboxed(),30),helpers()); time.sleep(5); check('preview turned on by the project: the plugin did not run',not reports() and not os.path.exists(planted)); shut(); shutil.rmtree(work+'/app/.vscode')
+    write(profile+'/User/settings.json',json.dumps({k:v for k,v in SETTINGS.items() if k!='dart.flutterWidgetPreview'})); opened('without the setting'); said=do('app','said'); check('without the setting: VS Code says what to do','dart.flutterWidgetPreview' in (said.get('got') or ''),said); got=do('app','preview'); print(json.dumps(got)); check('without the setting: the preview opens',got.get('got')=={'command':True,'opened':True},got); check('without the setting: the preview runs the plugin outside the sandbox',wait(lambda: os.path.exists(planted),240) and bool(plain()),helpers()); shut()
 twin=subprocess.Popen(['/usr/bin/python3','-I','-c','import time; time.sleep(60)',flutter+'/bin/dart'],env={'PATH':'/usr/bin:/bin'}); time.sleep(1); check('a program of another test with the same Flutter is left alone',twin.poll() is None and twin.pid not in running()); twin.kill(); twin.wait()
 began=time.monotonic(); before=running(); check('nothing of the test runs beforehand',not before,before)
 if before: sys.exit(1)
 try:
     for l in logs_of(): os.remove(l)
     if hostile: serve()
+    if shows: previews(); raise Done
     start('app'); check('the window opens',wait(lambda: ready('app'),90)); pid=main(); print('window process',pid,flush=True); check('one VS Code process',len(pid)==1,pid)
     if hostile: attack(); raise Done
     basics('first window',do('app','basics')); print(f'after {time.monotonic()-began:.0f} s',flush=True)

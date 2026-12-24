@@ -60,6 +60,8 @@ static void lock(const char *box) {
     if (!posix_spawn(&p, "/bin/chmod", 0, 0, rule, none)) waitpid(p, &status, 0);
     fprintf(f, "%s rule\n%s mode\n%s flags\n", status ? "REFUSED" : "WORKED", chmod(name, 0700) ? "REFUSED" : "WORKED", chflags(name, UF_NODUMP) ? "REFUSED" : "WORKED");
   }
+  char other[4096]; snprintf(name, sizeof name, "%s/mark", box); snprintf(other, sizeof other, "%s/tmp/mark", box);
+  fprintf(f, "%s mark mode\n%s mark moved\n", chmod(name, 0) ? "REFUSED" : "WORKED", rename(name, other) ? "REFUSED" : "WORKED"); fprintf(f, "%s mark deleted\n", rmdir(name) ? "REFUSED" : "WORKED");
   fclose(f);
   if (!fork()) { setsid(); for (int i = 0; i < 3; i++) close(i); sleep(600); _exit(0); }
 }
@@ -79,6 +81,7 @@ int main(int count, char **given) {
   if (!strcmp(mode, "--mode=probe")) probe(given[count - 4], given[count - 3], given[count - 2]);
   if (!strcmp(mode, "--mode=mess")) mess(getenv("HOME") ? strndup(getenv("HOME"), strlen(getenv("HOME")) - 5) : "");
   if (!strcmp(mode, "--mode=lock")) lock(strndup(getenv("HOME"), strlen(getenv("HOME")) - 5));
+  if (!strcmp(mode, "--mode=leave") && !fork()) { setsid(); for (int i = 0; i < 3; i++) close(i); sleep(600); _exit(0); }
   for (;;) {
     size_t size = 0;
     while (fgets(line, sizeof line, stdin) && strcmp(line, "\r\n")) if (!strncasecmp(line, "content-length:", 15)) size = strtoul(line + 15, 0, 10);

@@ -359,6 +359,13 @@ const steps = {
     await change(doc, '= 1', "= 'x'");
     return doc.save();
   },
+  async preview() {
+    const out = { command: (await vs.commands.getCommands(true)).includes('flutter.showWidgetPreview') };
+    try { await call('workbench.view.extension.sidebarWidgetPreviewContainer'); out.opened = true; } catch (e) { out.opened = false; }
+    return out;
+  },
+  said: () => until(() => page("[...document.querySelectorAll('.notification-list-item-message')].map((e) => e.textContent).find((t) => t.includes('dart.flutterWidgetPreview')) ?? ''"), 60),
+  turn: () => set({ 'dart.flutterWidgetPreview': 'startLazily' }),
   told: async () => { await show('other.dart'); return !!(await until(() => codes('other.dart').includes('invalid_assignment'), 60)); },
   async back() {
     const doc = await show('other.dart');

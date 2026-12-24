@@ -97,13 +97,11 @@ REGISTER={**{'textDocument/'+n:options(n+'Provider') for n in ('hover','completi
     'textDocument/documentColor':{},'textDocument/formatting':{},'textDocument/rangeFormatting':{},'textDocument/onTypeFormatting':options('documentOnTypeFormattingProvider'),'textDocument/prepareCallHierarchy':{},'textDocument/prepareTypeHierarchy':{}}
 SYNC=('textDocument/didOpen','textDocument/didChange','textDocument/didClose'); FOLLOWED=[{'scheme':'file','language':'dart'},*({'scheme':'file','language':'yaml','pattern':p} for p in YAML)]
 def follow(ids): return [{'id':i,'method':m,'registerOptions':{'documentSelector':FOLLOWED,**({'syncKind':2} if m==SYNC[1] else {})}} for m,i in zip(SYNC,ids)]
+CHANGED='workspace/didChangeConfiguration'
 def registration(r):
     if not isinstance(r,dict) or not isinstance(r.get('id'),str) or not isinstance(r.get('method'),str): return None
     method=r['method']; given=r.get('registerOptions')
-    if method=='workspace/didChangeConfiguration':
-        if given is not None and (not isinstance(given,dict) or given.get('section','dart')!='dart'): return None
-        kept={'section':'dart'}
-    elif method=='workspace/willRenameFiles':
+    if method=='workspace/willRenameFiles':
         kept=pick(given,{'filters':renamed})
         if kept is NOTHING or not kept: return None
     elif method in REGISTER:
@@ -165,7 +163,7 @@ FILE={'uri!':place}
 MESSAGES={'window/showMessage':{'type!':oneof(1,2,3,4),'message!':note},'window/logMessage':{'type!':oneof(1,2,3,4),'message!':note},'window/showMessageRequest':{'type!':oneof(1,2,3,4),'message!':note,'actions':[{'title!':note}]},
     'window/workDoneProgress/create':{'token!':(num,note)},'$/progress':{'token!':(num,note),'value!':({'kind!':oneof('begin'),'title!':note,'message':note,'percentage':num,'cancellable':flag},{'kind!':oneof('report'),'message':note,'percentage':num,'cancellable':flag},{'kind!':oneof('end'),'message':note})},
     '$/analyzerStatus':{'isAnalyzing!':flag},'textDocument/publishDiagnostics':{**FILE,'version':num,'diagnostics!':[DIAGNOSTIC]},
-    'workspace/configuration':{'items!':every({'section!':oneof('dart'),'scopeUri':scope})},**{'workspace/'+n+'/refresh':None for n in ('semanticTokens','inlayHint','codeLens','diagnostic')},'client/unregisterCapability':{'unregisterations!':[{'id!':str,'method!':oneof(*REGISTER,*SYNC,'workspace/didChangeConfiguration','workspace/willRenameFiles')}]},
+    'workspace/configuration':{'items!':every({'section!':oneof('dart'),'scopeUri':scope})},**{'workspace/'+n+'/refresh':None for n in ('semanticTokens','inlayHint','codeLens','diagnostic')},'client/unregisterCapability':{'unregisterations!':[{'id!':str,'method!':oneof(*REGISTER,*SYNC,CHANGED,'workspace/willRenameFiles')}]},
     'dart/textDocument/publishClosingLabels':{**FILE,'labels!':[{'label!':note,'range!':RANGE}]},'dart/textDocument/publishOutline':{**FILE,'outline!':OUTLINE},'dart/textDocument/publishFlutterOutline':{**FILE,'outline!':FLUTTER}}
 def settings(value): return {k:v for k,v in value.items() if k in SETTINGS} if isinstance(value,dict) else None
 REPLIES={'workspace/configuration':[settings],'workspace/applyEdit':{'applied!':bool},'window/showMessageRequest':{'title!':str}}

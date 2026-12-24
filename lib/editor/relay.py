@@ -2,17 +2,24 @@ import hmac,json,math,os,re,time,urllib.parse
 from access import ODD,address,named,number_of
 from boxes import fold
 from dartcode import MADE,Head,color,quoted,same
-from shape import DIAGNOSTIC,EDIT,KIND,LOCATION,MESSAGES,NOTHING,PLAIN,REPLIES,SYNC,answers,every,flag,follow,gate,note,num,pick,registration,settings,welcome
+from shape import CHANGED,DIAGNOSTIC,EDIT,KIND,LOCATION,MESSAGES,NOTHING,PLAIN,REPLIES,SYNC,answers,every,flag,follow,gate,note,num,pick,registration,settings,welcome
 FORMATTING={'textDocument/formatting','textDocument/rangeFormatting','textDocument/rangesFormatting','textDocument/onTypeFormatting'}
 SHOWN=re.compile(r'\.dart$|/(pubspec|analysis_options)\.yaml$|/lib/fix_data(\.yaml|/.*\.yaml)$',re.S)
 class Refused(Exception): pass
 ALONE={*FORMATTING,'textDocument/completion','textDocument/colorPresentation'}; OUTLINES={'dart/textDocument/publishOutline','dart/textDocument/publishFlutterOutline'}; DEEP=300; WAITING=1000
+PREVIEW='pubjail stopped the Dart analysis of this window, because Flutter Widget Preview is not turned off. It runs analyzer plugins outside pubjail. Set "dart.flutterWidgetPreview" to "disabled" in your VS Code user settings, and remove it from the settings of this project. Then restart VS Code'
 def shallow(value):
     level=[value]
     for _ in range(DEEP):
         level=[v for c in level for v in (c.values() if isinstance(c,dict) else c) if isinstance(v,(dict,list))]
         if not level: return True
     return False
+def sound(value):
+    try: json.dumps(value,ensure_ascii=False).encode(); return True
+    except (UnicodeEncodeError,RecursionError): return False
+HALF=re.compile('[\ud800-\udfff]'); PAIR=re.compile('[\U00010000-\U0010ffff]')
+def joined(text): return text.encode('utf-16-le','surrogatepass').decode('utf-16-le','surrogatepass') if HALF.search(text) else text
+def apart(text): return PAIR.sub(lambda m:chr(0xd800+(ord(m.group())-0x10000>>10))+chr(0xdc00+(ord(m.group())-0x10000&0x3ff)),text)
 def strict(text,most=None):
     if most is not None and text.count(b'[')+text.count(b'{')>most: raise ValueError('a message with too many parts')
     def constant(name): raise ValueError('a number that is not in JSON')
@@ -31,13 +38,13 @@ def tidy(m):
     if 'error' in m and not isinstance(m['error'],dict): raise Refused('an unclear answer')
     return {'jsonrpc':'2.0',**{k:m[k] for k in ('id','result','error') if k in m}}
 class Lines:
-    def __init__(self,text): self.text=text; self.rows={}; self.starts=[0,*(e.end() for e in re.finditer(r'\r\n|\n|\r',text))]
+    def __init__(self,text,cut=False): self.text=text; self.cut=cut; self.rows={}; self.starts=[0,*(e.end() for e in re.finditer(r'\r\n|\n|\r',text))]
     def at(self,position):
         line,column=position['line'],position['character']
         if num(line) is NOTHING or num(column) is NOTHING: raise Refused('an unclear position')
         if line>=len(self.starts): return len(self.text)
         if line not in self.rows:
-            end=self.starts[line+1] if line+1<len(self.starts) else len(self.text); row=self.text[self.starts[line]:end].rstrip('\r\n'); self.rows[line]=(len(row),None if row.isascii() else row.encode('utf-16-le','surrogatepass'))
+            end=self.starts[line+1] if line+1<len(self.starts) else len(self.text); row=self.text[self.starts[line]:end].rstrip('\r\n'); self.rows[line]=(len(row),None if self.cut or row.isascii() else row.encode('utf-16-le','surrogatepass'))
         size,wide=self.rows[line]
         if wide is None: return self.starts[line]+min(column,size)
         units=wide[:2*column]
@@ -85,7 +92,7 @@ def bare(item):
     return out
 class Relay:
     def __init__(self,access,say,clock=time.monotonic):
-        self.access=access; self.say=say; self.clock=clock; self.commands=set(); self.asked={}; self.asks={}; self.docs={}; self.opened={}; self.marked=set(); self.places=[]; self.started=None; self.file=None; self.count=0; self.synced=False; self.top=(None,None); self.key=os.urandom(32)
+        self.access=access; self.say=say; self.clock=clock; self.commands=set(); self.asked={}; self.asks={}; self.docs={}; self.opened={}; self.marked=set(); self.places=[]; self.started=None; self.file=None; self.count=0; self.synced=False; self.top=(None,None); self.key=os.urandom(32); self.queue=None; self.begun=self.stopped=False; self.ran={}
         self.answers=answers(self.jump,self.action)
     def mine(self,found): return found.own and bool(found.rest) and (found.file or found.number is None) and not any(p.startswith('.') for p in found.rest)
     def single(self,found):
@@ -144,7 +151,7 @@ class Relay:
             if c.get('kind') in ('create','rename'):
                 old,new=('oldUri','newUri') if c['kind']=='rename' else (None,'uri')
                 got={k:self.editable(c.get(k),k==new) for k in (old,new) if k}
-                if any(self.runs(f.path) for f in got.values()): raise Refused('an edit to such a file')
+                if any(self.runs(f.shown) for f in got.values()): raise Refused('an edit to such a file')
                 if got[new].number is not None: raise Refused('to replace a file')
                 made.add(got[new].shown); confirm=True; out.append({'kind':c['kind'],**{k:address(f.shown) for k,f in got.items()},'options':{'overwrite':False,'ignoreIfExists':False}}); continue
             if 'kind' in c or not isinstance(c.get('textDocument'),dict): raise Refused('an unclear edit')
@@ -162,6 +169,9 @@ class Relay:
                 e['annotationId']='pubjail'
         return {'documentChanges':out,'changeAnnotations':ASK}
     def runs(self,path):
+        if path not in self.ran: found=path and self.access.walk(address(path),True); self.ran[path]=not found or any(self.fires(p) for p in (path,found.path))
+        return self.ran[path]
+    def fires(self,path):
         parts=fold(path).split('/'); return not path.endswith('.dart') or bool({'hook','analyzer_plugin'}&set(parts[:-1])) or parts[-1]=='flutter_test_config.dart'
     def text(self,path):
         if not self.synced: return None
@@ -228,7 +238,8 @@ class Relay:
         if path and path not in self.places: self.places.append(path)
         return {**item,'data':{'pubjail':self.places.index(path) if path else -1,'data':item.get('data',rest)}}
     def outward(self,raw):
-        gate(self.access)
+        gate(self.access); self.ran={}
+        if self.stopped: return []
         try: m=tidy(raw)
         except Refused: self.say('refused'); return []
         if 'method' not in m:
@@ -237,15 +248,15 @@ class Relay:
             method,given=self.asked.pop(key)
             if self.started and self.started[0]==key: self.started=None
             if 'error' in m:
-                code=m['error'].get('code'); text=note(m['error'].get('message')); return [('client',{**m,'error':{'code':code if type(code) is int and abs(code)<1<<31 else -32603,'message':'' if text is NOTHING else text}})]
+                code=m['error'].get('code'); text=note(m['error'].get('message')) if sound(m['error'].get('message')) else NOTHING; return [('client',{**m,'error':{'code':code if type(code) is int and abs(code)<1<<31 else -32603,'message':'' if text is NOTHING else text}})]
             try:
-                if not shallow(m): raise Refused('an answer nested too deeply')
+                if not shallow(m) or not sound(m): raise Refused('an answer nested too deeply or with half a letter')
                 m['result']=self.answer(method,given,m['result'])
             except (Refused,KeyError,TypeError,AttributeError,ValueError,RecursionError): self.say('refused'); m['result']=None
             return [('client',m)]
         given=m.pop('params',None)
         try:
-            if not shallow(raw): raise Refused('a message nested too deeply')
+            if not shallow(raw) or not sound(raw): raise Refused('a message nested too deeply or with half a letter')
             if 'id' in m and len(self.asks)>=WAITING: raise Refused('one more question while many wait for an answer')
             params=self.request(m['method'],given)
             if params=={} and 'id' in m: return [('server',{'jsonrpc':'2.0','id':m['id'],'result':None})]
@@ -266,10 +277,10 @@ class Relay:
             kept=[]; followed={r['method']:r['id'] for r in params['registrations'] if isinstance(r,dict) and r.get('method') in SYNC and isinstance(r.get('id'),str)}
             if len(followed)==len(SYNC) and not self.synced: self.synced=True; kept=follow([followed[m] for m in SYNC])
             for r in params['registrations']:
-                if isinstance(r,dict) and r.get('method') in SYNC: continue
+                if isinstance(r,dict) and r.get('method') in (*SYNC,CHANGED): continue
                 if (new:=registration(r)): kept.append(new)
                 else: self.say('refused')
-            if not kept and followed and self.synced: return {}
+            if not kept and (followed and self.synced or any(isinstance(r,dict) and r.get('method')==CHANGED for r in params['registrations'])): return {}
             if not kept: raise Refused('an empty registration')
             return {'registrations':kept}
         if method not in MESSAGES: raise Refused('an unknown message')
@@ -280,14 +291,29 @@ class Relay:
         if method=='textDocument/publishDiagnostics': name=named(out['uri']); (self.marked.add if out['diagnostics'] else self.marked.discard)(name)
         if method in OUTLINES and not self.runnable(params['uri']): raise Refused('an outline of such a file')
         if method=='client/unregisterCapability':
-            out['unregisterations']=[r for r in out['unregisterations'] if r['method'] not in SYNC]
+            out['unregisterations']=[r for r in out['unregisterations'] if r['method'] not in (*SYNC,CHANGED)]
             if not out['unregisterations']: return {}
         return out
+    def question(self,kind,number,method,params): self.count+=1; self.asks[self.count]=(kind,number); return [('client',{'jsonrpc':'2.0','id':self.count,'method':method,'params':params})]
+    def preview(self): items=[*({'section':'dart','scopeUri':address(n)} for n in self.access.names),{'section':'dart'}]; return self.question('preview',len(items),'workspace/configuration',{'items':items})
+    def stop(self):
+        self.stopped=True; self.queue=None; self.say('preview'); waiting=[('client',{'jsonrpc':'2.0','id':json.loads(k),'result':None}) for k in self.asked]; self.asked={}
+        return [('client',{'jsonrpc':'2.0','method':'window/showMessage','params':{'type':1,'message':PREVIEW}}),*waiting,*[('client',{'jsonrpc':'2.0','method':'textDocument/publishDiagnostics','params':{'uri':address(n),'diagnostics':[]}}) for n in sorted(self.marked)],('stop',None)]
     def inward(self,m):
+        method=m.get('method'); self.ran={}
+        if self.stopped: return [('client',{'jsonrpc':'2.0','id':m['id'],'result':None})] if method and 'id' in m else []
+        if method=='initialized' and not self.begun: self.begun=True; self.queue=[m]; return self.question('register',0,'client/registerCapability',{'registrations':[{'id':'pubjail','method':CHANGED,'registerOptions':{'section':'dart'}}]})+self.preview()
+        if self.queue is not None and method and method not in ('shutdown','exit'): self.queue.append(m); return []
+        out=self.passed(m); return out+self.preview() if method in (CHANGED,'workspace/didChangeWorkspaceFolders') else out
+    def passed(self,m):
         method=m.get('method'); params=m.get('params'); params=params if isinstance(params,dict) else {}; empty=[('client',{'jsonrpc':'2.0','id':m['id'],'result':None})] if 'id' in m else []
         if method is None:
             kind,number=self.asks.pop(m['id'],(None,None)) if type(m.get('id')) is int else (None,None)
-            if not kind: return []
+            if not kind or kind=='register': return []
+            if kind=='preview':
+                told=m.get('result')
+                if not isinstance(told,list) or len(told)!=number or not all(isinstance(v,dict) and v.get('flutterWidgetPreview')=='disabled' for v in told): return self.stop()
+                queue,self.queue=self.queue or [],None; return [o for q in queue for o in self.inward(q)]
             if 'error' in m: return [('server',{'jsonrpc':'2.0','id':number,'error':{'code':-32603,'message':'the editor could not do this'}})]
             result=pick(m.get('result'),REPLIES[kind]) if kind in REPLIES else None
             return [('server',{'jsonrpc':'2.0','id':number,'result':None if result is NOTHING else result})]
@@ -345,5 +371,6 @@ class Relay:
         text,*changes=self.docs[path]
         for c in changes:
             if c.get('range') is None: text=c['text']
-            else: lines=Lines(text); a,b=lines.at(c['range']['start']),lines.at(c['range']['end']); text=text[:a]+c['text']+text[b:]
+            else: text=apart(text); lines=Lines(text,True); a,b=lines.at(c['range']['start']),lines.at(c['range']['end']); text=text[:a]+c['text']+text[b:]
+            text=joined(text)
         self.docs[path]=[text]; return text

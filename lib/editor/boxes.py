@@ -17,6 +17,7 @@ def usable(path):
         fd,name=tempfile.mkstemp(dir=path); os.close(fd); os.remove(name); return True
     except OSError: return False
 def prepare(box):
+    os.makedirs(box+'/mark',exist_ok=True)
     for d in ('home','tmp','state','pub'):
         path=f'{box}/{d}'
         if not gone(path) and not usable(path): erase(path)
@@ -37,7 +38,11 @@ def keep(state,data):
 def windows(base):
     folder=base+'/editor-state'
     return [] if gone(folder) else [folder+'/'+n for n in sorted(os.listdir(folder)) if n!='.lock']
-def stop(run): return gone(run) or subprocess.run(['/usr/bin/python3','-I',lib+'/stop.py',run],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
+def stop(place):
+    try: os.makedirs(place)
+    except FileExistsError: pass
+    except OSError: return False
+    return subprocess.run(['/usr/bin/python3','-I',lib+'/stop.py',place],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
 def end(state):
     data=note(state)
     if not isinstance(data,dict): return False
@@ -49,10 +54,14 @@ def end(state):
             elif not command.strip(): os.kill(proxy,0); return False
         except ProcessLookupError: pass
         except PermissionError: pass
-    if run and not stop(run): return False
     if run:
+        whole=not gone(os.path.dirname(run))
+        if not stop(run): return False
         shutil.rmtree(run,ignore_errors=True)
         if not gone(run) and not erase(run): return False
+        for d in [] if whole else [run+'/..',run+'/../..',run+'/../../..']:
+            try: os.rmdir(os.path.normpath(d))
+            except OSError: break
     shutil.rmtree(state,ignore_errors=True); return gone(state)
 def sweep(base):
     for state in windows(base):
@@ -62,6 +71,7 @@ def overlap(a,b): a,b=fold(a),fold(b); return a==b or a.startswith(b.rstrip('/')
 if __name__=='__main__':
     base,project=sys.argv[1:3]
     if gone(base+'/editor'): sys.exit()
+    sys.stdout.reconfigure(line_buffering=True)
     with Gate(base):
         sweep(base); notes=[note(s) for s in windows(base)]; chosen=[]
         if any(not isinstance(n,dict) for n in notes): sys.exit('pubjail: could not tell which editor windows are open. Close VS Code, then try again')
@@ -74,4 +84,7 @@ if __name__=='__main__':
             except (OSError,ValueError): sys.exit(f'pubjail: could not read which project {box} belongs to. Delete it, or run: pubjail clean --all') if project!='--all' else None
             if project=='--all' or any(overlap(project,r) for r in roots): chosen.append(box)
         if any(b in used for b in chosen): sys.exit('pubjail: an editor window is using this project in pubjail. Close it, then try again')
-        sys.stdout.write(''.join(b+'\n' for b in chosen))
+        for b in chosen:
+            if not stop(b+'/box/mark'): sys.exit('pubjail: could not stop a leftover process of the analysis server')
+            if not erase(b): sys.exit(f'pubjail: could not delete {b}')
+            print(f'pubjail: deleted {b}')

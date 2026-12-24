@@ -34,6 +34,19 @@ if [[ -f pubspec.yaml ]]; then
   PLUGINS=$(/usr/bin/python3 -I $ROOT/lib/notice.py $W 2>/dev/null | sed -n 's/^pubjail: WARNING: your editor runs these packages outside pubjail.*: //p')
   [[ -z $PLUGINS ]] || note "your editor runs these packages outside pubjail, because analysis_options.yaml names them: $PLUGINS"
 fi
+if [[ $OSTYPE = darwin* ]]; then
+  FOUND=()
+  for D in $W/.flutter $W/vendor/flutter $W/bin/flutter; do [[ ! -e $D && ! -L $D ]] || note "unless dart.flutterSdkPath is in your VS Code settings, VS Code can use $D as Flutter, and then nothing in it runs in pubjail"; done
+  for D in $W $PWD; do
+    while true; do
+      [[ ! -f $D/WORKSPACE || ! -e $D/dart/config/ide/flutter.json ]] || FOUND+=${D%/}/dart/config/ide/flutter.json
+      [[ ! -d $D/.jiri_root ]] || FOUND+=${D%/}/.jiri_root
+      [[ $D != / ]] || break
+      D=${D:h}
+    done
+  done
+  for D in ${(u)FOUND}; do note "because of $D, VS Code can use another Flutter or Dart for this project, also when dart.flutterSdkPath is in your settings, and then nothing in it runs in pubjail"; done
+fi
 (( BAD )) || BASICS=1
 
 BAD=0

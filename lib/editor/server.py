@@ -1,5 +1,5 @@
 import json,os,queue,select,signal,subprocess,sys,threading,time
-SAID={'refused':'refused something from the analysis server','deaf':'stopped the analysis server: it does not read its messages','unclear':'stopped the analysis server: it sent something unclear','failed':'stopped after an error','leftover':'could not stop a leftover process of the analysis server','first':'the editor did not start with initialize','hidden':'could not read a .pubjailhide file or a folder of this project, so it is not clear what to hide','own':'this project contains your own files, so it cannot be opened to package code','prepare':'could not prepare the folder for the editor. Close VS Code and run: pubjail clean','proxy':'the download proxy did not start','watcher':'stopped: the watcher ended'}
+SAID={'refused':'refused something from the analysis server','deaf':'stopped the analysis server: it does not read its messages','unclear':'stopped the analysis server: it sent something unclear','failed':'stopped after an error','leftover':'could not stop a leftover process of the analysis server','first':'the editor did not start with initialize','hidden':'could not read a .pubjailhide file or a folder of this project, so it is not clear what to hide','own':'this project contains your own files, so it cannot be opened to package code','preview':'stopped: Flutter Widget Preview is not turned off in VS Code','prepare':'could not prepare the folder for the editor. Close VS Code and run: pubjail clean','proxy':'the download proxy did not start','watcher':'stopped: the watcher ended'}
 talk=os.dup(2); null=os.open('/dev/null',os.O_RDWR); os.dup2(null,2)
 def say(name):
     try: os.write(talk,f'pubjail: {SAID[name]}\n'.encode())
@@ -27,6 +27,7 @@ def read(stream,most=1<<28,parts=None):
     body=stream.read(size)
     return strict(body,parts) if len(body)==size else None
 def send(where,message):
+    if where=='stop': return halt()
     data=json.dumps(message,separators=(',',':'),allow_nan=False).encode(); data=b'Content-Length: %d\r\n\r\n'%len(data)+data
     if where=='client':
         with gate: client_out.write(data); client_out.flush()
@@ -73,6 +74,10 @@ def finish(*_):
         except (ProcessLookupError,PermissionError): pass
     if not boxes.end(own): say('leftover')
     os._exit(0 if code[0]==0 else 1)
+def halt():
+    try: os.killpg(server.pid,signal.SIGKILL)
+    except (ProcessLookupError,PermissionError): pass
+    if not boxes.stop(run): say('leftover')
 for n in (signal.SIGTERM,signal.SIGINT,signal.SIGHUP): signal.signal(n,finish)
 proxy=subprocess.Popen(['/usr/bin/python3','-I',here+'/pub.py',own+'/port'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
 boxes.keep(own,{'box':box,'run':run,'proxy':proxy.pid})
@@ -92,14 +97,16 @@ def outward():
         while (raw:=read(server.stdout,1<<25,1000000)) is not None:
             with order: messages=relay.outward(raw)
             for m in messages: send(*m)
-    except Exception: say('unclear')
+    except Exception: relay.stopped or say('unclear')
+    if relay.stopped: return
     try: code[0]=server.wait(5)
     except subprocess.TimeoutExpired: code[0]=1
     finish()
 def inward(raw):
     with order: messages=relay.inward(raw)
     for m in messages: send(*m)
-    if raw.get('method')=='initialized': missing()
+    if any(where=='server' and m.get('method')=='initialized' for where,m in messages): missing()
+    if relay.stopped and raw.get('method')=='exit': code[0]=0; finish()
 def guarded():
     watcher.wait(); say('watcher'); finish()
 for work in (feed,outward,guarded): threading.Thread(target=work,daemon=True).start()
