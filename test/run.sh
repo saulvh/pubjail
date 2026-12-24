@@ -252,11 +252,11 @@ check "flutter run: package code cannot write outside" 1 $([[ -e $T/private/from
 check "flutter run: app log is shown" 1 $(print -r -- $OUT | grep -c 'hello from app')
 check "flutter run: final list keeps the build's changes" 2 $(grep -cE 'changed (one|two).gradle' $T/home4/state/changes.txt)
 check "flutter run: gradlew is restored" original "$(cat $T/phone/android/gradlew)"
-check "flutter run: app is stopped and port closed" 2 $(grep -cE 'am force-stop com.example.phone|forward --remove tcp:45678' <(tail -2 $T/adb-calls))
+check "flutter run: app is stopped and port closed" 2 $(grep -cE 'am force-stop com.example.phone|forward --remove tcp:45678' <(tail -5 $T/adb-calls))
 OUT=$(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run --flavor freeTier -t lib/b.dart --dart-define=A=1 </dev/null 2>/dev/null); check "flutter run with a flavor finishes" 0 $?
 check "flutter run: build gets the flavor and options" 1 $(print -r -- $OUT | grep -c '^build=.*--flavor freeTier -t lib/b.dart --dart-define=A=1')
 check "flutter run: hot reload gets the flavor and options" 1 $(print -r -- $OUT | grep -c '^run=.*app-freetier-debug.apk.*--flavor freeTier -t lib/b.dart --dart-define=A=1')
-print 1 > $T/emulated; rm -f $T/adb-calls; OUT=$(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run </dev/null 2>&1); check "flutter run: on an emulator that can't be closed off, the app is not installed or started" "1 0" "$(print -r -- $OUT | grep -c 'could not keep the app on this emulator') $(grep -cE '^-s fake install|am start' $T/adb-calls)"; rm $T/emulated
+print 1 > $T/emulated; rm -f $T/adb-calls; OUT=$(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run </dev/null 2>&1); check "flutter run: on an emulator that can't be closed off, the app is not installed or started" "1 0" "$(print -r -- $OUT | grep -c 'cannot keep an app there away') $(grep -cE '^-s fake install|am start' $T/adb-calls)"; rm $T/emulated
 check "flutter run refuses an unsafe flavor name" 1 $(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run --flavor ../x 2>&1 </dev/null | grep -c 'invalid flavor name')
 mkdir -p $T/phone/lib; print before > $T/phone/lib/live
 OUT=$(cd $T/phone && { for i in {1..100}; do grep -qs before $T/home4/boxes/*/project/lib/live(N) /dev/null && break; sleep 0.1; done; sleep 2; print after > lib/live; printf r; sleep 1 } | ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run 2>/dev/null)

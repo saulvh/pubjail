@@ -1,5 +1,5 @@
 ADB=$SDK/platform-tools/adb
-DEVICE=; APP_ID=; HOST_PORT=; LOG_PID=; TTY=; FLAVOR=; OPTIONS=()
+DEVICE=; APP_ID=; APP_ON=; HOST_PORT=; LOG_PID=; TTY=; FLAVOR=; OPTIONS=()
 
 run_parse() {
   shift 2
@@ -41,6 +41,7 @@ run_cleanup() {
   [[ -n $LOG_PID ]] && kill $LOG_PID 2>/dev/null
   [[ -n $HOST_PORT ]] && $ADB -s $DEVICE forward --remove tcp:$HOST_PORT >/dev/null 2>&1
   [[ -n $APP_ID ]] && $ADB -s $DEVICE shell am force-stop $APP_ID >/dev/null 2>&1 </dev/null
+  [[ -n $APP_ON ]] && /usr/bin/python3 -I $ROOT/lib/run/emulator.py off $ADB $DEVICE $APP_ID
   rm -f $STATE/run.apk
 }
 
@@ -105,7 +106,7 @@ run_app() {
     [[ $out = *INSTALL_FAILED_UPDATE_INCOMPATIBLE* ]] && die "$APP_ID is already on $DEVICE with a different signing key, usually from a normal flutter run. To replace it and delete its data there, run: $ADB -s $DEVICE uninstall $APP_ID"
     die "could not install the app: ${${${(f)out}[-1]}//[^[:print:]]/}"
   }
-  $ADB -s $DEVICE shell am force-stop $APP_ID </dev/null
+  APP_ON=1; $ADB -s $DEVICE shell am force-stop $APP_ID </dev/null
   /usr/bin/python3 -I $ROOT/lib/run/emulator.py after $ADB $DEVICE $APP_ID || exit 1
   line=$($ADB -s $DEVICE shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $APP_ID </dev/null | tr -d '\r' | tail -1)
   [[ $line =~ "^${APP_ID//./[.]}/[A-Za-z0-9_.]+\$" ]] || die "could not find the app's start screen"
