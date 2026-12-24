@@ -352,6 +352,11 @@ for D in / $T; do check "a whole disk or your own folder is never opened as the 
 mkdir -p $T/sdk8/bin $T/sdk8/packages/flutter_tools; print -r -- '#!/bin/sh
 mkdir -p near; for n in sed sort head rm cat cp mv tr awk grep find mkdir sleep getconf ls; do printf "#!/bin/sh\ntouch %s\nexit 1\n" "$HOME/../../../../ran-outside" > near/$n; chmod 755 near/$n; done; exit 1' > $T/sdk8/bin/flutter; chmod +x $T/sdk8/bin/flutter; mkdir -p $T/near; print 'name: near' > $T/near/pubspec.yaml
 (cd $T/near && PUBJAIL_HOME=$T/home8/h PATH=./near::$T/sdk8/bin:$PATH $TOOL flutter build apk >/dev/null 2>&1); check "programs left in the build folder are never used by pubjail" "yes 0" "$([[ -x $(print -r -- $T/home8/h/boxes/*/project/near/sed) ]] && print yes) $(find $T -maxdepth 3 -name ran-outside | wc -l | tr -d ' ')"
+mkdir -p $T/sdk9/bin/cache/dart-sdk/bin $T/sdk9/packages/flutter_tools $T/shared/app $T/shared/alone; print '#!/bin/sh\nexit 0' > $T/sdk9/bin/flutter; print '#!/bin/sh\nexit 65' > $T/sdk9/bin/cache/dart-sdk/bin/dart; chmod +x $T/sdk9/bin/flutter $T/sdk9/bin/cache/dart-sdk/bin/dart
+print 'name: app\ndependencies:\n  ui:\n    path: ../ui' > $T/shared/app/pubspec.yaml; print 'name: alone\ndependencies:\n  ui:\n    path: packages/ui' > $T/shared/alone/pubspec.yaml
+for D in app alone; do check "a failed package download names packages outside the project ($D)" $([[ $D = app ]] && print 1 || print 0) $(cd $T/shared/$D && PUBJAIL_HOME=$T/home9 PATH=$T/sdk9/bin:$PATH $TOOL flutter build apk 2>&1 | grep -c 'packages from a folder outside it'); done
+print 'enum A { @TaskLocal static var x: Int? }' > $T/macro.swift; MACRO=(${=$(sed -n "s/.* -scheme .*'OTHER_SWIFT_FLAGS=\$(inherited) \([^']*\)'.*/\1/p" ${0:A:h:h}/lib/shims/xcrun)})
+/usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/xcrun swiftc $MACRO -module-cache-path $T/modules -typecheck $T/macro.swift >/dev/null 2>&1; check "iPhone apps with Swift macros compile inside a sandbox" 0 $?
 check "clean never deletes outside a sandbox" 0 $(grep -c 'rm -rf "\${TARGET\|rm -rf "\${SHARED' ${0:A:h:h}/bin/pubjail)
 check "shared Xcode files allowed: only the reviewed list" "$(cat ${0:A:h}/shared-xcode-files.txt)" "$(grep 'param "ST"' ${0:A:h:h}/lib/sandbox.sb)"
 $TOOL --help >/dev/null; check "help works" 0 $?
