@@ -36,3 +36,6 @@
 (allow network-outbound (literal "/private/var/run/mDNSResponder"))
 (deny process-exec* file-read* file-map-executable (with no-report) (regex #"/dtpasteboardd$"))
 (deny signal (with no-report) (signal-number SIGSTOP SIGTSTP SIGTTIN SIGTTOU))
+(deny mach-task-exception-port-set (with no-report))
+(deny file-write-xattr (with no-report) (xattr "com.apple.quarantine"))
+(deny system-mac-syscall (with no-report) (mac-policy-name "Quarantine"))

@@ -4,7 +4,7 @@
 
 **iPhone simulator**
 
-- `pubjail flutter run` works on an iPhone simulator, with hot reload and hot restart. pubjail makes a new simulator for each run, puts all of it in a sandbox, and deletes it afterwards. When one of the simulator's own programs crashes or is killed, your Mac shows no window for it; a crash of your app is still reported.
+- `pubjail flutter run` works on an iPhone simulator, with hot reload and hot restart. pubjail makes a new simulator for each run, puts all of it in a sandbox, and deletes it afterwards. Your Mac shows no crash window for anything in it, your app included.
 
 **Packages outside the project folder**
 
