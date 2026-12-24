@@ -19,17 +19,17 @@ signal.pthread_sigmask(signal.SIG_UNBLOCK,STOPS)
 outputs={p.fileno():(t,codecs.getincrementaldecoder('utf-8')('replace')) for p,t in ((child.stdout,1),(child.stderr,2))}
 inputs=[0] if keys else []; terminal=keys and os.isatty(0)
 ended=None
-GITHUB=os.environ.get('GITHUB_ACTIONS')=='true'; held={1:'',2:''}; fresh={1:True,2:True}
+GITHUB=os.environ.get('GITHUB_ACTIONS')=='true'; held={1:'',2:''}; fresh={0:True,1:True,2:True}
 def named(text): return re.sub(r'(^|[\r\n\x08])([^\S\r\n]*)(?=pubjail:)',r'\1\2build: ',text)
 def clean(target,text,last=False):
     text=CODES.sub('',text)
     if sys.argv[1]!='whole' or GITHUB: text=held[target]+''.join(c for c in text if unicodedata.category(c)!='Cf')
     if not GITHUB:
         if sys.argv[1]=='whole' or not text: return text
-        start=max(text.rfind(c) for c in '\r\n\x08')+1; end=len(text)
-        if not last and (start or fresh[target]) and re.fullmatch(r'[^\S\r\n]*p(u(b(j(a(il?)?)?)?)?)?',text[start:]) and end-start<1000: end=start
-        held[target]=text[end:]; shown=named(text[:end]) if fresh[target] else named('.'+text[:end])[1:]
-        fresh[target]=(start>0 or fresh[target]) and not text[start:end].strip(' \t')
+        begins=fresh[0] or fresh[target]; start=max(text.rfind(c) for c in '\r\n\x08')+1; end=len(text)
+        if not last and (start or begins) and re.fullmatch(r'[^\S\r\n]*p(u(b(j(a(il?)?)?)?)?)?',text[start:]) and end-start<1000: end=start
+        held[target]=text[end:]; shown=named(text[:end]) if begins else named('.'+text[:end])[1:]
+        for k in (0,target): fresh[k]=(start>0 or fresh[k]) and not text[start:end].strip(' \t')
         return shown
     end=max(text.rfind('\n'),text.rfind('\r'))+1
     if last or len(text)-end>65536: end=len(text); text+='' if text.endswith('\n') or not text else '\n'; end=len(text)
