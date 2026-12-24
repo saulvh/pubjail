@@ -1,0 +1,21 @@
+name: pubjail
+description: Run flutter build inside a sandbox, so package code can't reach your secrets
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PLACE: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        if [ "$(uname)" = Linux ]; then
+          [ -x /usr/bin/bwrap ] || { sudo apt-get update -qq; sudo apt-get install -y -qq bubblewrap; }
+          if ! /usr/bin/bwrap --unshare-all --ro-bind / / /usr/bin/true 2>/dev/null; then
+            [ -f /usr/share/apparmor/extra-profiles/bwrap-userns-restrict ] || { sudo apt-get update -qq; sudo apt-get install -y -qq apparmor-profiles; }
+            sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+            sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+          fi
+        fi
+        make -s -C "$PLACE" install PREFIX="$RUNNER_TEMP/pubjail"
+        echo "$RUNNER_TEMP/pubjail/bin" >> "$GITHUB_PATH"
+        "$RUNNER_TEMP/pubjail/bin/pubjail" --version

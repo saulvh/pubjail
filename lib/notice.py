@@ -64,6 +64,19 @@ for d,ds,fs in os.walk(project):
     ds[:]=keep
 for p in patterns:
     if not any(fnmatch.fnmatchcase(r,p) or fnmatch.fnmatchcase(os.path.basename(r),p) for r in hidden): print(f'pubjail: WARNING: nothing matches {p!r} in .pubjailhide')
+def tokens():
+    base=os.path.join(project,'.git'); found=[]
+    if os.path.islink(base) or not os.path.isdir(base): return found
+    for d,ds,fs in os.walk(base):
+        ds[:]=[n for n in ds if n not in ('objects','refs','logs','hooks') and not os.path.islink(os.path.join(d,n))]
+        for n in fs:
+            if n in ('config','config.worktree','credentials'):
+                text='\n'.join(lines(os.path.join(d,n)))
+                if n=='credentials' or re.search(r'(?im)^\s*extraheader\s*=\s*.*authorization|://[^/\s:@]*:[^/\s@]+@|https?://[^/\s@:]{20,}@',text): found.append(os.path.relpath(os.path.join(d,n),project))
+    return found
+if token:=tokens():
+    print(f'pubjail: WARNING: a password or access token is saved in {show(token)}, and package code can read it')
+    if os.environ.get('GITHUB_ACTIONS')=='true': sys.exit('pubjail: stopped before the build. Set persist-credentials: false in your checkout step, or use actions/checkout v6 or newer')
 if secret: print(f'pubjail: package code can read these secret files in your project: {show(secret)}. To hide one, add it to .pubjailhide')
 if hidden and os.path.lexists(os.path.join(project,'.git')):
     saved=[n for c in (['log','--all','--format=','--name-only','-z','--relative'],['ls-files','-z']) for n in subprocess.run(['/usr/bin/git','-c','core.fsmonitor=false','-C',project,*c,'--',*[':(literal)'+h for h in hidden]],capture_output=True,text=True,errors='replace').stdout.replace('\n','').split('\0') if n]

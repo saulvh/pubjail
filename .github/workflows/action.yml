@@ -1,0 +1,34 @@
+name: action
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, build: apk --debug}
+          - {os: macos-latest, build: apk --debug}
+          - {os: macos-latest, build: ios --debug --no-codesign}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      DUMMY_RELEASE_KEY: dummy
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./
+      - run: git clone -q --depth 1 -b 3.44.0 https://github.com/flutter/flutter.git "$HOME/flutter" && echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+      - if: startsWith(matrix.build, 'apk')
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$(sed -nE 's/.*ndkVersion: String = "([0-9.]+)".*/\1/p' "$HOME"/flutter/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt)" "cmake;3.22.1" > /dev/null
+      - run: flutter create --platforms=android,ios "$HOME/app" && test/github/plant.sh "$HOME/app"
+      - run: cd "$HOME/app" && pubjail doctor
+      - run: cd "$HOME/app" && time pubjail flutter build ${{ matrix.build }}
+      - run: test/github/check.sh
+      - if: failure()
+        run: grep -hE '^(DENY|ERR)' "$HOME/.pubjail/state/proxy.log" | sort | uniq -c | head -20

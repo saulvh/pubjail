@@ -84,7 +84,7 @@ for w in wanted:
             part='pubjail-partial'; wipe(b,part)
             try: take(a,b,found[-1],part,[],[0]); wipe(b,found[-1]); os.rename(part,found[-1],src_dir_fd=b,dst_dir_fd=b)
             finally: wipe(b,part)
-            print(f'pubjail: copied {rel if rel.isprintable() else ascii(rel)} into your project')
+            print(f'pubjail: copied {(rel if rel.isprintable() else ascii(rel)).replace("##[","# #[")} into your project')
         except (Refused,OSError,RecursionError) as e:
             failed=1; print(f'pubjail: WARNING: did not copy {rel!r}: {e}. It is still in {base}/boxes/{box}/project',file=sys.stderr)
         finally:

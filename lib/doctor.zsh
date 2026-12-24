@@ -38,8 +38,8 @@ fi
 
 BAD=0
 print "\nAndroid"
-if [[ -x $STUDIO_JAVA/bin/java ]]; then good "Android Studio"
-else bad "Android Studio is not in /Applications" "Install it from https://developer.android.com/studio"; fi
+if [[ -x $STUDIO_JAVA/bin/java ]]; then good "Java at $STUDIO_JAVA"
+else bad "Android Studio is not in /Applications, and JAVA_HOME has no Java" "Install Android Studio from https://developer.android.com/studio"; fi
 if [[ -d $SDK ]]; then
   for D in platform-tools build-tools platforms; do
     F=($SDK/$D/*(N))

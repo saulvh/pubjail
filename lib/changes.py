@@ -70,7 +70,7 @@ def later(r):
     try: s=os.lstat(os.path.join(root,r))
     except OSError: return not r.lower().endswith(INERT)
     return stat.S_ISLNK(s.st_mode) or bool(s.st_mode&0o111) or not r.lower().endswith(INERT)
-def show(r): return r if r.isprintable() else r.encode('unicode_escape','backslashreplace').decode()
+def show(r): return (r if r.isprintable() else r.encode('unicode_escape','backslashreplace').decode()).replace('##[','# #[')
 if not stat.S_ISDIR(os.lstat(root).st_mode): sys.exit('pubjail: WARNING: the build replaced its private copy of your project. Run pubjail clean')
 if mode=='before':
     old={r:e for r in walk() if (e:=entry(r))}

@@ -74,7 +74,7 @@ class Box:
         try:
             a=self.command(*c,whole=whole,trusted=trusted); a[1:1]=['--info-fd',str(told)]
             a=['/usr/bin/python3','-I',ROOT+'/lib/screen.py','none',*a]
-            p=subprocess.Popen(a,pass_fds=[*self.files,told],stdin=subprocess.DEVNULL,env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','PUBJAIL_PARENT':str(os.getpid())}); os.close(told); told=-1; inside=-1; text=b''
+            p=subprocess.Popen(a,pass_fds=[*self.files,told],stdin=subprocess.DEVNULL,env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','PUBJAIL_PARENT':str(os.getpid()),'GITHUB_ACTIONS':os.environ.get('GITHUB_ACTIONS','')}); os.close(told); told=-1; inside=-1; text=b''
             try:
                 while part:=os.read(ready,4096):
                     text+=part

@@ -15,6 +15,14 @@ signal.pthread_sigmask(signal.SIG_UNBLOCK,STOPS)
 outputs={p.fileno():(t,codecs.getincrementaldecoder('utf-8')('replace')) for p,t in ((child.stdout,1),(child.stderr,2))}
 inputs=[0] if keys else []; terminal=keys and os.isatty(0)
 ended=None
+GITHUB=os.environ.get('GITHUB_ACTIONS')=='true'; held={1:'',2:''}
+def clean(target,text,last=False):
+    text=CODES.sub('',text)
+    if not GITHUB: return text
+    text=held[target]+text; end=max(text.rfind('\n'),text.rfind('\r'))+1
+    if last or len(text)-end>65536: end=len(text); text+='' if text.endswith('\n') or not text else '\n'; end=len(text)
+    held[target]=text[end:]
+    return re.sub(r'(^|[\r\n])(\s*)::',r'\1\2: :',text[:end]).replace('##[','# #[')
 def write(fd,data):
     while data: data=data[os.write(fd,data):]
 while outputs:
@@ -40,9 +48,13 @@ while outputs:
         elif not data: del outputs[fd]
         else:
             target,decoder=outputs[fd]
-            try: write(target,CODES.sub('',decoder.decode(data)).encode())
+            try: write(target,clean(target,decoder.decode(data)).encode())
             except OSError: stop(signal.SIGTERM,None); del outputs[fd]
 code=child.wait()
+for n in held:
+    if held[n]:
+        try: write(n,clean(n,'',True).encode())
+        except OSError: pass
 try: os.killpg(child.pid,signal.SIGKILL)
 except (ProcessLookupError,PermissionError): pass
 sys.exit(code if code>=0 else 128-code)

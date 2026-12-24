@@ -35,6 +35,7 @@
 (allow network-outbound (remote ip (string-append "localhost:" (param "PROXY"))))
 (if (param "APP") (allow network-outbound (remote ip (string-append "localhost:" (param "APP")))))
 (if (param "RUN") (allow file-read* (subpath (param "RUN"))))
+(if (param "JAVA") (allow file-read* (subpath (param "JAVA"))))
 (if (not (param "IPHONE")) (allow network-bind (local ip "*:*")))
 (if (not (param "IPHONE")) (allow network-inbound (local udp "localhost:*")))
 (allow user-preference-read (preference-domain "com.apple.dt.xcodebuild") (preference-domain "com.apple.CoreSimulator"))
