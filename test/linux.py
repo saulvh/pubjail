@@ -146,7 +146,7 @@ while d:=os.read(3,9):
     if b'q' in d: break
 END
 """,0o755); [os.remove(p) for p in __import__('glob').glob(B+'/flutter-copies/*')]
-    N={**E,'GITHUB_ACTIONS':''}
+    N=E
     def drive(changes=True):
         p=subprocess.Popen([TOOL,'flutter','run'],cwd=W,env=N,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True); seen=''; stop=threading.Timer(90,p.kill); stop.start()
         for l in p.stdout:
