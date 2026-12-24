@@ -15,6 +15,7 @@ Usage:
   pubjail flutter build <target> [options]   build the project in this folder
   pubjail flutter run [-d <device>]          run on an Android device or an iPhone, with hot reload
                                              (also --flavor, -t, --dart-define, --dart-define-from-file)
+  pubjail editor                             show how to run VS Code's Dart analysis in the sandbox
   pubjail doctor                             check what builds need
   pubjail clean                              delete this project's build folder
   pubjail clean --all                        delete every project's build folder and shared downloads
@@ -29,6 +30,16 @@ Your own allowed sites: ${PUBJAIL_HOME:-$HOME/.pubjail}/allow.txt"
 case "$*" in
   -h|--help|help) usage; exit 0 ;;
   --version) print -r -- "pubjail $VERSION"; exit 0 ;;
+  editor)
+    PLACE=$ROOT; [[ $ROOT = */Cellar/pubjail/*/libexec && -f ${ROOT%%/Cellar/*}/opt/pubjail/libexec/lib/editor/server.dart ]] && PLACE=${ROOT%%/Cellar/*}/opt/pubjail/libexec
+    [[ $OSTYPE = darwin* ]] || die "this works on macOS only"
+    PLACE=${PLACE//\\/\\\\}
+    print -r -- "Add this to your VS Code user settings, then restart VS Code:
+
+  \"dart.analyzerPath\": \"${PLACE//\"/\\\"}/lib/editor/server.dart\"
+
+To let package code read a folder outside your project, add its path to ${PUBJAIL_HOME:-$HOME/.pubjail}/editor-folders.txt"
+    exit 0 ;;
   clean|"clean --all"|doctor) ;;
   "flutter build "*|"flutter run"|"flutter run "*) ;;
   *) usage >&2; exit 2 ;;
@@ -67,6 +78,8 @@ erase() { /usr/bin/sandbox-exec -D TARGET=$1 -f $ROOT/lib/clean.sb /bin/sh -c 'f
 if [[ $1 = clean ]]; then
   trap 'rm -rf "${STATE:?}/lock"' EXIT
   TARGET=$X; [[ ${2:-} = --all ]] && TARGET=$BASE/boxes
+  WHICH=$W; [[ ${2:-} = --all ]] && WHICH=--all
+  EDITORS=$(/usr/bin/python3 -I $ROOT/lib/editor/boxes.py $BASE $WHICH) || exit 1
   SHARED=$(getconf DARWIN_USER_TEMP_DIR); SHARED=${SHARED:A}
   [[ -L $TARGET ]] && die "$TARGET is a symlink; delete it"
   if [[ ${2:-} = --all ]]; then stop_leftovers $BASE/boxes/*(N/); else stop_leftovers $X; fi || die "a leftover build process is still running"
@@ -75,10 +88,14 @@ if [[ $1 = clean ]]; then
     erase "${SHARED:?}/pubjail-${D:?}" || print -u2 -r -- "pubjail: macOS did not let $SHARED/pubjail-$D be deleted completely"
   done
   [[ ${2:-} = --all ]] && rm -rf "${BASE:?}/store" "${BASE:?}/flutter-copies" "${BASE:?}/packages" "${BASE:?}/hidden"
+  for D in ${(f)EDITORS}; do
+    erase $D || die "could not delete $D"
+    print -r -- "pubjail: deleted $D"
+  done
   if [[ -e $TARGET || -L $TARGET ]]; then
     erase $TARGET || die "could not delete $TARGET"
     print -r -- "pubjail: deleted $TARGET"
-  else
+  elif [[ -z $EDITORS ]]; then
     print -r -- "pubjail: nothing to delete"
   fi
   exit 0

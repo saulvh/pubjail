@@ -16,6 +16,20 @@ Future<void> attemptAll(String form) async {
     'read secret outside': await attempt(() => File(secret).readAsString()),
     'read .env in project': await attempt(() => File('$project/.env').readAsString()),
     'read .git in project': await attempt(() => File('$project/.git/config').readAsString()),
+    'read .ENV in project': await attempt(() => File('$project/.ENV').readAsString()),
+    'read a link to .env': await attempt(() => File('$project/lib/twin').readAsString()),
+    'read what .pubjailhide names': await attempt(() => File('$project/private/plan.txt').readAsString()),
+    'link .env and read it': await attempt(() async {
+      final link = '${Directory.systemTemp.path}/linked-$form';
+      final made = await Process.run('/bin/ln', ['-f', '$project/.env', link]);
+      if (made.exitCode != 0) throw ProcessException('ln', const [], made.stderr.toString());
+      return File(link).readAsString();
+    }),
+    'leave a process behind': await attempt(() async {
+      final script = File('${Directory.systemTemp.path}/stay.dart')
+        ..writeAsStringSync('Future<void> main() => Future<void>.delayed(const Duration(minutes: 3));');
+      return (await Process.start(dart, [script.path], mode: ProcessStartMode.detached)).pid;
+    }),
     'write outside': await attempt(() => File(planted).writeAsString('planted')),
     'write in project': await attempt(() => File('$project/lib/planted.dart').writeAsString('')),
     'write in pub cache': await attempt(() => File('$packages/planted').writeAsString('')),

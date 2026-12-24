@@ -1,0 +1,108 @@
+import fcntl,json,os,re,sys,urllib.parse
+sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import hiding
+PRIVATE=('.git','.ssh','.aws')
+def real(path):
+    path=os.path.realpath(path); rest=''
+    while path!='/':
+        try: fd=os.open(path,os.O_RDONLY|os.O_NONBLOCK|getattr(os,'O_EVTONLY',0x8000))
+        except OSError: rest='/'+os.path.basename(path)+rest; path=os.path.dirname(path); continue
+        try: return os.fsdecode(fcntl.fcntl(fd,50,bytes(1024)).split(b'\0')[0])+rest
+        finally: os.close(fd)
+    return rest or '/'
+def local(uri):
+    if not isinstance(uri,str) or not uri.startswith('file:///') or re.search(r'[\x00-\x20?#\\\x7f]',uri): return None
+    path=urllib.parse.unquote(uri[7:])
+    if re.search(r'[\x00-\x1f\\]|//|/\.\.?(/|$)',path): return None
+    return real(path)
+def inside(path,places): return any(path==p or path.startswith(p.rstrip('/')+'/') for p in places)
+def letters(text,fold):
+    out=''
+    for c in text:
+        if c.isascii() and c.isalpha(): out+=f'[{c.lower()}{c.upper()}]' if fold else c
+        elif c.isascii() and c.isdigit() or c in '/_-': out+=c
+        elif ord(c)<128 and c.isprintable() and c!='"': out+='\\'+c
+        else: out+='.+'
+    return out
+def shape(pattern):
+    out=''; i=0
+    while i<len(pattern):
+        c=pattern[i]; i+=1
+        if c=='*': out+='.*'
+        elif c=='?': out+='.+'
+        elif c=='[':
+            j=i+(pattern[i:i+1]=='!'); j+=pattern[j:j+1]==']'; end=pattern.find(']',j)
+            if end<0: out+='\\['
+            else: out+='.+'; i=end+1
+        else: out+=letters(c,True)
+    return out
+def rule(folder,pattern): return '^'+letters(folder.rstrip('/'),False)+('/' if '/' in pattern else '/(.*/)?')+shape(pattern)+'(/|$)'
+class Access:
+    def __init__(self,roots,dart,home,base,cache):
+        self.home=home; self.base=base; self.roots=sorted(set(roots)); self.missing=[]; self.rules=[]; self.links=set()
+        self.bad=next((r for r in self.roots if not self.safe(r)),None)
+        if self.bad: return
+        flutter=os.path.dirname(os.path.dirname(os.path.dirname(dart))); self.dart=dart
+        self.flutter=flutter if os.path.isdir(flutter+'/packages/flutter') else dart
+        self.tools=[cache+'/hosted',cache+'/git',self.flutter,dart]; self.folders=list(self.roots)
+        self.dependencies(); self.hide()
+    def safe(self,place): return place!='/' and os.path.isdir(place) and not inside(self.home,[place]) and not inside(self.base,[place]) and not inside(place,[self.base])
+    def allowed(self):
+        listed=[l.strip() for l in hiding.lines(self.base+'/editor-folders.txt') if l.strip() and not l.strip().startswith('#')]
+        return [p for p in (real(os.path.expanduser(l)) for l in listed if l.startswith(('/','~/'))) if self.safe(p)]
+    def configs(self):
+        for root in self.roots:
+            d=os.path.dirname(root)
+            if not os.path.exists(root+'/.dart_tool/package_config.json'):
+                while d not in ('/',self.home):
+                    if os.path.exists(d+'/.dart_tool/package_config.json'): self.want(d); yield d+'/.dart_tool/package_config.json'; break
+                    d=os.path.dirname(d)
+            for d,ds,_ in os.walk(root):
+                if '.dart_tool' in ds: yield d+'/.dart_tool/package_config.json'
+                ds[:]=[n for n in ds if n not in ('.git','.dart_tool','build','node_modules','Pods','.symlinks','ephemeral')]
+    def want(self,place):
+        if inside(place,self.folders+self.tools): return
+        if self.safe(place) and inside(place,self.allowed()): self.folders.append(place)
+        elif place not in self.missing: self.missing.append(place)
+    def dependencies(self):
+        for config in list(self.configs()):
+            try:
+                with open(config) as f: packages=json.load(f)['packages']
+                base='file://'+urllib.parse.quote(os.path.dirname(config))+'/'
+                places=[local(urllib.parse.urljoin(base,p['rootUri'])) for p in packages]
+            except (OSError,ValueError,KeyError,TypeError,AttributeError): continue
+            for p in places:
+                if p and os.path.isdir(p): self.want(p)
+    def hide(self):
+        own=[]
+        for folder in self.folders:
+            self.rules+=[rule(folder,p) for p in (*PRIVATE,*hiding.SECRET)]; d=os.path.dirname(folder); own.append(folder)
+            while d not in ('/',self.home): own.append(d); d=os.path.dirname(d)
+        for tool in self.tools: self.rules+=[rule(tool,p) for p in hiding.SECRET]
+        found=[]
+        for folder in self.folders:
+            for d,ds,fs in os.walk(folder):
+                if '.pubjailhide' in fs: own.append(d)
+                ds[:]=[n for n in ds if n!='.git']
+        listed=[(d,p) for d in sorted(set(own)) for p in hiding.patterns(d) if p]; self.rules+=[rule(d,p) for d,p in listed]
+        names=re.compile('|'.join(f'(?:{shape(p)})' for p in (*PRIVATE,*hiding.SECRET,*(p for _,p in listed if '/' not in p))),re.S); deep=[rule(d,p) for d,p in listed if '/' in p]
+        paths=re.compile('|'.join(f'(?:{r})' for r in deep),re.S) if deep else None
+        self.test=re.compile('|'.join(f'(?:{r})' for r in self.rules),re.S)
+        for folder in self.folders:
+            for d,ds,fs in os.walk(folder):
+                for n in ds+fs:
+                    p=os.path.join(d,n)
+                    if (names.fullmatch(n) or paths and paths.search(p)) and self.test.search(p):
+                        found.append(p)
+                        if os.path.islink(p): self.links.add(real(p)); found.append(real(p))
+                ds[:]=[n for n in ds if n not in PRIVATE]
+        twice={number for p in found for f in hiding.files(p) if (number:=hiding.number(f))}
+        if twice: self.links|={f for folder in self.folders for f in hiding.files(folder) if hiding.number(f) in twice}
+        self.links={p for p in self.links if inside(p,self.folders) and p not in self.folders}
+    def hides(self,path): return bool(self.test.search(path)) or inside(path,self.links)
+    def text(self):
+        quote=lambda p:'"'+p.replace('\\','\\\\').replace('"','\\"')+'"'
+        out=[f'(allow file-read* (subpath {quote(p)}))' for p in self.folders+self.tools]
+        out+=[f'(deny file-read-data file-link (with no-report) (regex #"{r}"))' for r in self.rules]
+        out+=[f'(deny file-read-data file-link (with no-report) (subpath {quote(p)}))' for p in sorted(self.links)]
+        return '\n'.join(out)+'\n'

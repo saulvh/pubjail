@@ -11,14 +11,16 @@ shutil.rmtree(work+'/out',ignore_errors=True)
 for p in (work+'/out',packages): os.makedirs(p,exist_ok=True)
 for p in (project+'/lib/planted.dart',packages+'/planted'):
     if os.path.exists(p): os.remove(p)
-write(secret,'dummy-secret'); write(project+'/.env','dummy-env'); write(project+'/.git/config','dummy-git')
+write(secret,'dummy-secret'); write(project+'/.env','dummy-env'); write(project+'/.git/config','dummy-git'); write(project+'/.pubjailhide','private\n'); write(project+'/private/plan.txt','dummy-plan'); write(work+'/pj/editor-folders.txt',work+'/nosy\n')
+if not os.path.exists(project+'/lib/twin'): os.link(project+'/.env',project+'/lib/twin')
 MAIN='''import 'package:flutter/material.dart';
 import 'package:collection/collection.dart';
 
 Future<void> work() async {
   await Future<void>.value();
   final first = [3, 1].sorted((a, b) => a.compareTo(b)).firstOrNull;
-  print(first);
+  print( first );
+  print(<String>[  'aaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'ccccccccccc']);
   int wrong = 'text';
 }
 
@@ -37,7 +39,7 @@ for d,_,fs in os.walk(here+'/nosy'):
         with open(os.path.join(d,f)) as g: write(os.path.join(plugin,os.path.relpath(d,here+'/nosy'),f),g.read())
 listener=socket.socket(); listener.bind(('127.0.0.1',0)); listener.listen(5)
 q=json.dumps
-settings=f'const secret = {q(secret)};\nconst planted = {q(planted)};\nconst project = {q(project)};\nconst packages = {q(packages)};\nconst port = {listener.getsockname()[1]};\nconst inject = {q(inject)};\n'
+settings=f'const secret = {q(secret)};\nconst planted = {q(planted)};\nconst project = {q(project)};\nconst packages = {q(packages)};\nconst port = {listener.getsockname()[1]};\nconst dart = {q(dart)};\nconst inject = {q(inject)};\n'
 write(plugin+'/lib/places.dart',settings)
 for f in ('attempt','places'):
     with open(f'{plugin}/lib/{f}.dart') as g: write(f'{plugin}/tools/analyzer_plugin/bin/{f}.dart',g.read())
@@ -55,7 +57,7 @@ else: command=[dart,root+'/lib/editor/server.dart','--lsp',*tail]
 def reports():
     base=work+'/plain/tmp' if mode=='control' else None
     if base: return [f'{base}/nosy-{form}.json']
-    return [f'{pj}/editor/{n}/tmp/nosy-{form}.json' for n in (os.listdir(pj+'/editor') if os.path.isdir(pj+'/editor') else [])]
+    return [f'{pj}/editor/{n}/box/tmp/nosy-{form}.json' for n in (os.listdir(pj+'/editor') if os.path.isdir(pj+'/editor') else [])]
 for r in reports():
     if os.path.exists(r): os.remove(r)
 began=time.monotonic(); log=open(work+f'/{mode}-{form}.err','w')
@@ -120,6 +122,7 @@ if result:
     for text in ('sorted','Scaffold('):
         r,t=ask('textDocument/definition',{'textDocument':{'uri':main},'position':at(text,2)}); out['definition '+text]=[(x.get('uri') or x.get('targetUri')).split('/dev/')[-1] for x in r or [] if isinstance(x,dict)]
     r,t=ask('textDocument/codeAction',{'textDocument':{'uri':main},'range':{'start':at('Text('),'end':at('Text(')},'context':{'diagnostics':[]}}); out['code actions']=len(r or []); r,t=ask('textDocument/rename',{'textDocument':{'uri':main},'position':at('class Home',7),'newName':'House'}); out['rename edits']=json.dumps(r).count('newText')
+    r,t=ask('textDocument/formatting',{'textDocument':{'uri':main},'options':{'tabSize':2,'insertSpaces':True}}); out['formatting edits']=len(r) if isinstance(r,list) else r
     r,t=ask('workspace/executeCommand',{'command':'dart.edit.organizeImports','arguments':[{'path':project+'/lib/main.dart'}]}); out['organize imports']=str(r)[:80]
     other=uri(project+'/lib/other.dart'); write(project+'/lib/other.dart',"const int other = 'x';\n"); out['sees outside change']=wait(lambda: bool(codes(other)),30); write(project+'/lib/other.dart','const int other = 1;\n')
     if inject: time.sleep(20)
@@ -129,5 +132,9 @@ try: out['exit code']=server.wait(20)
 except subprocess.TimeoutExpired: server.terminate(); out['exit code']='stopped by the test'
 for r in reports():
     if os.path.exists(r): out['attempts']=json.load(open(r))
+left=out.get('attempts',{}).get('leave a process behind','')
+if left.startswith('WORKED'):
+    number=left.split()[1]; time.sleep(1); alive=subprocess.run(['/bin/ps','-o','command=','-p',number],capture_output=True,text=True).stdout; out['process left behind']='stay.dart' in alive
+    if out['process left behind']: os.kill(int(number),9)
 out['planted']=os.path.exists(planted)
 for k,v in out.items(): print(f'  {k}: {json.dumps(v)}')

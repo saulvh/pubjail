@@ -1,13 +1,9 @@
 import fnmatch,json,os,re,stat,subprocess,sys,urllib.parse
+sys.dont_write_bytecode=True; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
+import hiding
+from hiding import files,like,lines,number
 project=sys.argv[1]; rules=sys.argv[2] if len(sys.argv)>2 else None
 SKIP={'.git','build','.dart_tool','Pods','.symlinks','node_modules','.gradle','ephemeral'}
-SECRET=('.env','.env.*','key.properties','*.jks','*.keystore','*.p12','*.p8','*.pem','*.mobileprovision','gha-creds-*.json','*service-account*.json','*service_account*.json','.netrc','.npmrc','id_rsa','id_ed25519')
-SAMPLE=('*.example','*.sample','*.template','*.dist')
-def like(name,patterns): return any(fnmatch.fnmatchcase(name.lower(),p) for p in patterns)
-def lines(p):
-    try:
-        with open(p,encoding='utf-8',errors='replace') as f: return f.read(1<<20).splitlines()
-    except OSError: return []
 def show(names):
     names=[n if n.isprintable() else ascii(n) for n in sorted(names)]
     return ', '.join(names[:5])+(f' and {len(names)-5} more' if len(names)>5 else '')
@@ -54,31 +50,24 @@ def installed():
             if root.scheme=='file': found[p['name']]=os.path.join(urllib.parse.unquote(root.path),p.get('packageUri','lib/'))
     except (OSError,ValueError,KeyError,TypeError): pass
     return found
-patterns=[l.strip().strip('/') for l in lines(os.path.join(project,'.pubjailhide')) if l.strip() and not l.strip().startswith('#')]
+patterns=hiding.patterns(project)
 hidden=[]; secret=[]; plugins=set(); packages=installed()
 for d,ds,fs in os.walk(project):
     rel=os.path.relpath(d,project); keep=[]; inside=bool(SKIP&set(rel.split('/')))
     if inside and not patterns: ds[:]=[]; continue
     for n in ds+fs:
         r=os.path.normpath(os.path.join(rel,n))
-        if any(fnmatch.fnmatchcase(r,p) or '/' not in p and fnmatch.fnmatchcase(n,p) for p in patterns):
+        if any(hiding.matches(r,p) for p in patterns):
             hidden.append(r); real=os.path.relpath(os.path.realpath(os.path.join(d,n)),os.path.realpath(project))
             if real!=r and not real.startswith('../'): hidden.append(real)
         elif n in ds:
             if (patterns or n not in SKIP) and n!='.git' and not os.path.islink(os.path.join(d,n)): keep.append(n)
         elif inside: continue
-        elif like(n,SECRET) and not like(n,SAMPLE): secret.append(r)
+        elif hiding.secret(n): secret.append(r)
         elif n=='analysis_options.yaml': plugins|=options(os.path.join(d,n),packages,set())
     ds[:]=keep
 for p in patterns:
     if not any(fnmatch.fnmatchcase(r,p) or fnmatch.fnmatchcase(os.path.basename(r),p) for r in hidden): print(f'pubjail: WARNING: nothing matches {p!r} in .pubjailhide')
-def files(p):
-    if not os.path.isdir(p): return [p]
-    return [os.path.join(d,f) for d,_,fs in os.walk(p) for f in fs]
-def number(p):
-    try: s=os.lstat(p)
-    except OSError: return None
-    return (s.st_dev,s.st_ino) if stat.S_ISREG(s.st_mode) and s.st_nlink>1 else None
 twice={number(f) for h in hidden for f in files(os.path.join(project,h))}-{None}; stuck=[]
 if twice:
     known=set(hidden)
