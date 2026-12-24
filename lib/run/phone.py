@@ -145,6 +145,10 @@ def choose(want):
     if hits[0]['mode']!='enabled': fail('developer mode is off on this iPhone; turn it on under Settings, Privacy & Security')
     return hits[0]
 CODES=re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x08\x0b-\x1f\x7f-\x9f]')
+STAMP=re.compile(r'(?=(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{1,9}[+-]\d{4} [^\[\]]{1,200}\[[0-9:a-fA-Fx]+\]))')
+def pieces(text):
+    cuts=[0]+[m.start() for m in STAMP.finditer(text) if m.start()]+[len(text)]
+    return [text[a:b] for a,b in zip(cuts,cuts[1:])] or ['']
 class Phone:
     def __init__(self,phone): self.phone=phone; self.pid=None; self.children=[]; self.over=False
     def close(self,*_):
@@ -201,10 +205,10 @@ class Phone:
                 if not d: break
                 *lines,rest=(rest+d).split(b'\n'); rest=rest[-65536:]
                 for line in lines:
-                    text=CODES.sub('',line.decode('utf-8','replace')).rstrip()
-                    stamp=re.match(r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{1,9}[+-]\d{4} [^\[\]]{1,200}\[[0-9:a-fA-Fx]+\] ?',text)
-                    if stamp: text=text[stamp.end():]; shown=text.startswith('flutter: ') and 'Dart VM service is listening on' not in text
-                    if shown: print(text,flush=True)
+                    for text in pieces(CODES.sub('',line.decode('utf-8','replace')).rstrip()):
+                        stamp=STAMP.match(text)
+                        if stamp: text=text[stamp.end(1):].lstrip(' '); shown=text.startswith('flutter: ') and 'Dart VM service is listening on' not in text
+                        if shown and (text or not stamp): print(text,flush=True)
         except OSError: pass
 def dart(address,port,token):
     for _ in range(10):

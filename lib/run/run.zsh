@@ -16,14 +16,13 @@ run_parse() {
     esac
   done
   [[ -z $FLAVOR || $FLAVOR =~ '^[A-Za-z][A-Za-z0-9_]*$' ]] || die "invalid flavor name"
-  [[ -d android || -d ios ]] || die "flutter run supports Android and iPhone, and this project has neither an android nor an ios folder"
+  [[ -d android || -d ios ]] || die "flutter run supports Android and iOS, and this project has neither an android nor an ios folder"
   local -a found; [[ -d android && -x $ADB ]] && found=(${(f)"$($ADB devices | awk '$2 == "device" {print $1}')"})
   if [[ -d ios ]] && (( ! ${found[(Ie)$DEVICE]} )) && [[ -n $DEVICE || $#found = 0 ]]; then
     local want=$DEVICE; DEVICE=$(/usr/bin/python3 -I $ROOT/lib/run/phone.py choose "$want") || exit 1
     if [[ $DEVICE = simulator ]]; then /usr/bin/python3 -I $ROOT/lib/run/simulator.py choose "$want" || exit 1; SIMULATOR=1; DEVICE=$want; fi
     for_iphone; return
   fi
-  [[ -d android ]] || die "no iPhone is connected"
   [[ -x $ADB ]] || die "adb not found at $ADB; install Android SDK Platform-Tools"
   if [[ -z $DEVICE ]]; then
     (( $#found )) || die "no Android device or emulator is connected"

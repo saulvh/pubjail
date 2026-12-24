@@ -1,6 +1,6 @@
 PREFIX ?= $(HOME)/.local
 
-.PHONY: install uninstall test example
+.PHONY: install uninstall test simulator example
 
 install:
 	@mkdir -p "$(PREFIX)/bin"
@@ -14,6 +14,9 @@ uninstall:
 
 test:
 	@if [ "$$(uname)" = Linux ]; then /usr/bin/python3 -I test/files.py && /usr/bin/python3 -I test/linux.py; else test/run.sh; fi
+
+simulator:
+	@/usr/bin/python3 -I test/simulator.py
 
 example:
 	@example/run.sh

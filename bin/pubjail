@@ -13,7 +13,7 @@ usage() {
 
 Usage:
   pubjail flutter build <target> [options]   build the project in this folder
-  pubjail flutter run [-d <device>]          run on an Android device or an iPhone, with hot reload
+  pubjail flutter run [-d <device>]          run on an Android device, iPhone or simulator, with hot reload
                                              (also --flavor, -t, --dart-define, --dart-define-from-file)
   pubjail doctor                             check what builds need
   pubjail clean                              delete this project's build folder
