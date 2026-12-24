@@ -13,7 +13,7 @@ uninstall:
 	@if [ -L "$(PREFIX)/bin/pubjail" ]; then rm "$(PREFIX)/bin/pubjail"; echo "Removed $(PREFIX)/bin/pubjail"; fi
 
 test:
-	@if [ "$$(uname)" = Linux ]; then /usr/bin/python3 -I test/files.py && /usr/bin/python3 -I test/emulator.py && /usr/bin/python3 -I test/proxy.py && /usr/bin/python3 -I test/linux.py; else test/run.sh; fi
+	@if [ "$$(uname)" = Linux ]; then /usr/bin/python3 -I test/files.py && /usr/bin/python3 -I test/folders.py && /usr/bin/python3 -I test/emulator.py && /usr/bin/python3 -I test/proxy.py && /usr/bin/python3 -I test/linux.py; else test/run.sh; fi
 
 simulator:
 	@/usr/bin/python3 -I test/simulator.py

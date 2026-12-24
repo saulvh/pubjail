@@ -57,7 +57,7 @@ phone_app() {
   mv $STATE/before.build.json $STATE/before.json || die "could not keep the file list"
   LISTED=1
   rm -rf $STATE/phone $STATE/phone.json; mkdir -p $STATE/phone
-  /usr/bin/python3 -I $ROOT/lib/collect.py $BASE ${KEY[1,16]} $STATE/phone "build/ios/$kind/*.app" >/dev/null || die "could not copy the built app"
+  /usr/bin/python3 -I $ROOT/lib/collect.py $BASE ${P#$BASE/boxes/} $STATE/phone "build/ios/$kind/*.app" >/dev/null || die "could not copy the built app"
   if [[ -n $SIMULATOR ]]; then /usr/bin/python3 -I $ROOT/lib/run/simulator.py start "$DEVICE" $STATE/phone $W $STATE/phone.json $STATE </dev/null &
   else /usr/bin/python3 -I $ROOT/lib/run/phone.py start $DEVICE $STATE/phone $W $STATE/phone.json </dev/null &; fi
   LOG_PID=$!
@@ -76,7 +76,7 @@ print(json.dumps({"info":{"outcome":"success"},"result":{"devices":[{"capabiliti
   command=(/usr/bin/env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 flutter attach -d $DEVICE --debug-url=http://127.0.0.1:$APP_PORT/$debug[2]/ --host-vmservice-port=$APP_PORT --no-dds --no-devtools "${options[@]//$W/$P}")
   if [[ -t 0 ]]; then TTY=$(stty -g <&0); stty -icanon -echo min 1 time 0 <&0; fi
   KEYS=keys
-  package $PYTHON -I $ROOT/lib/run/sync.py $W $P $X/copied.json "$(cat $STATE/hidden.json)" $command
+  package $SYNC $command
 }
 
 run_app() {
@@ -145,5 +145,5 @@ run_app() {
   command=(/usr/bin/env ANDROID_HOME=$X/run/sdk NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 flutter run -d $DEVICE --use-application-binary=$apk --no-dds --no-devtools "${OPTIONS[@]//$W/$P}")
   if [[ -t 0 ]]; then TTY=$(stty -g <&0); stty -icanon -echo min 1 time 0 <&0; fi
   KEYS=keys
-  package $PYTHON -I $ROOT/lib/run/sync.py $W $P $X/copied.json "$(cat $STATE/hidden.json)" $command
+  package $SYNC $command
 }

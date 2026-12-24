@@ -6,10 +6,13 @@
 
 - `pubjail flutter run` works on an iPhone simulator, with hot reload and hot restart. pubjail makes a new simulator for each run, puts all of it in a sandbox, and deletes it afterwards. When one of the simulator's own programs crashes or is killed, your Mac shows no window for it; a crash of your app is still reported.
 
+**Packages outside the project folder**
+
+- Projects that use packages next to them, such as `path: ../../packages/ui`, and pub workspaces now build, once you allow each folder with `pubjail allow-folder <path>`. The build stops and gives you the exact command. pubjail copies those folders like the project itself: hidden files stay hidden, hot reload picks up your edits, and your real files are never changed. On Linux this is new and untested.
+
 **Also**
 
 - Fixed: iPhone apps with Swift macros, such as `@Observable` or the ones in RevenueCat, didn't build.
-- When packages can't be downloaded and the project uses packages from a folder outside it, pubjail now says that it can't build such projects yet.
 
 ## 0.7.0 (2026-12-24)
 

@@ -1,5 +1,5 @@
 import ctypes,fnmatch,os,shutil,stat,sys,unicodedata
-base,box,project=sys.argv[1:4]; wanted=sys.argv[4:]
+base,box,project=sys.argv[1:4]; place=box if '/' in box else box+'/project'; wanted=sys.argv[4:]
 BLOCKED={'analysis_options.yaml','pubspec.yaml','pubspec_overrides.yaml','pubspec.lock','package_config.json','package_graph.json','.dart_tool','.git','.vscode','.idea','.cursor','.zed','.fleet','.packages','claude.md','claude.local.md','agents.md','agents.override.md','gemini.md','agent.md','warp.md','qwen.md','skill.md','copilot-instructions.md','build.gradle','build.gradle.kts','settings.gradle','settings.gradle.kts','gradlew','gradlew.bat','cargo.toml','build.rs','package.swift','pom.xml'}
 DOTS={'.last_build_id','.well-known','.nojekyll','.htaccess','.ds_store'}
 ENDS=('.dart','.code-workspace','.iml')
@@ -77,7 +77,7 @@ def match(fd,parts,done=()):
         try: yield from match(a,parts[1:],done+(n,))
         finally: os.close(a)
 root=os.open(base,os.O_RDONLY|os.O_DIRECTORY); failed=0
-try: src=descend(root,['boxes',box,'project'])
+try: src=descend(root,['boxes',*place.split('/')])
 except OSError: sys.exit('pubjail: WARNING: the build replaced its private copy of your project, so nothing was copied. Run pubjail clean')
 dst=os.open(project,os.O_RDONLY|os.O_DIRECTORY)
 for w in wanted:
@@ -93,7 +93,7 @@ for w in wanted:
             finally: wipe(b,part)
             print(f'pubjail: copied {(rel if rel.isprintable() else ascii(rel)).replace("##[","# #[")} into your project')
         except (Refused,OSError,RecursionError) as e:
-            failed=1; print(f'pubjail: WARNING: did not copy {rel!r}: {e}. It is still in {base}/boxes/{box}/project',file=sys.stderr)
+            failed=1; print(f'pubjail: WARNING: did not copy {rel!r}: {e}. It is still in {base}/boxes/{place}',file=sys.stderr)
         finally:
             for f in (a,b):
                 if f>=0: os.close(f)

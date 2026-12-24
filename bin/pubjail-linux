@@ -14,6 +14,7 @@ Usage:
   pubjail flutter build <apk|appbundle|aar> [options]   build the project in this folder
   pubjail flutter run [-d <device>]                     run on an Android device, with hot reload
                                                         (also --flavor, -t, --dart-define, --dart-define-from-file)
+  pubjail allow-folder <path>...                        let this project's builds use a package folder outside it
   pubjail doctor                                        check what builds need
   pubjail clean                                         delete this project's build folder
   pubjail clean --all                                   delete every project's build folder and shared downloads
@@ -44,7 +45,7 @@ def trial():
 def outside(p,parents): return not any(p==q or p.startswith(q.rstrip('/')+'/') for q in parents)
 class Box:
     def __init__(self,project):
-        self.w=project; self.key=hashlib.sha256(project.encode()).hexdigest()[:16]; self.x=f'{BASE}/boxes/{self.key}'; self.p=self.x+'/project'; self.proxy=None
+        self.w=project; self.key=hashlib.sha256(project.encode()).hexdigest()[:16]; self.x=f'{BASE}/boxes/{self.key}'; self.p=self.spot=self.x+'/project'; self.proxy=None; self.folders=[]; self.extra=[]
     def inner(self,args): return [re.sub(re.escape(self.w)+r'(?![A-Za-z0-9._-])',lambda _:self.p,a) for a in args]
     def command(self,*c,whole=False,trusted=False,port=None):
         for n in (f'{BASE}/boxes',self.x):
@@ -62,7 +63,8 @@ class Box:
             if outside(p,['/usr']): a+=['--ro-bind',p,p]
         if port: a+=['--ro-bind',f'{BASE}/state/app','/run/pubjail/app']
         if self.rustup and trusted: a+=['--ro-bind',self.rustup,'/run/pubjail/rustup']
-        if whole: a+=['--ro-bind',self.w,self.w]
+        if whole:
+            for p in sorted([self.w,*(f[0] for f in self.folders)],key=len): a+=['--ro-bind',p,p]
         elif os.path.isdir(self.w+'/.git') and not os.path.islink(self.w+'/.git'):
             a+=['--dir',self.w+'/.git']
             for n in sorted(os.listdir(self.w+'/.git')):
@@ -141,7 +143,10 @@ def build(args):
     if trouble: die(trouble)
     source,trouble=flutter()
     if not source: die(trouble)
-    b=Box(os.path.realpath('.')); b.sdk=sdk(); b.java=java()
+    b=Box(os.path.realpath('.')); plan=BASE+'/state/folders.json'
+    if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/folders.py','check',b.w,BASE,f'{BASE}/folders/{b.key}',plan],stdout=subprocess.DEVNULL).returncode: return 1
+    if os.path.exists(plan): b.folders=json.load(open(plan)); b.spot=b.x+'/tree'; b.p=b.spot+b.w; b.extra=[b.spot,*(f[0] for f in b.folders)]
+    b.sdk=sdk(); b.java=java()
     if not b.sdk: die('no Android SDK found; set ANDROID_HOME')
     if not b.java: die('no Java found; install Android Studio or a JDK, or set JAVA_HOME')
     for p in (b.sdk,b.java,ROOT):
@@ -158,8 +163,8 @@ def build(args):
             if v=='.' or v=='..' or v.startswith('../'): die(f'{n} must be a folder inside your project')
             outputs.append(v)
     state=BASE+'/state'; hidden=f'{state}/hidden.json'; note=f'{BASE}/flutter-copies/{b.key}'
-    if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/notice.py',b.w,hidden],stdout=sys.stderr,env={**os.environ,'LC_ALL':'C.UTF-8'}).returncode: die('could not check the project')
-    names=json.load(open(hidden)); old=f'{BASE}/hidden/{b.key}'; os.makedirs(os.path.dirname(old),exist_ok=True); os.makedirs(os.path.dirname(note),exist_ok=True)
+    if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/notice.py',b.w,hidden,plan],stdout=sys.stderr,env={**os.environ,'LC_ALL':'C.UTF-8'}).returncode: die('could not check the project')
+    names=json.load(open(hidden)); given=json.dumps({'hidden':names,'folders':b.folders} if b.folders else names); old=f'{BASE}/hidden/{b.key}'; os.makedirs(os.path.dirname(old),exist_ok=True); os.makedirs(os.path.dirname(note),exist_ok=True)
     try: before=set(json.load(open(old)))
     except (OSError,ValueError): before=set()
     stamp=source+'\n'+''.join(open(p).read() for p in (source+'/bin/internal/engine.version',source+'/bin/cache/flutter.version.json',source+'/bin/cache/engine.stamp') if os.path.isfile(p))
@@ -173,24 +178,24 @@ def build(args):
         with open(note,'w') as f: f.write(stamp)
     with open(old,'w') as f: json.dump(names,f)
     def changed():
-        if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/changes.py','after',b.p,state+'/before.json',state+'/changes.txt'],stdout=sys.stderr).returncode: say('could not list the changed project files')
+        if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/changes.py','after',b.p,state+'/before.json',state+'/changes.txt',*b.extra],stdout=sys.stderr).returncode: say('could not list the changed project files')
     b.start_proxy(); code=1; listed=False
     try:
         props='android.builder.sdkDownload=false\n'+''.join(f'systemProp.{s}.proxyHost=127.0.0.1\nsystemProp.{s}.proxyPort=3128\n' for s in ('http','https'))+'systemProp.http.nonProxyHosts=\norg.gradle.daemon=false\nkotlin.compiler.execution.strategy=in-process\n'
         if b.run('/bin/sh','-c','cd "$1" && for d in home tmp config android gradle pub; do [ -d "$d" ] && [ ! -L "$d" ] || rm -rf "$d"; done && rm -rf copied.json gradle/init.d gradle/gradle.properties && mkdir -p home tmp config android gradle/init.d pub && printf %s "$2" > gradle/gradle.properties && cp /run/pubjail/lib/mirror.gradle gradle/init.d/pubjail.gradle','sh',b.x,props,trusted=True): die('could not write Gradle settings')
         if b.rustup and b.run('/bin/sh','-c','rm -rf "$1" && mkdir -p "$1" && cp /run/pubjail/rustup "$1/rustup" && chmod 755 "$1/rustup" && ln -s rustup "$1/cargo" && ln -s rustup "$1/rustc" && { [ ! -L "$2/.rustup" ] || rm -f "$2/.rustup"; } && mkdir -p "$2/.rustup" && { [ -f "$2/.rustup/settings.toml" ] || cp /run/pubjail/lib/run/rust.toml "$2/.rustup/settings.toml"; }','sh',b.x+'/home/.cargo/bin',b.x+'/home',trusted=True): die('could not set up rustup')
-        if b.run('/usr/bin/python3','-I','/run/pubjail/lib/run/sync.py',b.w,b.p,b.x+'/copied.json',json.dumps(names),whole=True,trusted=True): die('could not copy the project')
-        if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/changes.py','before',b.p,state+'/before.json']).returncode: die('could not list the project files')
+        if b.run('/usr/bin/python3','-I','/run/pubjail/lib/run/sync.py',b.w,b.spot,b.x+'/copied.json',given,whole=True,trusted=True): die('could not copy the project')
+        if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/changes.py','before',b.p,state+'/before.json',*b.extra]).returncode: die('could not list the project files')
         listed=True; code=b.run(*b.inner(args))
-        if phone and not code: shutil.copyfile(state+'/before.json',state+'/before.build.json'); changed(); os.replace(state+'/before.build.json',state+'/before.json'); code=phones.run(b,phone,flavor,options,names)
+        if phone and not code: shutil.copyfile(state+'/before.json',state+'/before.build.json'); changed(); os.replace(state+'/before.build.json',state+'/before.json'); code=phones.run(b,phone,flavor,options,given)
     finally:
         try:
             if phone: phone.close()
         finally: b.proxy.kill(); b.proxy.wait()
         if listed: changed()
-    if code: refused(); return code
+    if code: refused(); subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/folders.py','unclear',b.w,BASE]); return code
     if phone: return 0
-    return subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/collect.py',BASE,b.key,b.w,*[o for o in outputs if o]]).returncode
+    return subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/collect.py',BASE,b.p[len(BASE+'/boxes/'):],b.w,*[o for o in outputs if o]]).returncode
 def doctor():
     bad=False
     def row(good,name,fix=''):
@@ -205,13 +210,14 @@ def doctor():
 def main(args):
     if args in (['-h'],['--help'],['help']): print(usage()); return 0
     if args==['--version']: print('pubjail '+VERSION); return 0
-    known=args in (['doctor'],['clean'],['clean','--all']) or len(args)>2 and args[:2]==['flutter','build'] or args[:2]==['flutter','run']
+    known=args in (['doctor'],['clean'],['clean','--all']) or len(args)>2 and args[:2]==['flutter','build'] or args[:2]==['flutter','run'] or len(args)>1 and args[0]=='allow-folder'
     if not known: print(usage(),file=sys.stderr); return 2
     if platform.machine()!='x86_64': die('on Linux, pubjail needs a 64-bit Intel or AMD machine')
     if os.getuid()==0: die('do not run pubjail as root')
     if args==['doctor']: return doctor()
     if args!=['clean','--all'] and not os.path.isfile('pubspec.yaml'): die('run this from a Flutter project folder (no pubspec.yaml here)')
     global BASE; os.makedirs(BASE+'/state',mode=0o700,exist_ok=True); os.chmod(BASE,0o700); BASE=os.path.realpath(BASE)
+    if args[0]=='allow-folder': b=Box(os.path.realpath('.')); return subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/folders.py','allow',b.w,BASE,f'{BASE}/folders/{b.key}',*args[1:]]).returncode
     lock=open(BASE+'/state/lock','w')
     try: fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     except OSError: die('another pubjail build is running')

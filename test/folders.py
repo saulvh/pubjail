@@ -1,0 +1,67 @@
+import json,os,shutil,subprocess,sys,tempfile
+root=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); T=os.path.realpath(tempfile.mkdtemp()); failed=0
+def check(name,ok,why=''):
+    global failed; print(('ok    ' if ok else 'FAIL  ')+name+('' if ok else f' ({why})'),flush=True); failed|=not ok
+def put(p,t=''):
+    os.makedirs(os.path.dirname(p),exist_ok=True)
+    with open(p,'w') as f: f.write(t)
+M=T+'/mono'; W=M+'/apps/one'; B=T+'/base'; A=B+'/folders/x'; PLAN=T+'/plan'; os.makedirs(B)
+def tool(mode,*a,w=W,name='folders.py'): return subprocess.run([sys.executable,'-I',root+'/lib/'+name,mode,w,*a],stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=30,cwd=w,env={**os.environ,'HOME':T+'/fake/home'})
+def ask(w=W):
+    r=tool('check',B,A,PLAN,w=w); return r.returncode,json.load(open(PLAN)) if os.path.exists(PLAN) else [],r.stdout+r.stderr
+def allow(*p,w=W): return tool('allow',B,A,*p,w=w)
+def app(t): put(W+'/pubspec.yaml','name: one\n'+t)
+def forget(): os.path.exists(A) and os.remove(A)
+UI='dependencies:\n  ui:\n    path: ../../packages/ui\n'
+put(M+'/packages/ui/pubspec.yaml','name: ui\ndependencies:\n  core:\n    path: ../core\ndev_dependencies:\n  tool:\n    path: ../../tool\n'); put(M+'/packages/core/pubspec.yaml','name: core\n'); put(M+'/tool/pubspec.yaml','name: tool\n'); put(M+'/secret/pubspec.yaml','name: secret\n'); put(T+'/fake/home/pubspec.yaml','name: h\n')
+try:
+    app('dependencies:\n  a: any\n  in:\n    path: packages/in\n'); put(W+'/packages/in/pubspec.yaml','name: in\n'); check('folders: a project without outside packages needs nothing',ask()==(0,[],''),ask())
+    app(UI); code,plan,out=ask(); check('folders: an unapproved package stops the build with the exact command',code==1 and not plan and '  pubjail allow-folder ../../packages/core ../../packages/ui\n' in out,out); check("folders: a package's own test tools are not needed",'tool' not in out,out)
+    r=allow('../../packages/ui'); code,plan,out=ask(); check('folders: allowing one package does not allow the ones it uses',code==1 and 'allow-folder ../../packages/core\n' in out,out)
+    allow('../../packages/core'); code,plan,out=ask(); check('folders: only the allowed folders are opened',(code,[p[:2] for p in plan])==(0,[[M+'/packages/core',False],[M+'/packages/ui',False]]),out)
+    put(W+'/allow.txt',M+'/secret'); put(W+'/.pubjail/folders/x',M+'/secret\n'); app(UI+'  secret:\n    path: ../../secret\npubjail:\n  allow-folder: ../../secret\n'); code,plan,out=ask(); check('folders: a file in the project cannot allow a folder',code==1 and not plan and 'allow-folder ../../secret\n' in out,out)
+    tricks={'a flow map':'dependencies: {ui: {path: ../../packages/ui}, secret: {path: ../../secret}}\n','a flow map over lines':'dependencies: {secret: {path:\n   ../../secret}}\n','quotes':'"dependencies":\n  "secret" :\n    \'path\': "../../secret"\n','escapes':'dependencies:\n  secret:\n    "p\\u0061th": "\\u002e./../secret"\n','an unusual escape':'dependencies:\n  secret:\n    path: "\\x2e./../secret"\n','an anchor':'x: &a\n  path: ../../secret\ndependencies:\n  secret: *a\n','a merge key':'dependencies:\n  secret:\n    <<: {path: ../../secret}\n','a tag':'dependencies:\n  secret:\n    path: !!str ../../secret\n','two documents':'---\na: b\n---\ndependencies:\n  secret:\n    path: ../../secret\n','two equal keys':'dependencies:\n  secret: any\ndependencies:\n  secret:\n    path: ../../secret\n','a question mark key':'dependencies:\n  secret:\n    ? path\n    : ../../secret\n','a line separator':'dependencies:\n  a: any #\u2028  secret:\n    path: ../../secret\n','a different case':'dependencies:\n  secret:\n    path: ../../SECRET\n','an override':'dependency_overrides:\n  secret:\n    path: ../../secret\n','steps back':'dependencies:\n  secret:\n    path: ../../packages/ui/../../secret\n','a comment':'dependencies:\n  secret:\n    path: ../../packages/ui #/../../secret\n    x: y\n'}
+    wrong=[]
+    for name,t in tricks.items():
+        app(t); code,plan,out=ask()
+        if 'Traceback' in out or any(p[0] not in (M+'/packages/ui',M+'/packages/core') for p in plan): wrong.append(name)
+    check('folders: no way of writing YAML opens a folder you did not allow',not wrong,wrong)
+    seen=[]
+    for name in ('a flow map','a flow map over lines','quotes','escapes','an override','steps back'):
+        app(tricks[name]); seen.append('../../secret\n' in ask()[2])
+    check('folders: usual ways of writing YAML are read',all(seen),seen)
+    app(tricks['an anchor']); check('folders: a file that cannot be read is named','pubspec.yaml' in tool('unclear',B).stderr)
+    put(W+'/pubspec_overrides.yaml','dependency_overrides:\n  secret:\n    path: ../../secret\n'); app(''); check('folders: pubspec_overrides.yaml is read','allow-folder ../../secret\n' in ask()[2]); os.remove(W+'/pubspec_overrides.yaml')
+    app(UI+'dependency_overrides:\n  ui: any\n'); forget(); check('folders: a package that is overridden is not needed',ask()==(0,[],''),ask())
+    os.symlink('../secret',M+'/packages/link'); app('dependencies:\n  s:\n    path: ../../packages/link\n'); code,plan,out=ask(); check('folders: a path through a link is refused',code==1 and 'goes through a link' in out,out)
+    app('dependencies:\n  s:\n    path: ../../packages/link/../packages/ui\n'); code,plan,out=ask(); check('folders: a path that goes back out of a link is refused',code==1 and 'goes through a link' in out,out)
+    os.symlink('../../../secret',W+'/packages/link'); app('dependencies:\n  s:\n    path: packages/link\n'); code,plan,out=ask(); check('folders: a link in the project that leads outside is refused',code==1 and 'goes through a link' in out,out); os.remove(W+'/packages/link')
+    app(f'dependencies:\n  s:\n    path: {M}/secret\n'); check('folders: a full path is refused','is written as a full path' in ask()[2])
+    odd='../../se\x1b]0;x\x07\u202ecret'; put(W+'/'+odd+'/pubspec.yaml','name: s\n'); app('dependencies:\n  s:\n    path: "../../se\\u001b]0;x\\u0007\\u202ecret"\n'); code,plan,out=ask(); check('folders: a name with control codes is refused and shown safely',code==1 and not plan and 'unusual characters' in out and '\x1b' not in out and '\u202e' not in out,ascii(out))
+    r=allow(odd); check('folders: such a name cannot be allowed',r.returncode==1 and '\x1b' not in r.stderr and not os.path.exists(A),ascii(r.stderr))
+    put(M+"/a b;$(id)/pubspec.yaml",'name: s\n'); app('dependencies:\n  s:\n    path: ../../a b;$(id)\n'); check('folders: the command to copy is safe to paste',"allow-folder '../../a b;$(id)'\n" in ask()[2],ask()[2])
+    os.symlink(M+'/secret',M+'/packages/second'); allow('../../packages/second'); check('folders: allowing a link allows and shows the real folder',open(A).read()==M+'/secret\n'); forget()
+    bad=[p for p in ('/',T,T+'/fake',T+'/fake/home',B,B+'/folders',W,W+'/packages/in',M+'/nothing',os.path.expanduser('~'),os.path.dirname(os.path.expanduser('~')),*(['/System/Volumes/Data','/System/Volumes/Data'+T,T.upper()] if sys.platform=='darwin' else [])) if allow(p).returncode!=1]
+    check('folders: your home folder, its parents, the disk and pubjail\'s own folder are refused',not bad and not os.path.exists(A),bad)
+    app('dependencies:\n  h:\n    path: ../../../fake/home\n'); code,plan,out=ask(); check('folders: a project that needs your home folder is refused',code==1 and 'allow-folder' not in out,out)
+    put(A,T+'/fake\n'); app(''); code,plan,out=ask(); check('folders: a home folder in the saved list is refused',code==1 and not plan,out); forget()
+    app(UI); allow('../../packages/ui','../../packages/core'); os.rename(M+'/packages/ui',M+'/packages/moved'); os.symlink('../secret',M+'/packages/ui'); code,plan,out=ask(); check('folders: an allowed folder that became a link is not opened',code==1 and not plan and 'is now a link' in out,out); os.remove(M+'/packages/ui'); os.rename(M+'/packages/moved',M+'/packages/ui')
+    R=T+'/repo'; Z=R+'/apps/one'; put(R+'/pubspec.yaml','name: r\nworkspace:\n  - apps/one\n  - pk/*\n  - more/{x,y}\n'); put(Z+'/pubspec.yaml','name: one\nresolution: workspace\n'); put(R+'/private.txt','s')
+    for n in ('pk/a','pk/b','more/x','more/z'): put(f'{R}/{n}/pubspec.yaml','name: '+os.path.basename(n)+'\nresolution: workspace\n')
+    forget(); code,plan,out=ask(Z); check('folders: a workspace needs its root files and its members only','  pubjail allow-folder ../../pubspec.yaml ../../more/x ../../pk/a ../../pk/b\n' in out,out)
+    allow('../../pubspec.yaml','../../more/x','../../pk/a','../../pk/b',w=Z); code,plan,out=ask(Z); check('folders: the root of a workspace is not opened as a whole',(code,[p[0] for p in plan if p[1]],out.split('\n')[0])==(0,[R],R),out)
+    C=T+'/box/tree'; J=T+'/box/copied.json'
+    def sync(plan,*a): return subprocess.run([sys.executable,'-I',root+'/lib/run/sync.py',Z,C,J,json.dumps({'hidden':[],'folders':plan}),*a],capture_output=True,text=True,stdin=subprocess.DEVNULL)
+    put(R+'/pk/a/lib/a.dart','one'); r=sync(plan); check('folders: copies sit at the same relative paths',r.returncode==0 and open(C+Z+'/../../pk/a/lib/a.dart').read()=='one',r.stderr); check('folders: other files next to the workspace are not copied',sorted(os.listdir(C+R))==['apps','more','pk','pubspec.yaml'],os.listdir(C+R))
+    put(C+R+'/pk/a/lib/a.dart','evil'); put(C+R+'/pubspec_overrides.yaml','x'); put(C+R+'/pk/a/.git/config','x'); put(C+'/.git/config','x'); put(C+T+'/build/x','x'); put(C+R+'/pk/a/.dart_tool/keep','x'); sync(plan); check('folders: the next build starts from your real files',open(C+R+'/pk/a/lib/a.dart').read()=='one' and not any(os.path.lexists(p) for p in (C+R+'/pubspec_overrides.yaml',C+R+'/pk/a/.git',C+'/.git',C+T+'/build')) and os.path.exists(C+R+'/pk/a/.dart_tool/keep') and open(R+'/pk/a/lib/a.dart').read()=='one')
+    put(R+'/pk/a/lib/a.dart','two!'); sync(plan,'--changes'); check('folders: a reload copies your edits in them',open(C+R+'/pk/a/lib/a.dart').read()=='two!')
+    shutil.rmtree(C+R+'/pk'); os.symlink(T+'/fake',C+R+'/pk'); put(T+'/fake/a/lib/a.dart','mine'); sync(plan); check('folders: a copy replaced by a link is never followed',open(T+'/fake/a/lib/a.dart').read()=='mine' and not os.path.islink(C+R+'/pk'))
+    os.rename(R+'/pk/b',R+'/pk/old'); shutil.copytree(R+'/pk/a',R+'/pk/b'); r=sync(plan); check('folders: a folder swapped after the check is not copied',r.returncode!=0 and 'was replaced after pubjail checked it' in r.stderr,r.stderr); shutil.rmtree(R+'/pk/b'); os.symlink('../more',R+'/pk/b'); check('folders: a folder swapped for a link is not copied',sync(plan).returncode!=0); os.remove(R+'/pk/b'); os.rename(R+'/pk/old',R+'/pk/b')
+    P=R+'/plugin'; Q=P+'/example'; put(P+'/pubspec.yaml','name: plugin\n'); put(P+'/lib/p.dart','p'); put(P+'/.git/config','x'); put(Q+'/pubspec.yaml','name: example\ndependencies:\n  plugin:\n    path: ../\n'); put(Q+'/lib/main.dart','m'); put(P+'/.env','s'); put(P+'/.pubjailhide','.env\n*.pem\n'); put(Q+'/.pubjailhide','../notes.txt\nkeys\n'); put(P+'/notes.txt'); put(P+'/keys/k'); put(P+'/lib/key.jks'); os.link(P+'/notes.txt',Q+'/twin.txt'); os.symlink('../keys/k',Q+'/keys')
+    forget(); out=ask(Q)[2]; allow('..',w=Q); code,plan,_=ask(Q); check('folders: the example app of a plugin can use the plugin','allow-folder ..\n' in out and [p[0] for p in plan]==[P],out)
+    r=subprocess.run([sys.executable,'-I',root+'/lib/notice.py',Q,T+'/hidden.json',PLAN],capture_output=True,text=True); names=json.load(open(T+'/hidden.json')); check('folders: hidden files are hidden there too',set(names)=={'../.env','../notes.txt','../keys','../keys/k','keys','twin.txt'},names); check('folders: secret files there are named','and the folders you allowed: ../lib/key.jks.' in r.stdout,r.stdout); check('folders: a useless hide line there is named',"nothing matches '*.pem' in ../.pubjailhide" in r.stdout,r.stdout)
+    shutil.rmtree(T+'/box'); r=subprocess.run([sys.executable,'-I',root+'/lib/run/sync.py',Q,C,J,json.dumps({'hidden':names,'folders':plan})],capture_output=True,text=True); check('folders: the project inside such a folder is copied once, without hidden files and git',sorted(os.listdir(C+P))==['.pubjailhide','example','lib','pubspec.yaml'] and sorted(os.listdir(C+Q))==['.pubjailhide','lib','pubspec.yaml'],(r.stderr,os.listdir(C+P),os.listdir(C+Q)))
+    D=T+'/changes'; go=lambda *a:subprocess.run([sys.executable,'-I',root+'/lib/changes.py',a[0],C+Q,T+'/before.json',*a[1:],C,P],capture_output=True,text=True); go('before'); put(C+P+'/lib/p.dart','evil'); put(C+R+'/new.sh'); put(C+P+'/build/x'); out=go('after',D).stdout; check('folders: changed files there are listed and marked','changed ../lib/p.dart  (other folder)' in out and 'added   ../../new.sh  (other folder)' in out and 'build/x' not in out,out)
+    go('before'); shutil.move(C+T,C+'/kept'); os.symlink(T,C+T); r=go('after',D); check('folders: a copy swapped for your real folders is not listed',r.returncode==1 and 'replaced its private copy' in r.stderr,r.stderr)
+finally: shutil.rmtree(T)
+sys.exit(failed)

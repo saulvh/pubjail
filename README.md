@@ -7,7 +7,7 @@
 > [!WARNING]
 > **Early experiment. Do not rely on it yet.** It narrows what a bad package can reach. It does not make one safe. Read the [known limits](#known-limits) first.
 
-[Quick start](#quick-start) · [What changes](#what-changes) · [Hide secret files](#hide-your-secret-files) · [Linux](#linux) · [Fix a failed build](#when-a-build-fails) · [What has been tested](#what-has-been-tested) · [Known limits](#known-limits)
+[Quick start](#quick-start) · [What changes](#what-changes) · [Hide secret files](#hide-your-secret-files) · [Packages outside your project](#packages-outside-your-project) · [Linux](#linux) · [Fix a failed build](#when-a-build-fails) · [What has been tested](#what-has-been-tested) · [Known limits](#known-limits)
 
 ## Quick start
 
@@ -126,6 +126,23 @@ Package code can't read those files, and they aren't copied into the build. Fold
 - **Copies in `.git` are not hidden.** pubjail warns you when there are any. A second name (a hard link) elsewhere in your project is hidden too.
 - **During `flutter run`:** a file you create while it is open is only hidden from the next start.
 
+## Packages outside your project
+
+Some apps use packages from folders next to them, with `path: ../../packages/ui` or a pub workspace. pubjail opens such a folder only after you allow it. Until then the build stops, names the folders and gives you the command, such as:
+
+```sh
+pubjail allow-folder ../../packages/ui
+```
+
+- **Only what you allow:** nothing in the project can allow a folder. Your choice is saved for each project in `~/.pubjail/folders`, where builds can't write. If one of those packages uses another package, pubjail asks for that folder too.
+- **Pub workspaces:** `pubjail allow-folder ../pubspec.yaml` opens only the root's `pubspec.yaml`, `pubspec.lock` and `pubspec_overrides.yaml`. The packages in the workspace are allowed one by one, and the rest of the repository stays closed.
+- **Treated like your project:** the folders are copied, and changes stay in the copy. Your project's `.pubjailhide` works there too, also with paths such as `../ui/.env`, and so does a `.pubjailhide` in the folder itself. Hot reload picks up your edits. In the list of changed files they are marked `(other folder)`.
+- **Never allowed:** your home folder and the folders above it, the whole disk, and pubjail's own folder.
+- **Look before you allow.** A bad pull request can name any package folder on your computer, and package code can read everything in a folder you allow. It is copied whole, except its `.git` folder.
+- **To undo it,** remove the line from the file in `~/.pubjail/folders` that pubjail names, and run `pubjail clean`.
+
+A path in `pubspec.yaml` that is written in full or goes through a link is refused. Other files outside the project that a package needs, such as a folder with Rust code, are not found for you: allow that folder yourself.
+
 ## Linux
 
 On Linux, pubjail builds Android apps and runs them on an Android device or emulator. It uses [bubblewrap](https://github.com/containers/bubblewrap), the sandbox tool that Flatpak uses.
@@ -147,7 +164,7 @@ You also need Flutter from its own folder (not snap), the Android SDK and Java, 
 | | Mac | Linux |
 |---|---|---|
 | Your private files and other projects | blocked | not there at all: the build only sees system files, the Android SDK, Java and its own folder |
-| Your project | can be read, except hidden files | only the private copy and your `.git` folder |
+| Your project and folders you allowed | can be read, except hidden files | only the private copy and your project's `.git` folder |
 | Hidden files | blocked, also under a second name (a hard link). Copies in `.git` can still be read | never copied in, also not under a second name. Copies in `.git` can still be read |
 | Network | only the download proxy | only the download proxy, and nothing on your own computer |
 | Your other programs | blocked, but their names can be seen | can't be seen |
@@ -245,6 +262,7 @@ The proxy's log of the last run is `~/.pubjail/state/proxy.log`.
 |---|---|
 | `pubjail flutter build <target> [options]` | builds the project in this folder |
 | `pubjail flutter run [-d <device>]` | runs it on an Android device, an iPhone or an iPhone simulator, with hot reload |
+| `pubjail allow-folder <path>` | lets this project's builds use a [package folder outside it](#packages-outside-your-project) |
 | `pubjail doctor` | checks what builds need and says how to fix what is missing |
 | `pubjail clean` | deletes this project's build folder |
 | `pubjail clean --all` | deletes every project's build folder and the shared downloads |
@@ -277,7 +295,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **GitHub Actions:** on every push, the action builds an app with planted code that looks for a dummy key, on Ubuntu (Android) and Mac (Android and iPhone). The signing example above is tested on Ubuntu.
 - **Linux:** GitHub's Ubuntu 24.04 machines run 123 checks and build a new Flutter 3.44.0 app on every push. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
 - **The iPhone simulator** was tested with Xcode 27.3 and iOS 27.0: one new app with an edit, hot reload, hot restart and quit, and one app with seven common plugins. `make simulator` tries 38 ways out of the simulator with harmless files. It first checks that 34 of them work without the sandbox; the other four only exist inside a simulator.
-- **`make test`** on a Mac runs 397 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
+- **`make test`** on a Mac runs 454 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
 
@@ -337,6 +355,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 | [`lib/collect.py`](lib/collect.py) | checks the finished app and copies it back |
 | [`lib/changes.py`](lib/changes.py) | lists the files a build changed |
 | [`lib/notice.py`](lib/notice.py) | finds secret files and editor plugins, and reads `.pubjailhide` |
+| [`lib/folders.py`](lib/folders.py) | finds packages outside your project and keeps the list of folders you allowed |
 | [`lib/cutoff.py`](lib/cutoff.py), [`lib/services.py`](lib/services.py) | cut Android builds off from background services, and watch those services during iPhone builds |
 | [`lib/screen.py`](lib/screen.py) | keeps the build away from your terminal |
 | [`lib/stop.py`](lib/stop.py), [`lib/clean.sb`](lib/clean.sb) | stop leftover processes and delete build folders safely |

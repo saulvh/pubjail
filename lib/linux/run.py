@@ -128,9 +128,9 @@ os.makedirs(d+'/sdk/platform-tools'); os.symlink('/run/pubjail/lib/run/adb',d+'/
 for n in ('build-tools','platforms','licenses','cmdline-tools','ndk','cmake'): os.symlink(sdk+'/'+n,d+'/sdk/'+n)
 for n,t in json.loads(files).items(): open(d+'/'+n,'w').write(t)
 '''
-def run(b,phone,flavor,options,names):
+def run(b,phone,flavor,options,given):
     apk='build/app/outputs/flutter-apk/app-'+(flavor.lower()+'-' if flavor else '')+'debug.apk'; place=phone.state+'/run'; shutil.rmtree(place,ignore_errors=True); os.makedirs(place)
-    if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/collect.py',os.path.dirname(phone.state),b.key,place,apk],stdout=subprocess.DEVNULL).returncode or not os.path.isfile(place+'/'+apk): die('could not copy the built app')
+    if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/collect.py',os.path.dirname(phone.state),b.p[len(b.x)-len(b.key):],place,apk],stdout=subprocess.DEVNULL).returncode or not os.path.isfile(place+'/'+apk): die('could not copy the built app')
     tools=sorted(glob.glob(glob.escape(b.sdk)+'/build-tools/*/aapt2'),key=lambda p:[int(n) for n in re.findall(r'\d+',p.split('/')[-2])])
     if not tools: die('no Android build-tools in '+b.sdk)
     with tempfile.TemporaryFile('w+') as f:
@@ -141,7 +141,7 @@ def run(b,phone,flavor,options,names):
     if b.run('/usr/bin/python3','-I','-c',PUT,b.x,b.sdk,json.dumps({'device':phone.device+'\n','port':phone.port+'\n','app':app+'\n','model':model+'\n','props':props,'log':''}),trusted=True): die('could not prepare hot reload')
     phone.writer=threading.Thread(target=b.run,args=('/bin/sh','-c','cat > "$1"','sh',b.x+'/run/log'),kwargs={'trusted':True,'stdin':phone.log.stdout},daemon=True); phone.writer.start()
     def reload():
-        try: code=b.run('/usr/bin/python3','-I','/run/pubjail/lib/run/sync.py',b.w,b.p,b.x+'/copied.json',json.dumps(names),'--changes',whole=True,trusted=True,seconds=60)
+        try: code=b.run('/usr/bin/python3','-I','/run/pubjail/lib/run/sync.py',b.w,b.spot,b.x+'/copied.json',given,'--changes',whole=True,trusted=True,seconds=60)
         except (OSError,subprocess.TimeoutExpired): code=1
         if code: say('could not copy your latest changes')
     return b.run('/usr/bin/env','ANDROID_HOME='+b.x+'/run/sdk','NO_PROXY=127.0.0.1','no_proxy=127.0.0.1','flutter','run','-d',phone.device,'--use-application-binary='+apk,'--no-dds','--no-devtools',*b.inner(options),port=phone.port,talk=lambda p:phone.talk(p,reload))
