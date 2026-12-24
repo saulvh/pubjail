@@ -8,7 +8,7 @@ def before():
     signal.pthread_sigmask(signal.SIG_UNBLOCK,STOPS)
 if os.environ.get('PUBJAIL_PARENT',str(os.getppid()))!=str(os.getppid()): sys.exit(1)
 STOPS=(signal.SIGINT,signal.SIGTERM,signal.SIGHUP); signal.pthread_sigmask(signal.SIG_BLOCK,STOPS)
-child=subprocess.Popen(command,stdin=subprocess.PIPE if keys else subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True,close_fds=sys.platform=='darwin',preexec_fn=before)
+child=subprocess.Popen(command,stdin=subprocess.PIPE if keys else None if sys.argv[1]=='whole' else subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True,close_fds=sys.platform=='darwin',preexec_fn=before)
 stops=[]
 def stop(number,frame):
     stops.append(time.monotonic())

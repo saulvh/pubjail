@@ -12,7 +12,7 @@ jobs:
         include:
           - {os: ubuntu-24.04, build: apk --debug}
           - {os: macos-latest, build: apk --debug}
-          - {os: macos-latest, build: ios --debug --no-codesign}
+          - {os: xcode-27, build: ios --debug --no-codesign}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:

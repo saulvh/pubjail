@@ -42,7 +42,7 @@ pubjail flutter build ios --release --no-codesign
 
 The finished app lands in the usual place, such as `build/app/outputs`. The first build of a project is slow and can take several GB, because it gets its own copy of Flutter.
 
-**You need:** a Mac with Flutter on your `PATH`, or [a Linux machine](#linux). Android builds need Android Studio in `/Applications` and the Android SDK. iPhone builds need Xcode at `/Applications/Xcode.app`.
+**You need:** a Mac with Flutter on your `PATH`, or [a Linux machine](#linux). Android builds need Android Studio in `/Applications` and the Android SDK. iPhone builds need Xcode 27 or newer.
 
 ## See it work
 
@@ -158,7 +158,7 @@ On both, a build can upload anything it can read to an allowed site, and pubjail
 
 ## GitHub Actions
 
-Build machines often hold release keys and passwords. The action installs pubjail on GitHub's Ubuntu machines (Android) and Mac machines (Android and iPhone). Build without any keys first, then sign in a later step that runs no package code:
+Build machines often hold release keys and passwords. The action installs pubjail on GitHub's Ubuntu machines (Android) and Mac machines (Android and iPhone). For iPhone, use `runs-on: xcode-27`: `macos-latest` still has Xcode 26, which doesn't work in pubjail. Build without any keys first, then sign in a later step that runs no package code:
 
 ```yaml
 jobs:
@@ -308,6 +308,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - A file stays in the shared downloads (up to 10 GB) even if its site later removes it. `pubjail clean --all` empties them. A build can also tell from the speed of a download whether another project already fetched it.
 - The XCSSET test copies the steps above, not the whole malware. Its password theft and other parts were not tested.
 - Six rounds of attack tests were run, and every one found something serious, so other ways out may exist. No outside expert has reviewed the rules yet. Use the newest version: a bad package could get out of 0.1.0 and 0.2.0 completely, and out of 0.4.0 during `flutter run` on an iPhone. In 0.4.1 and 0.5.0, an app started on an iPhone could still make pubjail damage other programs on your Mac.
+- Xcode 26 and older don't work for iPhone builds. They ask a simulator service that pubjail blocks.
 - A new Xcode version may use new temporary file names, which would make iPhone builds fail until the rules are updated.
 - Signing for the App Store, a physical Android phone and Intel Macs are untested. On an iPhone, flavors and apps with extensions are untested, and so is the faster start with Xcode's saved system files.
 - Apple has deprecated `sandbox-exec`, which pubjail depends on.

@@ -16,6 +16,8 @@
 
 **Also**
 
+- iPhone builds need Xcode 27 or newer. `pubjail doctor` and iPhone builds now say so.
+- Hot reload swaps a changed file in one step. Before, the file was missing for a moment.
 - On a Mac without Android Studio, pubjail uses the Java in `JAVA_HOME`.
 - Downloads are tried again when a site says that it is busy.
 - A Homebrew git with its own settings file no longer breaks builds.
