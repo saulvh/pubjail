@@ -16,10 +16,13 @@ def kinds():
     except (ValueError,KeyError): found=[]
     return sorted(found,key=lambda r:[int(x) for x in re.findall(r'\d+',r['version'])],reverse=True)
 def host(udid):
-    code,text=simctl('spawn',udid,'launchctl','print',f'user/{os.getuid()}')
-    found=set(re.findall(r'"([^"\n]+)" = \{(?:(?!\n\t+\}).)*?host-side = 1',text,re.S))
-    if code or len(found)<4 or len(found)!=text.count('host-side = 1'): fail("could not list the simulator's connections to your Mac, so the app was not installed")
-    return found
+    end=time.monotonic()+180
+    while True:
+        code,text=simctl('spawn',udid,'launchctl','print',f'user/{os.getuid()}')
+        found=set(re.findall(r'"([^"\n]+)" = \{(?:(?!\n\t+\}).)*?host-side = 1',text,re.S)); count=text.count('host-side = 1')
+        if not code and len(found)>3 and len(found)==count: return found
+        if time.monotonic()>end: fail(f"could not list the simulator's connections to your Mac, so the app was not installed (code {code}, {len(found)} of {count}{', '+last(text) if code else ''})")
+        time.sleep(1)
 def choose(want):
     found=kinds()
     if not found: fail('Xcode has no iPhone simulator on this Mac. Add one in Xcode under Settings, Components')

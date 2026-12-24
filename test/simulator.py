@@ -33,13 +33,16 @@ try:
         simulator.simctl('spawn',sim.udid,'launchctl','bootstrap',f'user/{os.getuid()}',taker,seconds=30)
     time.sleep(2); owned=[n for n,h in zip(names,halves) if re.search(r'"'+re.escape(n)+r'"',simulator.simctl('spawn',sim.udid,'launchctl','print',f'user/{os.getuid()}/{h[0]}',seconds=30)[1])]
     given=[subprocess.run(['/usr/bin/xcrun','simctl',c,sim.udid],input=b'dummy',capture_output=True,timeout=60) for c in ('pbcopy','pbpaste')*5]
-    subprocess.run([T+'/sender',subprocess.run(['/usr/bin/xcode-select','-p'],capture_output=True,text=True).stdout.strip(),sim.udid,*names],capture_output=True,timeout=60); taken=[]
-    for _ in range(60):
-        if sum('ARRIVED id 10' in l for l in taken)>1: break
+    taken=[]; developer=subprocess.run(['/usr/bin/xcode-select','-p'],capture_output=True,text=True).stdout.strip()
+    for i in range(300):
+        if {l for l in taken if 'ARRIVED id 10' in l}>={'ARRIVED id 102','ARRIVED id 103'}: break
+        if i%60==0:
+            try: sent=subprocess.run([T+'/sender',developer,sim.udid,*names],capture_output=True,text=True,timeout=60); print('note  control messages:',sent.returncode,sent.stdout.strip(),sent.stderr.strip()[-200:],flush=True)
+            except subprocess.TimeoutExpired: print('note  control messages: no answer',flush=True)
         time.sleep(1)
         if os.path.exists(data+'/taken'):
             with open(data+'/taken') as f: taken=f.read().split('\n')
-    check('simulator: a program that owns the clipboard names gets nothing from your Mac '+' '.join(owned+taken),len(owned)==2 and sorted(l for l in taken if 'ARRIVED' in l)==['ARRIVED id 102','ARRIVED id 103'])
+    check('simulator: a program that owns the clipboard names gets nothing from your Mac '+' '.join(owned+taken),len(owned)==2 and {l for l in taken if 'ARRIVED' in l}=={'ARRIVED id 102','ARRIVED id 103'})
     check('simulator: the clipboard cannot be sent in or read',all(r.returncode for r in given) and not any(b'dummy' in r.stdout for r in given))
     left=simulator.host(sim.udid)-{'com.apple.metal.simulator','com.apple.metal.simulator.SpringBoard','com.apple.metal.simulator.backboardd','com.apple.metal.simulator.SBRendererService','com.apple.IOSurface.Remote','IndigoHIDRegistrationPort'}-set(sim.holder.args[4:])-set(names); check('simulator: no other connection to your Mac is open '+' '.join(left),not left)
     reports=os.path.expanduser('~/Library/Logs/DiagnosticReports'); quiet=place+'/pubjail-crash-test'; shutil.copy(place+'/inside',quiet)
