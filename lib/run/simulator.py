@@ -113,6 +113,9 @@ class Simulator:
         if not select.select([self.holder.stdout],[],[],60)[0] or self.holder.stdout.readline().strip()!='ready': fail("could not close the simulator's connections to your Mac, so the app was not installed")
         code,text=simctl('spawn',u,'launchctl','bootstrap',domain,given,seconds=30)
         if code: fail('the simulator did not restart its helper: '+last(text))
+        with open(given,'wb') as f: plistlib.dump({'Label':'com.example.pubjail','MachServices':{CLIPBOARD[1]:True,OLD_CLIPBOARD:True},'ProgramArguments':['/usr/libexec/none']},f)
+        simctl('spawn',u,'launchctl','bootstrap',domain,given,seconds=30); simctl('spawn',u,'launchctl','bootout',domain+'/com.example.pubjail',seconds=30); time.sleep(.2)
+        if self.holder.poll() is not None: fail("could not close the simulator's clipboard, so the app was not installed")
     def check(self):
         first,every=programs(self.udid)
         if len(first)!=1 or len(every)<20 or not all(locked(p,'/Users') for p in every if alive(p)): fail("the simulator is not in pubjail's sandbox, so the app was not installed")

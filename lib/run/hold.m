@@ -6,6 +6,11 @@
 #import <pthread.h>
 #import <signal.h>
 static mach_port_t held;
+static pid_t first;
+static volatile time_t seen;
+static void *watch(void *x) {
+  for (;; usleep(200000)) if (time(0) - seen > 3) { kill(first, SIGKILL); _exit(7); }
+}
 static void *refuse(void *x) {
   static union { mach_msg_header_t head; char bytes[1 << 20]; } m;
   for (;;) if (mach_msg(&m.head, MACH_RCV_MSG, 0, sizeof m, held, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL) == KERN_SUCCESS) mach_msg_destroy(&m.head);
@@ -36,10 +41,14 @@ int main(int n, char **a) { @autoreleasepool {
   }
   pthread_t t;
   if (pthread_create(&t, 0, refuse, 0)) return 6;
+  first = atoi(a[3]);
+  seen = time(0);
+  ((mach_port_t (*)(id, SEL, id, NSError **))objc_msgSend)(device, sel_registerName("lookup:error:"), @"com.example.pubjail.close", &e);
+  if (pthread_create(&t, 0, watch, 0)) return 6;
   printf("ready\n"); fflush(stdout);
-  pid_t first = atoi(a[3]);
   struct pollfd end = {0, POLLIN, 0};
   for (int turn = 0; !poll(&end, 1, 20); turn++) @autoreleasepool {
+    seen = time(0);
     for (int i = 4; i < n; i++) {
       if (!strstr(a[i], "asteboard") && turn % 50) continue;
       mach_port_t p = ((mach_port_t (*)(id, SEL, id, NSError **))objc_msgSend)(device, sel_registerName("lookup:error:"), @(a[i]), &e);

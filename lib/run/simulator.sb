@@ -35,3 +35,4 @@
 (allow network* (subpath (param "SOCKETS")) (subpath (string-append (param "DEVICE") "/data")))
 (allow network-outbound (literal "/private/var/run/mDNSResponder"))
 (deny process-exec* file-read* file-map-executable (with no-report) (regex #"/dtpasteboardd$"))
+(deny signal (with no-report) (signal-number SIGSTOP SIGTSTP SIGTTIN SIGTTOU))
