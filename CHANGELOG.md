@@ -9,7 +9,7 @@
 **Also**
 
 - Your app and packages can no longer print lines that look like messages from pubjail.
-- Fixed: `pubjail clean` could say that it deleted a build folder that macOS had refused to delete.
+- Fixed: `pubjail clean` could say that it deleted a build folder that macOS had refused to delete, and a package could lock files so that they couldn't be deleted.
 - Fixed: iPhone apps with Swift macros, such as `@Observable` or the ones in RevenueCat, didn't build.
 - When packages can't be downloaded and the project uses packages from a folder outside it, pubjail now says that it can't build such projects yet.
 

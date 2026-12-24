@@ -80,6 +80,9 @@ try:
     os.kill(first,signal.SIGSTOP); began=time.monotonic(); ended=0
     while time.monotonic()-began<15 and (sim.holder.poll() is None or simulator.alive(first)): time.sleep(.1)
     check('simulator: it is stopped when its main program no longer answers',sim.holder.poll()==7 and not simulator.alive(first)); sim.close()
+    shutil.rmtree(T+'/work'); os.makedirs(T+'/work'); sim=simulator.Simulator(*simulator.choose(''),T+'/state'); sim.boot(T+'/work'); udid=sim.udid; inside=simulator.programs(udid)[1]; began=len(inside); sim.holder.stdin.close(); end=time.monotonic()+15
+    while time.monotonic()<end and any(simulator.alive(p) for p in inside): time.sleep(.2)
+    left=len([p for p in inside if simulator.alive(p)]); check(f'simulator: it stops when pubjail is killed ({began}, then {left})',began>50 and not left); open(T+'/state/simulator','w').close(); sim.close(); check('simulator: it is deleted even when the note about it is empty',udid not in simulator.simctl('list','devices')[1])
     with open(T+'/work/rules','wb') as f: f.write(b'x'*64)
     udid=simulator.simctl('create','pubjail test',sim.kind['identifier'],sim.runtime['identifier'])[1].split('\n')[-1]
     code=simulator.simctl('boot',udid,env={'SIMCTL_CHILD_DYLD_INSERT_LIBRARIES':T+'/work/guard.dylib','SIMCTL_CHILD_PUBJAIL_RULES':T+'/work/rules'})[0]

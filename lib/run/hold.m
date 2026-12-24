@@ -69,4 +69,5 @@ int main(int n, char **a) { @autoreleasepool {
       return 7;
     }
   }
+  stop();
 } return 0; }

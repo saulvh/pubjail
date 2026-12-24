@@ -60,19 +60,22 @@ def number(path):
     except OSError: return None
 def trash(mark): top=os.path.realpath(os.confstr(65537)); return [p for p in (os.path.join(top,n) for n in os.listdir(top) if n.startswith('Deleting-')) if mark and number(p+'/data')==mark]
 def erase(path,seconds=900):
-    steps='/usr/bin/chflags -R nouchg,nouappnd "$1" 2>/dev/null; for i in 1 2 3 4 5 6; do /bin/rm -rf "$1" 2>/dev/null; /bin/mkdir "$1" 2>/dev/null && exec /bin/rmdir "$1"; /bin/chmod -N "$1" 2>/dev/null; /usr/bin/find -P "$1" -type l -execdir /bin/chmod -h -N {} + 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /usr/bin/chflags -R nouchg,nouappnd "$1" 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /bin/chmod -R u+rwx "$1" 2>/dev/null; done; exit 1'
-    p=subprocess.Popen(['/usr/bin/sandbox-exec','-D','TARGET='+path,'-f',os.path.join(os.path.dirname(HERE),'clean.sb'),'/bin/sh','-c',steps,'sh',path],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+    base=os.path.dirname(HERE)
+    p=subprocess.Popen(['/usr/bin/sandbox-exec','-D','TARGET='+path,'-f',base+'/clean.sb','/usr/bin/python3','-I',base+'/erase.py',path],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
     for wait in (min(20,seconds),seconds):
         try: return p.wait(wait)==0
         except subprocess.TimeoutExpired:
             if wait<seconds: print('pubjail: deleting the simulator takes longer than usual, because the app made very many files',file=sys.stderr,flush=True)
     os.killpg(p.pid,signal.SIGKILL); p.wait(); return False
 def warn(m): print('pubjail: WARNING: '+m,file=sys.stderr,flush=True)
-def clear(note):
+MARK=re.compile(r'\d+:\d+')
+def clear(note,udid=None):
     try:
         with open(note) as f: old=f.read().split()
     except (OSError,ValueError): old=['?'] if there(note) else None
+    if udid and (old is None or udid not in old): old=[udid]
     if old is None: return
+    known=next((tuple(map(int,m.split(':'))) for m in old if MARK.fullmatch(m)),None); old=[u for u in old if not MARK.fullmatch(u)]
     if not old or not all(ID.fullmatch(u) for u in old): warn('the note about the last simulator is damaged. If a simulator named "pubjail iPhone ..." is left, delete it in Xcode and do not start it: outside pubjail it is not locked')
     for u in (u for u in old if ID.fullmatch(u)):
         place=os.path.join(FOLDER,u); data=os.path.join(place,'data'); stopped=stop(u)
@@ -82,6 +85,10 @@ def clear(note):
         if not stopped: warn('a program from the simulator is still running, inside its sandbox')
         if there(data) and not erase(data): warn(f'could not delete everything in {data}')
         mark=number(data)
+        if mark:
+            with open(note+'.new','w') as f: f.write(f'{u} {mark[0]}:{mark[1]}')
+            os.rename(note+'.new',note)
+        mark=mark or known
         for n in range(3):
             simctl('shutdown',u); simctl('delete',u); code,text=simctl('list','devices')
             if not code and u not in text: break
@@ -99,7 +106,7 @@ class Simulator:
         if self.over: return
         self.over=True
         try:
-            if self.udid: clear(self.note)
+            if self.udid: clear(self.note,self.udid)
         finally:
             if self.holder and self.holder.poll() is None: self.holder.kill()
     def boot(self,folder):
