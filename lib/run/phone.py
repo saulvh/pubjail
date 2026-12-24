@@ -42,8 +42,7 @@ def profile(bundle,udid):
             rank=(pattern==bundle,d['ExpirationDate'])
             if best is None or rank>best[0]: best=(rank,p,keys[0],prefix,e.get('com.apple.developer.team-identifier',prefix))
     return best and best[1:]
-ONLY='(version 1)(allow default)(deny file-write* file-link)(allow file-write* (subpath (param "APP")) (literal "/dev/null"))'
-def codesign(app,*c): return run('/usr/bin/sandbox-exec','-D','APP='+os.path.realpath(app),'-p',ONLY,'/usr/bin/codesign','--force','--timestamp=none','--generate-entitlement-der',*c,text=True)
+def codesign(app,rights,*c): return run('/usr/bin/sandbox-exec','-D','APP='+os.path.realpath(app),'-D','RIGHTS='+os.path.realpath(rights),'-D','HOME='+os.path.realpath(os.path.expanduser('~')),'-f',os.path.join(os.path.dirname(os.path.abspath(__file__)),'sign.sb'),'/usr/bin/codesign','--force','--timestamp=none','--generate-entitlement-der',*c,text=True)
 def sign(app,bundle,udid):
     found=profile(bundle,udid)
     if not found: fail(f'no signing profile on this Mac covers {bundle} on this iPhone. Run the app once from Xcode or with a normal flutter run, so that Xcode makes one')
@@ -56,9 +55,9 @@ def sign(app,bundle,udid):
         inner=sorted((os.path.join(p,n) for p,ds,fs in os.walk(app) for n in [x for x in ds if x.endswith(('.framework','.bundle'))]+[x for x in fs if x.endswith('.dylib')]),key=lambda x:-x.count('/'))
         for p in inner:
             if p.endswith('.bundle') and not os.path.exists(os.path.join(p,'Info.plist')): continue
-            r=codesign(app,'--sign',key,*(['--identifier',bundle+'.'+re.sub('[^A-Za-z0-9]+','-',os.path.basename(p))] if p.endswith('.dylib') else []),p)
+            r=codesign(app,rights,'--sign',key,*(['--identifier',bundle+'.'+re.sub('[^A-Za-z0-9]+','-',os.path.basename(p))] if p.endswith('.dylib') else []),p)
             if r.returncode and not p.endswith('.bundle'): fail('could not sign the app: '+r.stderr.strip().split('\n')[-1][-200:])
-        r=codesign(app,'--sign',key,'--entitlements',rights,app)
+        r=codesign(app,rights,'--sign',key,'--entitlements',os.path.realpath(rights),app)
         if r.returncode: fail('could not sign the app: '+r.stderr.strip().split('\n')[-1][-200:])
     finally: shutil.rmtree(d)
 def tool(*c): return run('/usr/bin/xcrun',*c,text=True).stdout.strip()

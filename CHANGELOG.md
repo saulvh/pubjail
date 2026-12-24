@@ -15,6 +15,7 @@
 
 - Packages that look for `cargo` before they choose a Rust version now find stable Rust.
 - On an iPhone, pubjail now chooses the port of the app's debug connection, and checks that a Dart app answers there.
+- Apple's signing tool now runs in its own strict sandbox: it can read only the app, your keychain and system files, and has no network.
 - An app id in a comment of your Gradle file no longer counts as yours.
 - The editor-plugin warning says when a file includes one from a package that is missing.
 

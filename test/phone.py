@@ -41,6 +41,10 @@ PLACES=[(f'Frameworks/Evil.{e}/{d}Info.plist','CFBundleExecutable') for e in ('f
 check('iPhone: a settings file that names a program elsewhere is refused',all(signed(p,k,v,True) for p,k in PLACES for v in ('VICTIM','../../victim')))
 check('iPhone: signing changes nothing outside the app',all([signed(p,k,'VICTIM',False) for p,k in PLACES]))
 a=app(); shutil.copy('/bin/echo',a+'/Runner'); why=refused(phone.sign,a,'com.example.shop','u'); check('iPhone: a normal app is still signed',not why and subprocess.run(['/usr/bin/codesign','--verify',a],capture_output=True).returncode==0)
+a=app(); shutil.copy('/bin/echo',a+'/Runner'); rights=[T+'/mine.plist',T+'/private.plist']
+for p in rights:
+    with open(p,'wb') as f: plistlib.dump({'get-task-allow':True},f)
+codes=[phone.codesign(a,rights[0],'--sign','-','--entitlements',p,a).returncode for p in rights]; check('iPhone: the signing tool can read no other file',codes[0]==0 and codes[1]!=0)
 a=app(); open(a+'/Info.plist','w').write('<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.shop</string><key>CFBundleExecutable</key><string>/bin/echo</string><key>CFBundleExecutable</key><string>Runner</string></dict></plist>'); phone.check(a,P); check('iPhone: a setting written twice keeps only the checked value',open(a+'/Info.plist','rb').read().startswith(b'bplist') and b'/bin/echo' not in open(a+'/Info.plist','rb').read())
 a=app(); os.makedirs(a+'/x.bundle'); open(a+'/x.bundle/Info.plist','w').write('{ CFBundleExecutable = "/bin/echo"; }'); check('iPhone: an unreadable settings file is refused','could not be read' in refused(phone.check,a,P))
 def built(target,name):
