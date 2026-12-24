@@ -8,7 +8,8 @@ def stop(t): say('failed: '+t); os._exit(1)
 d=lldb.SBDebugger.Create(False); d.SetAsync(True); commands=d.GetCommandInterpreter()
 def command(t):
     r=lldb.SBCommandReturnObject(); commands.HandleCommand(t,r); return (r.GetError() or '').strip()
-for t in ('target.load-script-from-symbol-file false','symbols.enable-external-lookup false','target.memory-module-load-level minimal',f'target.exec-search-paths "{app}/Frameworks" "{app}"'): command('settings set '+t)
+for t in ('target.load-script-from-symbol-file false','symbols.enable-external-lookup false','target.memory-module-load-level minimal',f'target.exec-search-paths "{app}/Frameworks" "{app}"'):
+    if command('settings set '+t): stop('this Xcode does not have a safety setting that pubjail needs')
 target=d.CreateTarget(os.path.join(app,program))
 if not target.IsValid(): stop('could not read the app')
 target.BreakpointCreateByRegex('^NOTIFY_DEBUGGER_ABOUT_RX_PAGES$')

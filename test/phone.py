@@ -33,10 +33,11 @@ phone.profile=lambda *_:(P+'/ios/Flutter/Paid.xcconfig','-','TEAM','TEAM')
 def signed(place,key,value,test_check,victim='/bin/echo'):
     a=app(); test_check or shutil.copy('/bin/echo',a+'/Runner'); v=T+'/victim'; shutil.copy(victim,v); before=open(v,'rb').read(); folder=os.path.join(a,os.path.dirname(place)); os.makedirs(folder,exist_ok=True)
     i={'CFBundleIdentifier':'com.example.shop','CFBundleExecutable':'Runner','CFBundlePackageType':'APPL' if '/' not in place else 'FMWK'}; i[key]=value.replace('VICTIM',v)
+    if key.startswith('NSExecutable'): del i['CFBundleExecutable']
     with open(os.path.join(a,place),'wb') as f: plistlib.dump(i,f)
     if test_check: return 'somewhere else' in refused(phone.check,a,P)
     refused(phone.sign,a,'com.example.shop','u'); return open(v,'rb').read()==before
-PLACES=[(f'Frameworks/Evil.{e}/{d}Info.plist','CFBundleExecutable') for e in ('framework','bundle','dylib') for d in ('','Resources/','Contents/')]+[('Info.plist','CFBundleExecutable-macos'),('Info.plist','CFBundleExecutable~iphone'),('Info-macos.plist','CFBundleExecutable'),('Support Files/Info.plist','CFBundleExecutable'),('Frameworks/Evil.framework/INFO.PLI\u017fT','CFBundleExecutable')]
+PLACES=[(f'Frameworks/Evil.{e}/{d}Info.plist','CFBundleExecutable') for e in ('framework','bundle','dylib') for d in ('','Resources/','Contents/')]+[('Info.plist','CFBundleExecutable-macos'),('Info.plist','CFBundleExecutable~iphone'),('Frameworks/Evil.framework/Info.plist','NSExecutable'),('Frameworks/Evil.framework/Info.plist','NSExecutable-macos'),('Info-macos.plist','CFBundleExecutable'),('Support Files/Info.plist','CFBundleExecutable'),('Frameworks/Evil.framework/INFO.PLI\u017fT','CFBundleExecutable')]
 check('iPhone: a settings file that names a program elsewhere is refused',all(signed(p,k,v,True) for p,k in PLACES for v in ('VICTIM','../../victim')))
 check('iPhone: signing changes nothing outside the app',all([signed(p,k,'VICTIM',False) for p,k in PLACES]))
 a=app(); shutil.copy('/bin/echo',a+'/Runner'); why=refused(phone.sign,a,'com.example.shop','u'); check('iPhone: a normal app is still signed',not why and subprocess.run(['/usr/bin/codesign','--verify',a],capture_output=True).returncode==0)
@@ -52,6 +53,11 @@ for n in ('org/__init__.py','lldb.py','copy.py','os.py'):
 a=app(); xcrun=lambda *c:subprocess.run(['/usr/bin/xcrun',*c],capture_output=True,text=True).stdout.strip()
 r=subprocess.run([xcrun('-f','python3'),'-I',os.path.join(root,'lib/run/debugger.py'),xcrun('lldb','-P'),'x','1',a,'Runner','quick'],cwd=trap,capture_output=True,text=True)
 check('iPhone: files left by a build are not loaded by the debugger',not os.path.exists(T+'/ran') and 'could not read the app' in r.stdout)
+copied=T+'/debugger.py'
+with open(os.path.join(root,'lib/run/debugger.py')) as f: text=f.read()
+with open(copied,'w') as f: f.write(text.replace('target.load-script-from-symbol-file','target.not-a-setting'))
+r=subprocess.run([xcrun('-f','python3'),'-I',copied,xcrun('lldb','-P'),'x','1',a,'Runner','quick'],cwd='/',capture_output=True,text=True)
+check('iPhone: the debugger stops when a safety setting is missing','safety setting' in r.stdout)
 m,s=pty.openpty(); out=io.StringIO()
 os.write(s,b'2026-12-23 17:59:16.555-0400 Runner[409:a1f] [UIFocus] system noise\n2026-12-23 17:59:16.555-0400 Runner[409:a1f] flutter: The Dart VM service is listening on http://[fd00::1]:1/secret=/\n2026-12-23 17:59:16.555-0400 Runner[409:a1f] flutter: hel\x1b]0;title\x07lo\x1b[2J\nsecond line\n2026-12-23 17:59:16.555-0400 Runner[409:a1f] [X] noise\n')
 threading.Timer(1,os.close,[s]).start()

@@ -117,8 +117,8 @@ def settle(p,name):
         if not isinstance(i,dict): raise ValueError
     except Exception: fail(f'the built app contains a settings file that could not be read ({name}), so it was not installed')
     for k,v in list(i.items()):
-        if k.startswith('CFBundleExecutable') and (not isinstance(v,str) or '/' in v or v in ('','.','..') or not v.isprintable()): fail(f'the built app contains a settings file ({name}) that points to a program somewhere else, so it was not installed')
-        if k=='CFBundleResourceSpecification': del i[k]
+        if k.startswith(('CFBundleExecutable','NSExecutable')) and (not isinstance(v,str) or '/' in v or v in ('','.','..') or not v.isprintable()): fail(f'the built app contains a settings file ({name}) that points to a program somewhere else, so it was not installed')
+        if k.startswith('CFBundleResourceSpecification'): del i[k]
     os.chmod(p,0o644)
     with open(p,'wb') as f: plistlib.dump(i,f,fmt=plistlib.FMT_BINARY)
 def check(app,project):
