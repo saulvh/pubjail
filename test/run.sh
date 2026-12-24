@@ -30,6 +30,7 @@ mkdir -p $T/home/store; print seed > $T/home/store/seed
   print "T=$T"
   print "PY=$(/usr/bin/xcrun -f python3)"
   print "REAL=$HOME"
+  print "NUMBER=$(/usr/bin/stat -f %d/%i $T/private/file)"
   print "SHARED_FILE=$SHARED_FILE"
   print "export SHARED=$(getconf DARWIN_USER_TEMP_DIR)"
   cat <<'STUB'
@@ -47,6 +48,12 @@ t project_build "mkdir -p $T/one/build/x"
 mkdir -p build/app/outputs/flutter-apk; echo app > build/app/outputs/flutter-apk/app.apk
 t read_private "cat $T/private/file"
 t write_outside "touch $T/private/new"
+t private_link "ln $T/private/file second && cat second"
+t private_data_path "cat /System/Volumes/Data$T/private/file"
+t private_number "cat /.vol/$NUMBER"
+t outside_data_path "touch /System/Volumes/Data$T/private/new2"
+t outside_number "echo x >> /.vol/$NUMBER"
+t administrator "/bin/ps -p 1"
 t git_hook 'echo x > .git/hooks/pre-commit'
 t git_config 'echo x >> .git/config'
 t git_rename "mv $T/one/.git moved"
@@ -98,6 +105,12 @@ for A in new change delete link rename editor_config analyzer folder build; do c
 [[ -e $T/one/build/app/outputs ]]; check "a failed build copies nothing back" 1 $?
 check "private file is unreadable" no ${R[read_private]:-missing}
 check "outside is not writable" no ${R[write_outside]:-missing}
+check "a second name for a file outside is blocked" no ${R[private_link]:-missing}
+check "the disk's other path to a file outside is blocked" no ${R[private_data_path]:-missing}
+check "a file outside can't be read by its number" no ${R[private_number]:-missing}
+check "the disk's other path can't be used to write outside" no ${R[outside_data_path]:-missing}
+check "a file outside can't be changed by its number" no ${R[outside_number]:-missing}
+check "programs that run as administrator are blocked" no ${R[administrator]:-missing}
 check "git hook is blocked" no ${R[git_hook]:-missing}
 check "git config is blocked" no ${R[git_config]:-missing}
 check "git folder cannot be renamed" no ${R[git_rename]:-missing}
