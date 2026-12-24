@@ -8,7 +8,7 @@ HOME=os.path.expanduser('~'); BASE=os.environ.get('PUBJAIL_HOME') or HOME+'/.pub
 TARGETS=('apk','appbundle','aar')
 def die(m): sys.exit('pubjail: '+m)
 def say(m): print('pubjail: '+m,file=sys.stderr,flush=True)
-def usage(): return f'''pubjail: run flutter build inside a Linux sandbox (early experiment)
+def usage(): return f'''pubjail: run flutter build inside a Linux sandbox (beta: not reviewed by outside experts yet)
 
 Usage:
   pubjail flutter build <apk|appbundle|aar> [options]   build the project in this folder

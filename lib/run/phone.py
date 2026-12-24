@@ -144,7 +144,7 @@ def choose(want):
     if len(hits)>1: fail('more than one iPhone is connected ('+', '.join(p['udid'] for p in hits)+'); choose one with -d')
     if hits[0]['mode']!='enabled': fail('developer mode is off on this iPhone; turn it on under Settings, Privacy & Security')
     return hits[0]
-CODES=re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x08\x0b-\x1f\x7f-\x9f]')
+CODES=re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]')
 STAMP=re.compile(r'(?=(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{1,9}[+-]\d{4} [^\[\]]{1,200}\[[0-9:a-fA-Fx]+\]))')
 def pieces(text):
     cuts=[0]+[m.start() for m in STAMP.finditer(text) if m.start()]+[len(text)]
@@ -208,6 +208,7 @@ class Phone:
                     for text in pieces(CODES.sub('',line.decode('utf-8','replace')).rstrip()):
                         stamp=STAMP.match(text)
                         if stamp: text=text[stamp.end(1):].lstrip(' '); shown=text.startswith('flutter: ') and 'Dart VM service is listening on' not in text
+                        elif text: text='flutter: '+text
                         if shown and (text or not stamp): print(text,flush=True)
         except OSError: pass
 def dart(address,port,token,limit=15):

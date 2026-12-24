@@ -68,7 +68,7 @@ static void catch_crashes(void) {
   pthread_t t;
   if (mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &crashes) || mach_port_insert_right(mach_task_self(), crashes, crashes, MACH_MSG_TYPE_MAKE_SEND) || pthread_create(&t, 0, quiet, 0)) _exit(97);
   pthread_detach(t);
-  if (task_set_exception_ports(mach_task_self(), EXC_MASK_CRASH, crashes, EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES, THREAD_STATE_NONE)) _exit(97);
+  if (task_set_exception_ports(mach_task_self(), EXC_MASK_CRASH | EXC_MASK_GUARD | EXC_MASK_RESOURCE | EXC_MASK_CORPSE_NOTIFY, crashes, EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES, THREAD_STATE_NONE)) _exit(97);
 }
 __attribute__((constructor)) static void guard(void) {
   static unsigned char rules[1 << 20];

@@ -1,18 +1,30 @@
 # Changelog
 
-## 0.8.0 (unreleased)
-
-**iPhone simulator**
-
-- `pubjail flutter run` works on an iPhone simulator, with hot reload and hot restart. pubjail makes a new simulator for each run, puts all of it in a sandbox, and deletes it afterwards. Your Mac shows no crash window for anything in it, your app included.
+## Unreleased
 
 **Packages outside the project folder**
 
 - Projects that use packages next to them, such as `path: ../../packages/ui`, and pub workspaces now build, once you allow each folder with `pubjail allow-folder <path>`. The build stops and gives you the exact command. pubjail copies those folders like the project itself: hidden files stay hidden, hot reload picks up your edits, and your real files are never changed. On Linux this is new and untested.
 
+## 0.8.0 (2026-12-24)
+
+**iPhone simulator**
+
+- `pubjail flutter run` works on an iPhone simulator, with hot reload and hot restart. pubjail makes a new simulator for each run, puts all of it in a sandbox, and deletes it afterwards. Your Mac shows no crash window for anything in it, your app included.
+
 **Also**
 
+- pubjail is now a beta. The newest round of attack tests found nothing serious, but no outside expert has reviewed it yet.
+- Lines from your app or packages that start with `pubjail:` now get a label in front, so they don't look like messages from pubjail.
+- `pubjail clean` now also works after pubjail was killed. Before, you had to delete a lock folder first.
+- Fixed: `pubjail clean` could say that it deleted a build folder that macOS had refused to delete, and a package could lock files so that they couldn't be deleted.
 - Fixed: iPhone apps with Swift macros, such as `@Observable` or the ones in RevenueCat, didn't build.
+
+## 0.7.1 (2026-12-24)
+
+**Security fix for Macs.**
+
+- A program that a package started could keep running after you stopped a build with Ctrl-C, and `pubjail clean` didn't stop it either. It stayed inside the sandbox, without internet access, until the next build of that project or a restart. pubjail now finds and stops it. Linux was not affected.
 
 ## 0.7.0 (2026-12-24)
 

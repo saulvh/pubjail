@@ -10,7 +10,7 @@
 #include <sys/stat.h>
 #include <sys/xattr.h>
 #include <unistd.h>
-extern int __mac_syscall(const char *, int, void *);
+extern int __mac_syscall(const char *, int, void *), os_fault_with_payload(uint32_t, uint64_t, void *, uint32_t, const char *, uint64_t);
 static char here[2048];
 static char *at(const char *n) {
   static char b[8][3000];
@@ -37,6 +37,14 @@ int main(void) {
   close(f);
   clonefile(at("open"), at("clone"), 0);
   copyfile(at("open"), at("copy"), 0, COPYFILE_DATA);
+  char given[3000];
+  snprintf(given, sizeof given, "%s/../incoming/swap.app", getenv("SIMULATOR_SHARED_RESOURCES_DIRECTORY"));
+  fprintf(out, "read %d\n", !access(given, R_OK));
+  fprintf(out, "clone %d\n", !clonefile(given, at("whole"), 0));
+  struct stat now;
+  const char *data = getenv("SIMULATOR_SHARED_RESOURCES_DIRECTORY");
+  int seen = !stat(data, &now), lock = !chmod(data, now.st_mode & 07777) + !chflags(data, now.st_flags);
+  fprintf(out, "seen %d\nlock %d\n", seen, lock);
   struct { uint64_t pid; const char *name; uint64_t none; const char *title, *path; uint64_t rest[3], kind; } mark = {0, "", 0, "", "", {0}, 2};
   fprintf(out, "unmark %d\n", !__mac_syscall("Quarantine", 87, &mark));
   f = open(at("after"), O_WRONLY | O_CREAT, 0755);
@@ -46,5 +54,7 @@ int main(void) {
   fprintf(out, "swap %d\n", !rename(at("mac"), at("swap")) && !rename(at("mac.plist"), at("Info.plist")));
   fclose(out);
   sleep(2);
+  os_fault_with_payload(18, 7, "x", 1, "pubjail", 0);
+  sleep(8);
   abort();
 }

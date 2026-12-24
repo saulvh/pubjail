@@ -9,7 +9,7 @@ fi
 die() { print -u2 -r -- "pubjail: $1"; exit 1; }
 
 usage() {
-  print -r -- "pubjail: run flutter build inside the macOS sandbox (early experiment)
+  print -r -- "pubjail: run flutter build inside the macOS sandbox (beta: not reviewed by outside experts yet)
 
 Usage:
   pubjail flutter build <target> [options]   build the project in this folder
@@ -56,16 +56,21 @@ UT=$X/tmp; ST=$X/tmp; IPHONE=
 for_iphone() { IPHONE=1; ST=$(getconf DARWIN_USER_TEMP_DIR); ST=${ST%/}; ST=${ST:A}; UT=$ST/pubjail-${KEY[1,16]}; }
 [[ $COMMAND = build && ${3:-} = (ios|ipa|ios-framework) ]] && for_iphone
 
+began() { TZ=UTC LC_ALL=C /bin/ps -o lstart= -p $1 2>/dev/null; }
 if ! mkdir $STATE/lock 2>/dev/null; then
+  [[ -s $STATE/lock/pid ]] || sleep 1
   OLD=$(cat $STATE/lock/pid 2>/dev/null)
-  [[ -n $OLD ]] && kill -0 $OLD 2>/dev/null && die "another pubjail build is running (pid $OLD)"
-  die "a previous run was interrupted; delete $STATE/lock to continue"
+  [[ -n $OLD ]] && kill -0 $OLD 2>/dev/null && [[ ! -s $STATE/lock/began || "$(cat $STATE/lock/began)" = "$(began $OLD)" ]] && die "another pubjail build is running (pid $OLD)"
+  [[ $1 = clean ]] || die "a previous run was interrupted; run pubjail clean, then try again"
+  mv $STATE/lock $STATE/lock.$$ 2>/dev/null || die "another pubjail clean is running"
+  if [[ "$(cat $STATE/lock.$$/pid 2>/dev/null)" != $OLD ]]; then mv $STATE/lock.$$ $STATE/lock; die "another pubjail build is running"; fi
+  rm -rf "${STATE:?}/lock.$$"; mkdir $STATE/lock 2>/dev/null || die "another pubjail build is running"
 fi
-print $$ > $STATE/lock/pid
+began $$ > $STATE/lock/began; print $$ > $STATE/lock/pid
 
 clear_simulator() { [[ ! -f $STATE/simulator ]] || /usr/bin/python3 -I $ROOT/lib/run/simulator.py clear $STATE || die "an old simulator is still there"; }
 stop_leftovers() { /usr/bin/python3 -I $ROOT/lib/stop.py "$@"; }
-erase() { /usr/bin/sandbox-exec -D TARGET=$1 -f $ROOT/lib/clean.sb /bin/sh -c 'for i in 1 2 3 4 5 6 7 8 9 10; do /bin/rm -rf "$1" 2>/dev/null && exit; /bin/chmod -RN "$1" 2>/dev/null; /usr/bin/chflags -R nouchg,nouappnd "$1" 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /bin/chmod -R u+rwx "$1" 2>/dev/null; done; /bin/rm -rf "$1"' sh "${1:?}"; }
+erase() { /usr/bin/sandbox-exec -D TARGET=$1 -f $ROOT/lib/clean.sb /usr/bin/python3 -I $ROOT/lib/erase.py "${1:?}"; }
 
 if [[ $1 = clean ]]; then
   trap 'rm -rf "${STATE:?}/lock"' EXIT
@@ -73,11 +78,14 @@ if [[ $1 = clean ]]; then
   TARGET=$X; [[ ${2:-} = --all ]] && TARGET=$BASE/boxes
   SHARED=$(getconf DARWIN_USER_TEMP_DIR); SHARED=${SHARED:A}
   [[ -L $TARGET ]] && die "$TARGET is a symlink; delete it"
-  if [[ ${2:-} = --all ]]; then stop_leftovers $BASE/boxes/*(N/); else stop_leftovers $X; fi || die "a leftover build process is still running"
-  for D in $BASE/boxes/*(N:t); do
-    [[ ${2:-} = --all || $D = ${KEY[1,16]} ]] || continue
-    erase "${SHARED:?}/pubjail-${D:?}" || print -u2 -r -- "pubjail: macOS did not let $SHARED/pubjail-$D be deleted completely"
+  if [[ ${2:-} = --all ]]; then stop_leftovers $BASE/boxes/*(DN); else stop_leftovers $X; fi || die "a leftover build process is still running"
+  LEFT=()
+  for D in ${(u)$(print -rl -- $BASE/boxes/*(N:t); cat $BASE/left.txt 2>/dev/null)}; do
+    [[ $D =~ '^[0-9a-f]{16}$' ]] || continue
+    [[ ${2:-} = --all || $D = ${KEY[1,16]} ]] || { grep -qx $D $BASE/left.txt 2>/dev/null && LEFT+=$D; continue; }
+    erase "${SHARED:?}/pubjail-${D:?}" || { LEFT+=$D; print -u2 -r -- "pubjail: macOS did not let $SHARED/pubjail-$D be deleted completely"; }
   done
+  if (( $#LEFT )); then print -rl -- $LEFT > $BASE/left.txt; else rm -f $BASE/left.txt; fi
   [[ ${2:-} = --all ]] && rm -rf "${BASE:?}/store" "${BASE:?}/flutter-copies" "${BASE:?}/packages" "${BASE:?}/hidden"
   if [[ -e $TARGET || -L $TARGET ]]; then
     erase $TARGET || die "could not delete $TARGET"
@@ -88,7 +96,7 @@ if [[ $1 = clean ]]; then
   exit 0
 fi
 
-PROXY_PID=; KEYS=none; LISTED=; APP_PORT=; WATCHED=
+OPENED=; PROXY_PID=; KEYS=none; LISTED=; APP_PORT=; WATCHED=
 [[ $COMMAND = run ]] && . $ROOT/lib/run/run.zsh
 start_listing() {
   /usr/bin/python3 -I $ROOT/lib/changes.py before $P $STATE/before.json $TREE $OTHERS || die "could not list the project files"
@@ -106,7 +114,7 @@ refused() {
 cleanup() {
   trap '' INT TERM HUP
   [[ $COMMAND = run ]] && run_cleanup
-  [[ -d $X ]] && stop_leftovers $X
+  [[ -n $OPENED ]] && stop_leftovers $X
   [[ -n $PROXY_PID ]] && kill $PROXY_PID 2>/dev/null
   [[ -n $LISTED ]] && list_changes
   [[ -n $WATCHED ]] && /usr/bin/python3 -I $ROOT/lib/services.py after $STATE/services.json >&2
@@ -142,7 +150,7 @@ PLAN=(${(f)PLAN}); MAIN=$P; OTHERS=($PLAN[2,-1])
 if (( $#PLAN )); then TREE=$X/tree; P=$TREE$W; MAIN=$TREE$PLAN[1]; fi
 
 [[ -L $X ]] && die "$X is a symlink; delete it"
-mkdir -p $X
+OPENED=1; mkdir -p $X
 stop_leftovers $X || die "a leftover build process is still running"
 [[ -L $P ]] && die "$P is a symlink; delete it"
 [[ -L $X/flutter ]] && die "$X/flutter is a symlink; delete it"
