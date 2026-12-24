@@ -1,8 +1,8 @@
 class Pubjail < Formula
   desc "Run flutter build and flutter run inside the macOS sandbox"
   homepage "https://github.com/saulvh/pubjail"
-  url "https://github.com/saulvh/pubjail.git", tag: "v0.7.0", revision: "18114f2b726fb8d710fe5bc987a5b80b70dd14ee"
-  version "0.7.0"
+  url "https://github.com/saulvh/pubjail.git", tag: "v0.7.1", revision: "239639d263b3c218fdb90273e5bb718b18396773"
+  version "0.7.1"
   license "MIT"
   head "https://github.com/saulvh/pubjail.git", branch: "main"
 
