@@ -97,8 +97,10 @@ run_app() {
   APP_ID=$(jail $tools[1]/aapt2 dump packagename $apk 2>/dev/null) || die "could not read the app's id"
   if [[ ! $APP_ID =~ '^[A-Za-z][A-Za-z0-9_]*([.][A-Za-z][A-Za-z0-9_]*)+$' ]]; then APP_ID=; die "the built app has an invalid id"; fi
   jail /bin/cat $apk > $STATE/run.apk || die "could not read the built app"
+  local ours=1; /usr/bin/python3 -I $ROOT/lib/run/known.py $W $APP_ID || { ours=; print -u2 -r -- "pubjail: WARNING: the built app calls itself $APP_ID, and pubjail did not find that id in android/app/build.gradle. If you don't know it, a package may have changed it"; }
   print -u2 -r -- "pubjail: installing $APP_ID on $DEVICE"
   local out; out=$($ADB -s $DEVICE install -r -t $STATE/run.apk </dev/null 2>&1) || {
+    [[ -z $ours && $out = *INSTALL_FAILED_UPDATE_INCOMPATIBLE* ]] && die "another app with the id $APP_ID is already on $DEVICE, so nothing was installed"
     [[ $out = *INSTALL_FAILED_UPDATE_INCOMPATIBLE* ]] && die "$APP_ID is already on $DEVICE with a different signing key, usually from a normal flutter run. To replace it and delete its data there, run: $ADB -s $DEVICE uninstall $APP_ID"
     die "could not install the app: ${${${(f)out}[-1]}//[^[:print:]]/}"
   }

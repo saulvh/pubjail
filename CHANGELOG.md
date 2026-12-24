@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.0 (2026-12-23)
+
+**Security fixes.** Upgrade before you use `flutter run` on an iPhone again.
+
+- An app started on an iPhone could make Apple's signing tool change and sign other programs on your Mac. The signing tool can now write only to the app, and an app that points to programs elsewhere is refused.
+- If your `PATH` contains a relative folder such as `./node_modules/.bin`, a build could leave programs that pubjail then ran outside the sandbox. pubjail now uses only the system's own programs.
+- `pubjail clean` deletes files that a build locked in unusual ways.
+
+**GitHub Actions**
+
+- New action: `uses: saulvh/pubjail@v0.6.0` installs pubjail on GitHub's Ubuntu and Mac machines. The README shows how to build without keys and sign afterwards.
+- Text printed by a build, and file names chosen by a package, can't give commands to GitHub.
+- pubjail stops on GitHub when it finds an access token in `.git`, or a saved Google sign-in in the project.
+
+**Also**
+
+- On a Mac without Android Studio, pubjail uses the Java in `JAVA_HOME`.
+- Downloads are tried again when a site says that it is busy.
+- A Homebrew git with its own settings file no longer breaks builds.
+- A hidden file can't be read under a second name (a hard link) in your project.
+- The editor-plugin warning understands more ways to write `analysis_options.yaml`, and says when it can't check a file.
+- Android `flutter run` warns you when it doesn't find the app's id in your Gradle file.
+
 ## 0.5.0 (2026-12-23)
 
 **Linux**

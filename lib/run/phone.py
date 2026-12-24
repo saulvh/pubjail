@@ -42,6 +42,8 @@ def profile(bundle,udid):
             rank=(pattern==bundle,d['ExpirationDate'])
             if best is None or rank>best[0]: best=(rank,p,keys[0],prefix,e.get('com.apple.developer.team-identifier',prefix))
     return best and best[1:]
+ONLY='(version 1)(allow default)(deny file-write* file-link)(allow file-write* (subpath (param "APP")) (literal "/dev/null"))'
+def codesign(app,*c): return run('/usr/bin/sandbox-exec','-D','APP='+os.path.realpath(app),'-p',ONLY,'/usr/bin/codesign','--force','--timestamp=none','--generate-entitlement-der',*c,text=True)
 def sign(app,bundle,udid):
     found=profile(bundle,udid)
     if not found: fail(f'no signing profile on this Mac covers {bundle} on this iPhone. Run the app once from Xcode or with a normal flutter run, so that Xcode makes one')
@@ -51,12 +53,12 @@ def sign(app,bundle,udid):
     d=tempfile.mkdtemp(); rights=os.path.join(d,'rights.plist')
     try:
         with open(rights,'wb') as f: plistlib.dump({'application-identifier':f'{prefix}.{bundle}','com.apple.developer.team-identifier':team,'get-task-allow':True,'keychain-access-groups':[f'{prefix}.{bundle}']},f)
-        inner=sorted((os.path.join(p,n) for p,ds,fs in os.walk(app) for n in ds+fs if n.endswith(('.framework','.dylib','.bundle'))),key=lambda x:-x.count('/'))
+        inner=sorted((os.path.join(p,n) for p,ds,fs in os.walk(app) for n in [x for x in ds if x.endswith(('.framework','.bundle'))]+[x for x in fs if x.endswith('.dylib')]),key=lambda x:-x.count('/'))
         for p in inner:
             if p.endswith('.bundle') and not os.path.exists(os.path.join(p,'Info.plist')): continue
-            r=run('/usr/bin/codesign','--force','--sign',key,'--timestamp=none','--generate-entitlement-der',*(['--identifier',bundle+'.'+re.sub('[^A-Za-z0-9]+','-',os.path.basename(p))] if p.endswith('.dylib') else []),p,text=True)
+            r=codesign(app,'--sign',key,*(['--identifier',bundle+'.'+re.sub('[^A-Za-z0-9]+','-',os.path.basename(p))] if p.endswith('.dylib') else []),p)
             if r.returncode and not p.endswith('.bundle'): fail('could not sign the app: '+r.stderr.strip().split('\n')[-1][-200:])
-        r=run('/usr/bin/codesign','--force','--sign',key,'--timestamp=none','--generate-entitlement-der','--entitlements',rights,app,text=True)
+        r=codesign(app,'--sign',key,'--entitlements',rights,app)
         if r.returncode: fail('could not sign the app: '+r.stderr.strip().split('\n')[-1][-200:])
     finally: shutil.rmtree(d)
 def tool(*c): return run('/usr/bin/xcrun',*c,text=True).stdout.strip()
@@ -109,6 +111,16 @@ def ios(p):
         if not 0<n<20: return False
         parts=[struct.unpack('>5I',f.read(20))[2] for _ in range(n)]
         return all(one(x) for x in parts)
+def settle(p,name):
+    try:
+        with open(p,'rb') as f: i=plistlib.load(f)
+        if not isinstance(i,dict): raise ValueError
+    except Exception: fail(f'the built app contains a settings file that could not be read ({name}), so it was not installed')
+    for k,v in list(i.items()):
+        if k.startswith('CFBundleExecutable') and (not isinstance(v,str) or '/' in v or v in ('','.','..') or not v.isprintable()): fail(f'the built app contains a settings file ({name}) that points to a program somewhere else, so it was not installed')
+        if k=='CFBundleResourceSpecification': del i[k]
+    os.chmod(p,0o644)
+    with open(p,'wb') as f: plistlib.dump(i,f,fmt=plistlib.FMT_BINARY)
 def check(app,project):
     if os.path.islink(app): fail('the built app is a link, so it was not installed')
     for d,ds,fs in os.walk(app):
@@ -117,6 +129,8 @@ def check(app,project):
             if not (stat.S_ISDIR(m.st_mode) or stat.S_ISREG(m.st_mode) and m.st_nlink==1): fail('the built app contains a link or a special file, so it was not installed')
             if not n.isprintable(): fail('the built app contains a file with control codes in its name, so it was not installed')
             if stat.S_ISREG(m.st_mode) and not ios(os.path.join(d,n)): fail(f'the built app contains {n}, a program that is not for iPhone, so it was not installed')
+            c=n.casefold()
+            if c.startswith('info') and c.endswith('.plist') and stat.S_ISREG(m.st_mode): settle(os.path.join(d,n),n)
     try:
         with open(os.path.join(app,'Info.plist'),'rb') as f: i=plistlib.load(f)
         bundle,program=i['CFBundleIdentifier'],i['CFBundleExecutable']

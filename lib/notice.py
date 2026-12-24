@@ -1,7 +1,7 @@
 import fnmatch,json,os,re,stat,subprocess,sys,urllib.parse
 project=sys.argv[1]; rules=sys.argv[2] if len(sys.argv)>2 else None
 SKIP={'.git','build','.dart_tool','Pods','.symlinks','node_modules','.gradle','ephemeral'}
-SECRET=('.env','.env.*','key.properties','*.jks','*.keystore','*.p12','*.p8','*.pem','*.mobileprovision','*service-account*.json','*service_account*.json','.netrc','.npmrc','id_rsa','id_ed25519')
+SECRET=('.env','.env.*','key.properties','*.jks','*.keystore','*.p12','*.p8','*.pem','*.mobileprovision','gha-creds-*.json','*service-account*.json','*service_account*.json','.netrc','.npmrc','id_rsa','id_ed25519')
 SAMPLE=('*.example','*.sample','*.template','*.dist')
 def like(name,patterns): return any(fnmatch.fnmatchcase(name.lower(),p) for p in patterns)
 def lines(p):
@@ -11,6 +11,7 @@ def lines(p):
 def show(names):
     names=[n if n.isprintable() else ascii(n) for n in sorted(names)]
     return ', '.join(names[:5])+(f' and {len(names)-5} more' if len(names)>5 else '')
+unclear=set()
 def options(path,packages,seen):
     if path in seen or len(seen)>50: return set()
     seen.add(path); found=set(); keys=[]
@@ -18,6 +19,7 @@ def options(path,packages,seen):
         text=re.sub(r'(^|\s)#.*','',raw).rstrip()
         if not text.strip(): continue
         depth=len(text)-len(text.lstrip()); text=text.strip()
+        if re.match(r'[{?&*!%]|<<|---\s*\S|"[^"]*\\',text) or re.match(r'''["']?(analyzer|plugins|include)["']?\s*:\s*([&*!|>]|\{.*[\\{]|\{[^}]*$)|["']?analyzer["']?\s*:\s*\S''',text): unclear.add(os.path.basename(path) if path.startswith(project+'/') else path)
         while keys and (keys[-1][0]>depth or keys[-1][0]==depth and not text.startswith('- ')): keys.pop()
         where=[k for _,k in keys]; item=text[2:].strip() if text.startswith('- ') else None
         key,_,value=text.partition(':'); key=key.strip('\'"'); value=value.strip()
@@ -25,6 +27,7 @@ def options(path,packages,seen):
             if where==['analyzer','plugins']: found.add(item.partition(':')[0].strip('\'" '))
             if where==['include']: found|=include(item,path,packages,seen)
             continue
+        if where==['include']: found|=include(text,path,packages,seen); continue
         if where in (['plugins'],['analyzer','plugins']) and key!='path': found.add(key)
         if not where and key=='include' and value: 
             for v in value.strip('[]').split(','): found|=include(v.strip(),path,packages,seen)
@@ -64,19 +67,51 @@ for d,ds,fs in os.walk(project):
     ds[:]=keep
 for p in patterns:
     if not any(fnmatch.fnmatchcase(r,p) or fnmatch.fnmatchcase(os.path.basename(r),p) for r in hidden): print(f'pubjail: WARNING: nothing matches {p!r} in .pubjailhide')
+def files(p):
+    if not os.path.isdir(p): return [p]
+    return [os.path.join(d,f) for d,_,fs in os.walk(p) for f in fs]
+def number(p):
+    try: s=os.lstat(p)
+    except OSError: return None
+    return (s.st_dev,s.st_ino) if stat.S_ISREG(s.st_mode) and s.st_nlink>1 else None
+twice={number(f) for h in hidden for f in files(os.path.join(project,h))}-{None}; stuck=[]
+if twice:
+    known=set(hidden)
+    for f in files(project):
+        r=os.path.relpath(f,project)
+        if number(f) in twice and not any(r==h or r.startswith(h+'/') for h in known): (stuck if r.startswith('.git/') else hidden).append(r)
+if stuck: print(f'pubjail: WARNING: these hidden files have a second name (a hard link) in your .git folder, and package code may read them there: {show(stuck)}')
+ADDRESS=re.compile(r'://[^/\s:@]*:[^/\s@]+@|https?://[^/\s@:]{20,}@')
+def saved_in(path):
+    r=subprocess.run(['/usr/bin/git','config','--file',path,'--no-includes','--list','-z'],capture_output=True,text=True,errors='replace')
+    if r.returncode: return bool(re.search(r'(?i)extraheader|password=',' '.join(lines(path))))
+    for item in r.stdout.split('\0'):
+        key,_,value=item.partition('\n'); key=key.lower()
+        if key.startswith('http.') and key.endswith('extraheader') and value or key.startswith('credential.') and 'password=' in value.lower(): return True
+    return False
+def tokens():
+    base=os.path.join(project,'.git'); found=[]
+    if os.path.islink(base) or not os.path.isdir(base): return found
+    for d,ds,fs in os.walk(base):
+        top='HEAD' in fs or d==base
+        ds[:]=[n for n in ds if not (top and n in ('objects','refs','logs','hooks')) and not os.path.islink(os.path.join(d,n))]
+        for n in fs:
+            p=os.path.join(d,n)
+            try: s=os.lstat(p)
+            except OSError: continue
+            if not stat.S_ISREG(s.st_mode): continue
+            if n in ('config','config.worktree') and saved_in(p) or (top or n.startswith('config') or 'credentials' in n) and s.st_size<=1<<20 and ADDRESS.search('\n'.join(lines(p))): found.append(os.path.relpath(p,project))
+    return found
+GITHUB=os.environ.get('GITHUB_ACTIONS')=='true'
+if token:=tokens():
+    print(f'pubjail: WARNING: a password or access token is saved in {show(token)}, and package code can read it')
+    if GITHUB: sys.exit('pubjail: stopped before the build. Set persist-credentials: false in your checkout step, or use actions/checkout v6 or newer')
+if GITHUB and (google:=[n for n in secret if like(os.path.basename(n),('gha-creds-*.json',))]): sys.exit(f'pubjail: stopped before the build, because package code could read the Google sign-in saved in {show(google)}. Run that sign-in step after the build')
 if secret: print(f'pubjail: package code can read these secret files in your project: {show(secret)}. To hide one, add it to .pubjailhide')
 if hidden and os.path.lexists(os.path.join(project,'.git')):
     saved=[n for c in (['log','--all','--format=','--name-only','-z','--relative'],['ls-files','-z']) for n in subprocess.run(['/usr/bin/git','-c','core.fsmonitor=false','-C',project,*c,'--',*[':(literal)'+h for h in hidden]],capture_output=True,text=True,errors='replace').stdout.replace('\n','').split('\0') if n]
     if saved: print(f'pubjail: WARNING: package code can still read these hidden files in your .git folder: {show(set(saved))}')
-def files(p):
-    if not os.path.isdir(p): return [p]
-    return [os.path.join(d,f) for d,_,fs in os.walk(p) for f in fs]
-def linked(p):
-    try: s=os.lstat(p)
-    except OSError: return False
-    return stat.S_ISREG(s.st_mode) and s.st_nlink>1
-twice={os.path.relpath(f,project) for h in hidden for f in files(os.path.join(project,h)) if linked(f)}
-if twice and sys.platform=='darwin': print(f'pubjail: WARNING: these hidden files have a second name (a hard link), and package code can still read them there: {show(twice)}')
+if unclear: print(f'pubjail: WARNING: could not check these files for packages that your editor would run outside pubjail: {show(unclear)}')
 if plugins: print(f'pubjail: WARNING: your editor runs these packages outside pubjail, because analysis_options.yaml names them: {show(plugins)}')
 if rules:
     with open(rules,'w') as f: json.dump(hidden,f)

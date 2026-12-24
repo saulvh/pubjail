@@ -6,7 +6,14 @@ ENDS=('.dart','.code-workspace','.iml')
 FOLDER=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
 libc=ctypes.CDLL(None,use_errno=True)
 MAC=sys.platform=='darwin'
+if MAC: libc.flistxattr.restype=ctypes.c_ssize_t; libc.flistxattr.argtypes=[ctypes.c_int,ctypes.c_char_p,ctypes.c_size_t,ctypes.c_int]; libc.fremovexattr.argtypes=[ctypes.c_int,ctypes.c_char_p,ctypes.c_int]
 class Refused(Exception): pass
+def strip(fd):
+    n=libc.flistxattr(fd,None,0,0)
+    if n<=0: return
+    names=ctypes.create_string_buffer(n); n=libc.flistxattr(fd,names,n,0)
+    for name in names.raw[:max(n,0)].split(b'\0'):
+        if name and not name.startswith(b'com.apple.cs.'): libc.fremovexattr(fd,name,0)
 def plain(n): return ''.join(c for c in unicodedata.normalize('NFKD',n).casefold() if unicodedata.category(c)!='Cf')
 def check(n):
     p=plain(n)
@@ -41,7 +48,7 @@ def take(src,dst,name,to,inside,count):
                 b=os.open(to,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=dst)
                 with os.fdopen(os.dup(a),'rb') as r,os.fdopen(b,'wb') as w: shutil.copyfileobj(r,w,1<<20)
             b=os.open(to,os.O_RDONLY|os.O_NOFOLLOW,dir_fd=dst)
-            try: MAC and libc.fchflags(b,0); os.fchmod(b,s.st_mode&0o755|0o600)
+            try: MAC and (libc.fchflags(b,0),strip(b)); os.fchmod(b,s.st_mode&0o755|0o600)
             finally: os.close(b)
         finally: os.close(a)
     elif stat.S_ISLNK(s.st_mode):
@@ -84,7 +91,7 @@ for w in wanted:
             part='pubjail-partial'; wipe(b,part)
             try: take(a,b,found[-1],part,[],[0]); wipe(b,found[-1]); os.rename(part,found[-1],src_dir_fd=b,dst_dir_fd=b)
             finally: wipe(b,part)
-            print(f'pubjail: copied {rel if rel.isprintable() else ascii(rel)} into your project')
+            print(f'pubjail: copied {(rel if rel.isprintable() else ascii(rel)).replace("##[","# #[")} into your project')
         except (Refused,OSError,RecursionError) as e:
             failed=1; print(f'pubjail: WARNING: did not copy {rel!r}: {e}. It is still in {base}/boxes/{box}/project',file=sys.stderr)
         finally:

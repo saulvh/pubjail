@@ -1,8 +1,11 @@
 #!/bin/zsh -f
 setopt no_unset pipe_fail
 
-VERSION=0.5.0
+VERSION=0.6.0
 ROOT=${0:A:h:h}
+if [[ ${GITHUB_ACTIONS:-} = true && -z ${PUBJAIL_FILTERED:-} ]]; then
+  PUBJAIL_FILTERED=1 exec /usr/bin/python3 -I $ROOT/lib/screen.py whole /bin/zsh -f $ROOT/bin/pubjail "$@"
+fi
 die() { print -u2 -r -- "pubjail: $1"; exit 1; }
 
 usage() {
@@ -33,9 +36,15 @@ esac
 [[ $* = ("clean --all"|doctor) || -f pubspec.yaml ]] || die "run this from a Flutter project folder (no pubspec.yaml here)"
 
 W=$(pwd -P); COMMAND=${2:-}
+FLUTTER=$(whence -p flutter) && FLUTTER=${FLUTTER:A}; RUSTUP=$(whence -p rustup) && RUSTUP=${RUSTUP:A} || RUSTUP=$HOME/.cargo/bin/rustup
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
 SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}; SDK=${SDK:A}
 STUDIO_JAVA="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+if [[ ! -x $STUDIO_JAVA/bin/java && -x ${JAVA_HOME:-}/bin/javac ]]; then STUDIO_JAVA=${JAVA_HOME:A}; fi
 BASE=${PUBJAIL_HOME:-$HOME/.pubjail}
+for D in $STUDIO_JAVA $SDK; do
+  [[ $D != / && $W/ != $D/* && ${HOME:A}/ != $D/* && ${BASE:A}/ != $D/* ]] || die "$D contains your own files, so it cannot be opened to a build"
+done
 if [[ $1 = doctor ]]; then . $ROOT/lib/doctor.zsh; fi
 mkdir -p $BASE/state || die "cannot create $BASE"
 BASE=${BASE:A}; STATE=$BASE/state
@@ -53,7 +62,7 @@ fi
 print $$ > $STATE/lock/pid
 
 stop_leftovers() { /usr/bin/python3 -I $ROOT/lib/stop.py "$@"; }
-erase() { /usr/bin/sandbox-exec -D TARGET=$1 -f $ROOT/lib/clean.sb /bin/sh -c 'for i in 1 2 3 4 5 6 7 8 9 10; do /bin/rm -rf "$1" 2>/dev/null && exit; /usr/bin/chflags -R nouchg "$1" 2>/dev/null; /bin/chmod -R u+rwx "$1" 2>/dev/null; done; /bin/rm -rf "$1"' sh "${1:?}"; }
+erase() { /usr/bin/sandbox-exec -D TARGET=$1 -f $ROOT/lib/clean.sb /bin/sh -c 'for i in 1 2 3 4 5 6 7 8 9 10; do /bin/rm -rf "$1" 2>/dev/null && exit; /bin/chmod -RN "$1" 2>/dev/null; /usr/bin/chflags -R nouchg,nouappnd "$1" 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /bin/chmod -R u+rwx "$1" 2>/dev/null; done; /bin/rm -rf "$1"' sh "${1:?}"; }
 
 if [[ $1 = clean ]]; then
   trap 'rm -rf "${STATE:?}/lock"' EXIT
@@ -62,7 +71,8 @@ if [[ $1 = clean ]]; then
   [[ -L $TARGET ]] && die "$TARGET is a symlink; delete it"
   if [[ ${2:-} = --all ]]; then stop_leftovers $BASE/boxes/*(N/); else stop_leftovers $X; fi || die "a leftover build process is still running"
   for D in $BASE/boxes/*(N:t); do
-    [[ ${2:-} = --all || $D = ${KEY[1,16]} ]] && erase "${SHARED:?}/pubjail-${D:?}" || print -u2 -r -- "pubjail: macOS did not let $SHARED/pubjail-$D be deleted completely"
+    [[ ${2:-} = --all || $D = ${KEY[1,16]} ]] || continue
+    erase "${SHARED:?}/pubjail-${D:?}" || print -u2 -r -- "pubjail: macOS did not let $SHARED/pubjail-$D be deleted completely"
   done
   [[ ${2:-} = --all ]] && rm -rf "${BASE:?}/store" "${BASE:?}/flutter-copies" "${BASE:?}/packages" "${BASE:?}/hidden"
   if [[ -e $TARGET || -L $TARGET ]]; then
@@ -123,8 +133,8 @@ mkdir -p $X
 stop_leftovers $X || die "a leftover build process is still running"
 [[ -L $P ]] && die "$P is a symlink; delete it"
 [[ -L $X/flutter ]] && die "$X/flutter is a symlink; delete it"
-FLUTTER=$(whence -p flutter) || die "flutter is not on PATH"
-FLUTTER=${FLUTTER:A:h:h}
+[[ -n $FLUTTER ]] || die "flutter is not on PATH"
+FLUTTER=${FLUTTER:h:h}
 [[ -d $FLUTTER/packages/flutter_tools ]] || die "flutter on your PATH is not inside a Flutter folder; run pubjail doctor"
 DART=$FLUTTER/bin/cache/dart-sdk
 KIND=android; [[ -n $IPHONE ]] && KIND=ios
@@ -172,12 +182,12 @@ E=(
   CP_HOME_DIR=$X/pods-home CP_CACHE_DIR=$X/pods-cache COCOAPODS_DISABLE_STATS=1
   SWIFTPM_MODULECACHE_OVERRIDE=$X/modcache CLANG_MODULE_CACHE_PATH=$X/modcache
   SWIFTPM_DISABLE_SANDBOX=1 SWIFT_BUILD_USE_SANDBOX=0
-  FLUTTER_SUPPRESS_ANALYTICS=true GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 RUSTUP_USE_CURL=1 RUSTUP_AUTO_SELF_UPDATE=disable CARGO_HTTP_CAINFO=/etc/ssl/cert.pem GIT_SSL_CAINFO=/etc/ssl/cert.pem CURL_CA_BUNDLE=/etc/ssl/cert.pem GIT_ALLOW_PROTOCOL=https:file xcrun_nocache=1
+  FLUTTER_SUPPRESS_ANALYTICS=true GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 RUSTUP_USE_CURL=1 RUSTUP_AUTO_SELF_UPDATE=disable CARGO_HTTP_CAINFO=/etc/ssl/cert.pem GIT_SSL_CAINFO=/etc/ssl/cert.pem CURL_CA_BUNDLE=/etc/ssl/cert.pem GIT_ALLOW_PROTOCOL=https:file xcrun_nocache=1
   https_proxy=$PROXY http_proxy=$PROXY HTTPS_PROXY=$PROXY HTTP_PROXY=$PROXY NO_PROXY=
 )
 CUT=(); [[ -n $IPHONE ]] || CUT=($PYTHON -I $ROOT/lib/cutoff.py)
 sandbox() {
-  SANDBOX=(/usr/bin/env -i "${E[@]}" "$@" $CUT /usr/bin/sandbox-exec -D W=$W -D X=$X -D SDK=$SDK -D SHIM=$ROOT/lib/shims -D DEV=$DEV -D UT=$UT -D ST=$ST -D RUN=$ROOT/lib/run ${IPHONE:+-D} ${IPHONE:+IPHONE=1} ${APP_PORT:+-D} ${APP_PORT:+APP=$APP_PORT} -D PROXY=$PORT -f $STATE/sandbox.sb)
+  SANDBOX=(/usr/bin/env -i "${E[@]}" "$@" $CUT /usr/bin/sandbox-exec -D W=$W -D X=$X -D SDK=$SDK -D SHIM=$ROOT/lib/shims -D DEV=$DEV -D UT=$UT -D ST=$ST -D RUN=$ROOT/lib/run -D JAVA=$STUDIO_JAVA ${IPHONE:+-D} ${IPHONE:+IPHONE=1} ${APP_PORT:+-D} ${APP_PORT:+APP=$APP_PORT} -D PROXY=$PORT -f $STATE/sandbox.sb)
 }
 jail() { sandbox PATH=/usr/bin:/bin; ${SANDBOX[@]} "$@"; }
 fetch() {
@@ -206,7 +216,6 @@ org.gradle.jvmargs=--add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.
 PROPS
 jail /bin/sh -c 'rm -rf "$1" && mkdir -p "$1" && cat > "$1/pubjail.gradle"' sh $X/gradle/init.d < $ROOT/lib/mirror.gradle || die "could not write Gradle settings"
 
-RUSTUP=$(whence -p rustup) || RUSTUP=$HOME/.cargo/bin/rustup
 if [[ -f $RUSTUP ]]; then
   jail /bin/sh -c 'mkdir -p "$1" && cd "$1" && rm -f rustup cargo rustc && cat > rustup && chmod 755 rustup && ln -s rustup cargo && ln -s rustup rustc' sh $X/home/.cargo/bin < $RUSTUP || die "could not set up rustup"
 fi

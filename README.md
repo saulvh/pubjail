@@ -81,7 +81,7 @@ $ pubjail flutter build apk
 
 `pubjail flutter run` builds the app inside the sandbox, installs it on an Android device or a real iPhone, and keeps hot reload (`r`) and hot restart (`R`) working. Hot reload stays inside the sandbox too, because Flutter runs packages' build hooks on your Mac when you reload.
 
-- **iPhone, over Wi-Fi too:** the app is built unsigned inside the sandbox. pubjail then signs, installs and starts it from outside, so package code never gets near your signing keys. It only installs an app whose id is in your Xcode project, so a bad package can't replace another of your apps.
+- **iPhone, over Wi-Fi too:** the app is built unsigned inside the sandbox. pubjail then checks, signs, installs and starts it from outside, so package code can't use your signing keys. The signing tool itself can write only to the app. It only installs an app whose id is in your Xcode project, so a bad package can't replace another of your apps. On Android, pubjail warns you when it doesn't find the app's id in your Gradle file.
 - **Before the first iPhone run,** run the app once from Xcode, so that Xcode makes a signing profile for it. Features that need extra permissions from Apple, such as push notifications, and app extensions are left out of the test app.
 - **iPhone speed:** without the system files that Xcode saves for your iPhone's iOS version, the app runs slower than usual. pubjail tells you when they are missing.
 - **No iPhone simulator.** An app there can read and change files on your Mac, so running it would undo the sandbox.
@@ -122,7 +122,7 @@ Package code can't read those files, and they aren't copied into the build. Fold
 - **Files the build needs can't be hidden**, such as an `.env` that your app loads or the key that signs a release.
 - **Old copies in your project:** when you hide anything, pubjail also blocks your real project's `build`, `.dart_tool`, `android/.gradle`, `android/app/.cxx` and `ios/Pods` folders, because they can hold copies.
 - **Old copies in the build folder:** when you hide another file, the next build starts from a new build folder. During an earlier iPhone build, a bad package could still have left a copy among Xcode's own temporary files, which pubjail doesn't delete.
-- **Copies in `.git` and hard links are not hidden.** pubjail warns you when there are any.
+- **Copies in `.git` are not hidden.** pubjail warns you when there are any. A second name (a hard link) elsewhere in your project is hidden too.
 - **During `flutter run`:** a file you create while it is open is only hidden from the next start.
 
 ## Linux
@@ -147,7 +147,7 @@ You also need Flutter from its own folder (not snap), the Android SDK and Java, 
 |---|---|---|
 | Your private files and other projects | blocked | not there at all: the build only sees system files, the Android SDK, Java and its own folder |
 | Your project | can be read, except hidden files | only the private copy and your `.git` folder |
-| Hidden files | blocked, but a second name (a hard link) still works | never copied in, also not under a second name. Copies in `.git` can still be read |
+| Hidden files | blocked, also under a second name (a hard link). Copies in `.git` can still be read | never copied in, also not under a second name. Copies in `.git` can still be read |
 | Network | only the download proxy | only the download proxy, and nothing on your own computer |
 | Your other programs | blocked, but their names can be seen | can't be seen |
 | Background services | Android: blocked. iPhone: warning | can't be reached |
@@ -155,6 +155,46 @@ You also need Flutter from its own folder (not snap), the Android SDK and Java, 
 | `flutter run`, iPhone builds, Rust packages | yes | not yet |
 
 On both, a build can upload anything it can read to an allowed site, and pubjail doesn't check what the finished app does. On Linux, a flaw in the Linux kernel could let a package out. pubjail turns off the kernel features that such attacks often use.
+
+## GitHub Actions
+
+Build machines often hold release keys and passwords. The action installs pubjail on GitHub's Ubuntu machines (Android) and Mac machines (Android and iPhone). Build without any keys first, then sign in a later step that runs no package code:
+
+```yaml
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: saulvh/pubjail@v0.6.0
+      # Install Flutter here, the way you do now.
+      - run: pubjail flutter build appbundle
+      - name: Sign
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          jarsigner -keystore "$RUNNER_TEMP/release.jks" -storepass:env PASSWORD build/app/outputs/bundle/release/app-release.aab upload
+```
+
+`upload` is the name of the key inside the keystore. In `android/app/build.gradle.kts`, delete the `signingConfig` line of the release build, so that the build leaves the app unsigned. For more safety, write the full commit id of a release instead of `v0.6.0`, because a tag can be moved.
+
+**What it protects during the build**
+- Keys and passwords in the environment, in the home folder and in the runner's temporary folder can't be read.
+- A build can't become administrator, or add variables and programs to later steps. Text that it prints can't give GitHub commands.
+- If pubjail finds an access token in `.git`, or a sign-in file from Google's `auth` action, it stops before the build.
+
+**What it doesn't protect**
+- **Other steps.** `flutter pub get`, `flutter test`, `dart run` or Gradle without pubjail run package code with everything that step can reach. After a build, treat the project folder as changed by packages, and don't run its code in the step that has your keys.
+- **Files in the project folder.** A build can read them, so don't keep keys there. On GitHub, use secrets. Some sign-in actions also write a key file there, so run them after the build.
+- **A second build in the same job, on Linux.** It uses the Flutter copy that the first build could change. Run `pubjail clean` in between if the two builds use different packages.
+- **iPhone builds have one gap.** As on your own Mac, they can affect some background services. pubjail warns you when one was switched on or off.
+- **The app itself.** A bad package can still put bad code in your app, and you would sign it.
 
 ## When a build fails
 
@@ -233,14 +273,15 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **Time:** in a test with new Android apps, the first build took 208 s before downloads were shared, and 108 s once another project had fetched the same files. Repeat builds of a small app took about 40 s.
 - **`pubjail flutter run`** was tested on one Android emulator with new apps. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
 - **`pubjail flutter run` on an iPhone** was tested on one iPhone 15 Pro with iOS 27.2.1, over Wi-Fi, with one new app. Install, logs, an edit with hot reload, hot restart and quit worked. The start took about 80 s.
+- **GitHub Actions:** on every push, the action builds an app with planted code that looks for a dummy key, on Ubuntu (Android) and Mac (Android and iPhone). The signing example above is tested on Ubuntu.
 - **Linux:** GitHub's Ubuntu 24.04 machines run 82 checks and build a new Flutter 3.44.0 app on every push. No other Linux version was tested.
-- **`make test`** on a Mac runs 308 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
+- **`make test`** on a Mac runs 340 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
 
 **What a bad package can still do**
 
-- Run through your editor, without any build. The Dart analyzer in VS Code and other editors runs outside pubjail. It loads the plugins named in your `analysis_options.yaml`, so a bad package named there can run code as soon as the project is open. pubjail warns you before each build, and in `pubjail doctor`, when it finds one. In a test, a dependency that wasn't named there was not loaded.
+- Run through your editor, without any build. The Dart analyzer in VS Code and other editors runs outside pubjail. It loads the plugins named in your `analysis_options.yaml`, so a bad package named there can run code as soon as the project is open. pubjail warns you before each build, and in `pubjail doctor`, when it finds one or can't check the file. In a test, a dependency that wasn't named there was not loaded.
 - Upload anything it can read to an allowed site such as `github.com`. That includes signing keys and `.env` files inside your project, unless you hide them.
 - Hide code in the finished app. pubjail doesn't check what the app does when you open it.
 - During iPhone builds, affect some of your Mac's background services. pubjail warns you when one was switched on or off during the build. Android builds are cut off from them.
@@ -266,7 +307,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - Builds started by pubjail 0.1.0 wrote into your project. pubjail stops once and tells you what to delete if it finds those files.
 - A file stays in the shared downloads (up to 10 GB) even if its site later removes it. `pubjail clean --all` empties them. A build can also tell from the speed of a download whether another project already fetched it.
 - The XCSSET test copies the steps above, not the whole malware. Its password theft and other parts were not tested.
-- Five rounds of attack tests were run, and every one found something serious, so other ways out may exist. No outside expert has reviewed the rules yet. Use the newest version: a bad package could get out of 0.1.0 and 0.2.0 completely, and out of 0.4.0 during `flutter run` on an iPhone.
+- Six rounds of attack tests were run, and every one found something serious, so other ways out may exist. No outside expert has reviewed the rules yet. Use the newest version: a bad package could get out of 0.1.0 and 0.2.0 completely, and out of 0.4.0 during `flutter run` on an iPhone. In 0.4.1 and 0.5.0, an app started on an iPhone could still make pubjail damage other programs on your Mac.
 - A new Xcode version may use new temporary file names, which would make iPhone builds fail until the rules are updated.
 - Signing for the App Store, a physical Android phone and Intel Macs are untested. On an iPhone, flavors and apps with extensions are untested, and so is the faster start with Xcode's saved system files.
 - Apple has deprecated `sandbox-exec`, which pubjail depends on.
@@ -295,6 +336,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 | [`lib/cutoff.py`](lib/cutoff.py), [`lib/services.py`](lib/services.py) | cut Android builds off from background services, and watch those services during iPhone builds |
 | [`lib/screen.py`](lib/screen.py) | keeps the build away from your terminal |
 | [`lib/stop.py`](lib/stop.py), [`lib/clean.sb`](lib/clean.sb) | stop leftover processes and delete build folders safely |
+| [`action.yml`](action.yml) | installs pubjail in GitHub Actions |
 | [`Formula`](Formula) | the Homebrew formula |
 | [`test`](test), [`example`](example) | the checks and the demo |
 

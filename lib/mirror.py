@@ -1,4 +1,4 @@
-import hashlib,http.client,os,re,ssl,tempfile,threading
+import hashlib,http.client,os,random,re,ssl,tempfile,threading,time
 from urllib.parse import urlsplit
 NAME='mirror.pubjail.invalid'
 SOURCES={'repo.maven.apache.org':'/maven2/','dl.google.com':'/dl/android/maven2/','maven.google.com':'/','plugins.gradle.org':'/m2/','storage.googleapis.com':'/download.flutter.io/','services.gradle.org':'/distributions/'}
@@ -6,6 +6,7 @@ REDIRECTS={'repo.maven.apache.org','dl.google.com','maven.google.com','plugins.g
 KEEP=('.jar','.aar','.pom','.module','.klib','.zip')
 MAX_FILE=1<<30
 MAX_STORE=10<<30
+WAITS=(1,2,4,7,10)
 PATH=re.compile(r'/(?:[A-Za-z0-9._+~@=/-]|%2[Bb])+')
 class Mirror:
     def __init__(self,store,allowed,log,connect=None):
@@ -50,6 +51,12 @@ class Mirror:
                 host=u.netloc
             path=u.path+('?'+u.query if u.query else '')
         raise OSError('too many redirects')
+    def patient(self,method,host,path):
+        for wait in WAITS:
+            final,c,r=self.fetch(method,host,path)
+            if r.status not in (429,503): return final,c,r
+            r.read(); self.release(final,c,r); self.log.write(f'BUSY {r.status} {host}{path}\n'); time.sleep(wait*random.uniform(.7,1))
+        return self.fetch(method,host,path)
     def serve(self,s,method,url):
         t=self.target(url)
         if not t or method not in ('GET','HEAD'): return False
@@ -62,7 +69,7 @@ class Mirror:
                 head(200,os.fstat(f.fileno()).st_size)
                 if method=='GET': s.sendfile(f)
             self.log.write(f'SHARED {host}{path}\n'); return True
-        try: final,c,r=self.fetch(method,host,path)
+        try: final,c,r=self.patient(method,host,path)
         except (OSError,http.client.HTTPException) as e:
             self.log.write(f'ERR {host}{path} {e}\n'); head(502,0); return True
         self.log.write(f'FETCH {r.status} {host}{path}\n')

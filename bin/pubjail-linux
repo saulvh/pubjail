@@ -63,7 +63,7 @@ class Box:
                 p=f'{self.w}/.git/{n}'; m=os.lstat(p).st_mode
                 if stat.S_ISREG(m) or stat.S_ISDIR(m): a+=['--ro-bind-try',p,p]
         proxy='http://127.0.0.1:3128'; options=f'-Djava.net.preferIPv4Stack=true -Duser.home={x}/home -Djava.io.tmpdir={x}/tmp -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=3128 -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=3128'
-        e=dict(PATH=('' if trusted else x+'/flutter/bin:')+'/usr/bin:/bin:/usr/sbin:/sbin',LANG='C.UTF-8',USER=user,LOGNAME=user,TERM='dumb',SHELL='/bin/sh',HOME=x+'/home',TMPDIR=x+'/tmp',XDG_CONFIG_HOME=x+'/config',JAVA_HOME=self.java,ANDROID_HOME=self.sdk,ANDROID_USER_HOME=x+'/android',JAVA_TOOL_OPTIONS=options,GRADLE_USER_HOME=x+'/gradle',PUB_CACHE=x+'/pub',FLUTTER_SUPPRESS_ANALYTICS='true',GIT_CONFIG_GLOBAL='/dev/null',GIT_TERMINAL_PROMPT='0',GIT_ALLOW_PROTOCOL='https:file')
+        e=dict(PATH=('' if trusted else x+'/flutter/bin:')+'/usr/bin:/bin:/usr/sbin:/sbin',LANG='C.UTF-8',USER=user,LOGNAME=user,TERM='dumb',SHELL='/bin/sh',HOME=x+'/home',TMPDIR=x+'/tmp',XDG_CONFIG_HOME=x+'/config',JAVA_HOME=self.java,ANDROID_HOME=self.sdk,ANDROID_USER_HOME=x+'/android',JAVA_TOOL_OPTIONS=options,GRADLE_USER_HOME=x+'/gradle',PUB_CACHE=x+'/pub',FLUTTER_SUPPRESS_ANALYTICS='true',GIT_CONFIG_GLOBAL='/dev/null',GIT_CONFIG_NOSYSTEM='1',GIT_TERMINAL_PROMPT='0',GIT_ALLOW_PROTOCOL='https:file')
         e.update({n:proxy for n in ('https_proxy','http_proxy','HTTPS_PROXY','HTTP_PROXY')}); e.update(NO_PROXY='',no_proxy='')
         for k,v in e.items(): a+=['--setenv',k,v]
         return a+['--seccomp',str(self.text(rules())),'--remount-ro','/','--chdir',self.p if os.path.isdir(self.p) and not whole else x,'--','/usr/bin/python3','-I','/run/pubjail/lib/linux/inside.py',*c]
@@ -74,7 +74,7 @@ class Box:
         try:
             a=self.command(*c,whole=whole,trusted=trusted); a[1:1]=['--info-fd',str(told)]
             a=['/usr/bin/python3','-I',ROOT+'/lib/screen.py','none',*a]
-            p=subprocess.Popen(a,pass_fds=[*self.files,told],stdin=subprocess.DEVNULL,env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','PUBJAIL_PARENT':str(os.getpid())}); os.close(told); told=-1; inside=-1; text=b''
+            p=subprocess.Popen(a,pass_fds=[*self.files,told],stdin=subprocess.DEVNULL,env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','PUBJAIL_PARENT':str(os.getpid()),'GITHUB_ACTIONS':os.environ.get('GITHUB_ACTIONS','')}); os.close(told); told=-1; inside=-1; text=b''
             try:
                 while part:=os.read(ready,4096):
                     text+=part
@@ -199,5 +199,7 @@ def main(args):
     return build(args)
 def leave(n,_): signal.signal(n,signal.SIG_IGN); sys.exit(128+n)
 for n in (signal.SIGTERM,signal.SIGHUP): signal.signal(n,leave)
+if os.environ.get('GITHUB_ACTIONS')=='true' and not os.environ.get('PUBJAIL_FILTERED'):
+    os.execve('/usr/bin/python3',['/usr/bin/python3','-I',ROOT+'/lib/screen.py','whole','/usr/bin/python3','-I',ROOT+'/bin/pubjail-linux',*sys.argv[1:]],{**os.environ,'PUBJAIL_FILTERED':'1'})
 try: sys.exit(main(sys.argv[1:]))
 except KeyboardInterrupt: sys.exit(130)

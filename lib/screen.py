@@ -1,10 +1,14 @@
-import codecs,ctypes,os,re,select,signal,subprocess,sys,time
-keys=sys.argv[1]=='keys'; command=sys.argv[2:]
+import codecs,ctypes,os,re,select,signal,subprocess,sys,time,unicodedata
+keys=sys.argv[1]=='keys'; patience=60 if sys.argv[1]=='whole' else 10; command=sys.argv[2:]
 CODES=re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x07\x0b\x0c\x0e-\x1f\x7f-\x9f]')
-if sys.platform=='linux': ctypes.CDLL(None).prctl(1,signal.SIGTERM)
+libc=ctypes.CDLL(None)
+if sys.platform=='linux': libc.prctl(1,signal.SIGTERM)
+def before():
+    if sys.platform=='linux' and sys.argv[1]=='whole': libc.prctl(1,signal.SIGTERM)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK,STOPS)
 if os.environ.get('PUBJAIL_PARENT',str(os.getppid()))!=str(os.getppid()): sys.exit(1)
 STOPS=(signal.SIGINT,signal.SIGTERM,signal.SIGHUP); signal.pthread_sigmask(signal.SIG_BLOCK,STOPS)
-child=subprocess.Popen(command,stdin=subprocess.PIPE if keys else subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True,close_fds=sys.platform=='darwin',preexec_fn=lambda:signal.pthread_sigmask(signal.SIG_UNBLOCK,STOPS))
+child=subprocess.Popen(command,stdin=subprocess.PIPE if keys else subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True,close_fds=sys.platform=='darwin',preexec_fn=before)
 stops=[]
 def stop(number,frame):
     stops.append(time.monotonic())
@@ -15,6 +19,14 @@ signal.pthread_sigmask(signal.SIG_UNBLOCK,STOPS)
 outputs={p.fileno():(t,codecs.getincrementaldecoder('utf-8')('replace')) for p,t in ((child.stdout,1),(child.stderr,2))}
 inputs=[0] if keys else []; terminal=keys and os.isatty(0)
 ended=None
+GITHUB=os.environ.get('GITHUB_ACTIONS')=='true'; held={1:'',2:''}
+def clean(target,text,last=False):
+    text=CODES.sub('',text)
+    if not GITHUB: return text
+    text=held[target]+''.join(c for c in text if unicodedata.category(c)!='Cf'); end=max(text.rfind('\n'),text.rfind('\r'))+1
+    if last or len(text)-end>65536: end=len(text); text+='' if text.endswith('\n') or not text else '\n'; end=len(text)
+    held[target]=text[end:]
+    return re.sub(r'(^|[\r\n])(\s*)::',r'\1\2: :',text[:end]).replace('##[','# #[')
 def write(fd,data):
     while data: data=data[os.write(fd,data):]
 while outputs:
@@ -22,7 +34,7 @@ while outputs:
         ended=time.monotonic(); inputs=[]
         try: os.killpg(child.pid,signal.SIGKILL)
         except (ProcessLookupError,PermissionError): pass
-    if ended is None and stops and time.monotonic()-stops[0]>10:
+    if ended is None and stops and time.monotonic()-stops[0]>patience:
         try: os.killpg(child.pid,signal.SIGKILL)
         except (ProcessLookupError,PermissionError): pass
     ready=select.select([*outputs,*inputs],[],[],0.2)[0]
@@ -40,9 +52,13 @@ while outputs:
         elif not data: del outputs[fd]
         else:
             target,decoder=outputs[fd]
-            try: write(target,CODES.sub('',decoder.decode(data)).encode())
+            try: write(target,clean(target,decoder.decode(data)).encode())
             except OSError: stop(signal.SIGTERM,None); del outputs[fd]
 code=child.wait()
+for n in held:
+    if held[n]:
+        try: write(n,clean(n,'',True).encode())
+        except OSError: pass
 try: os.killpg(child.pid,signal.SIGKILL)
 except (ProcessLookupError,PermissionError): pass
 sys.exit(code if code>=0 else 128-code)

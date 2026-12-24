@@ -5,7 +5,7 @@ from mirror import Mirror
 *allow_files,log_file,port_file,store=sys.argv[1:6]
 class Log:
     def __init__(self,f): self.f=f
-    def write(self,t): self.f.write(ascii(t.rstrip('\n'))[1:-1]+'\n')
+    def write(self,t): self.f.write(ascii(t.rstrip('\n'))[1:-1].replace('##[','# #[')+'\n')
 log=Log(open(log_file,'w',buffering=1))
 def ok(h):
     for name in allow_files:
