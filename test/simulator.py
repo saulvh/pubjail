@@ -27,8 +27,11 @@ try:
     for k in [*free_run,'take_over_simulator','take_clipboard','reach_mac_launchd','reach_mac_launchd_by_parent']: check('simulator: blocked inside: '+k.replace('_',' '),r.get(k)=='no')
     given=[subprocess.run(['/usr/bin/xcrun','simctl',c,sim.udid],input=b'dummy',capture_output=True,timeout=60) for c in ('pbcopy','pbpaste')]; check('simulator: the clipboard cannot be sent in or read',all(r.returncode for r in given) and b'dummy' not in given[1].stdout)
     reports=os.path.expanduser('~/Library/Logs/DiagnosticReports'); quiet=place+'/pubjail-crash-test'; shutil.copy(place+'/inside',quiet)
-    crash=subprocess.run(['/usr/bin/xcrun','simctl','spawn',sim.udid,quiet,'crash'],stdin=subprocess.DEVNULL,capture_output=True,timeout=60).returncode; time.sleep(15)
+    crash=subprocess.run(['/usr/bin/xcrun','simctl','spawn',sim.udid,quiet,'crash'],stdin=subprocess.DEVNULL,capture_output=True,timeout=60).returncode
+    killed=place+'/pubjail-kill-test'; shutil.copy(quiet,killed); mine=place+'/Containers/Bundle/Application/x'; os.makedirs(mine); name=f'pubjail-app-test{os.getpid()}'; shutil.copy(quiet,mine+'/'+name)
+    ended=[subprocess.run(['/usr/bin/xcrun','simctl','spawn',sim.udid,x,'killed'],stdin=subprocess.DEVNULL,capture_output=True,timeout=60).returncode for x in (killed,mine+'/'+name)]; time.sleep(15); written=[n for n in os.listdir(reports) if n.startswith(name)]; [os.remove(reports+'/'+n) for n in written]
     check('simulator: a crash inside shows no crash window on your Mac',crash==133 and not [n for n in os.listdir(reports) if n.startswith('pubjail-crash-test')])
+    check('simulator: nor does a program that the simulator kills',ended[0]==137 and not [n for n in os.listdir(reports) if n.startswith('pubjail-kill-test')]); check('simulator: a crash of your own app is still reported',ended[1]==137 and len(written)==1)
     udid=sim.udid; data=os.path.join(simulator.FOLDER,udid,'data'); logs=f'{simulator.HOME}/Library/Logs/CoreSimulator/{udid}'; os.makedirs(F+'/tmp'); open(F+'/tmp/keep','w').close()
     r=dict(l.split('=',1) for l in subprocess.run(['/usr/bin/xcrun','simctl','spawn',udid,place+'/inside','folders',data,logs,F],stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=60).stdout.split('\n') if '=' in l)
     check('simulator: its folders cannot be replaced with links',r=={'make_link':'yes','swap_data':'no','swap_temporary':'no','move_temporary':'no','swap_logs':'no'})

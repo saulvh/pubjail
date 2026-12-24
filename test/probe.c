@@ -22,6 +22,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 extern mach_port_t mig_get_reply_port(void);
+extern int terminate_with_reason(int, uint32_t, uint64_t, const char *, uint64_t);
 extern int proc_pidpath(int, void *, uint32_t);
 extern mach_port_t bootstrap_port;
 extern kern_return_t bootstrap_look_up(mach_port_t, const char *, mach_port_t *), bootstrap_check_in(mach_port_t, const char *, mach_port_t *), bootstrap_parent(mach_port_t, mach_port_t *);
@@ -80,6 +81,7 @@ static int hardware(const char *key) {
   return root && search && search(root(0), "IOService", CFStringCreateWithCString(0, key, kCFStringEncodingUTF8), 0, 1);
 }
 int main(int n, char **a) {
+  if (n == 2 && !strcmp(a[1], "killed")) return terminate_with_reason(getpid(), 10, 1, "pubjail test", 2);
   if (n == 2) __builtin_trap();
   if (n == 5) {
     char link[2048], other[2048]; snprintf(link, sizeof link, "%s/link", a[3]); snprintf(other, sizeof other, "%s/tmp", a[2]);
