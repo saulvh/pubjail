@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1 (2026-12-24)
+
+**Security fix for Macs.**
+
+- A program that a package started could keep running after you stopped a build with Ctrl-C, and `pubjail clean` didn't stop it either. It stayed inside the sandbox, without internet access, until the next build of that project or a restart. pubjail now finds and stops it. Linux was not affected.
+
 ## 0.7.0 (2026-12-24)
 
 **Security fixes.** Upgrade before you use `flutter run` on an Android emulator again.
