@@ -42,7 +42,9 @@ jobs:
       - run: sudo chmod 666 /dev/kvm
       - run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "system-images;android-34;default;x86_64" "ndk;$(sed -nE 's/.*ndkVersion: String = "([0-9.]+)".*/\1/p' "$HOME"/flutter/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt)" "cmake;3.22.1" > /dev/null
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n test -k "system-images;android-34;default;x86_64"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n test -k "system-images;android-34;default;x86_64" -p "$ANDROID_AVD_HOME/test.avd"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x test
       - run: |
           nohup "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           flutter create --platforms=android "$HOME/app"
