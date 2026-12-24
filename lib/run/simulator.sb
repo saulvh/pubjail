@@ -39,3 +39,4 @@
 (deny mach-task-exception-port-set (with no-report))
 (deny file-write-xattr (with no-report) (xattr "com.apple.quarantine"))
 (deny system-mac-syscall (with no-report) (mac-policy-name "Quarantine"))
+(deny file-clone (with no-report) (vnode-type DIRECTORY))

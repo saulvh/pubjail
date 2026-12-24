@@ -5,7 +5,7 @@ HERE=os.path.dirname(os.path.abspath(__file__)); HOME=os.path.realpath(os.path.e
 KEEP={'com.apple.metal.simulator','com.apple.metal.simulator.SpringBoard','com.apple.metal.simulator.backboardd','com.apple.metal.simulator.SBRendererService','com.apple.IOSurface.Remote','IndigoHIDRegistrationPort'}
 CLIPBOARD='com.apple.coredevice.dtpasteboardd'; BRIDGE='com.apple.CoreSimulator.bridge'; OLD_CLIPBOARD='com.apple.CoreSimulator.SimPasteboardInterface'
 ID=re.compile(r'[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')
-def simctl(*c,seconds=120,env={}):
+def simctl(*c,seconds=300,env={}):
     try: r=subprocess.run(['/usr/bin/xcrun','simctl',*c],stdin=subprocess.DEVNULL,capture_output=True,text=True,errors='replace',timeout=seconds,env={'PATH':'/usr/bin:/bin:/usr/sbin:/sbin','HOME':HOME,'LANG':'en_US.UTF-8',**env})
     except subprocess.TimeoutExpired: return 1,'the simulator did not answer'
     return r.returncode,(r.stdout+(r.stderr if r.returncode else '')).strip()
@@ -97,7 +97,7 @@ class Simulator:
         rules(compiled,{'RUNTIME':os.path.realpath(self.runtime['runtimeRoot']),'DEVICE':device,'LOGS':logs,'SOCKETS':'/private/var/tmp/com.apple.CoreSimulator.SimDevice.'+u,'GUARD':guard,'LOG':tty,'PORT':str(self.port)})
         code,text=simctl('boot',u,env={'SIMCTL_CHILD_DYLD_INSERT_LIBRARIES':guard,'SIMCTL_CHILD_PUBJAIL_RULES':compiled,'SIMCTL_CHILD_PUBJAIL_LOG':tty})
         if code: fail('the simulator did not start: '+last(text))
-        code,text=simctl('bootstatus',u,seconds=180)
+        code,text=simctl('bootstatus',u,seconds=600)
         if code: fail('the simulator did not finish starting: '+last(text))
         self.check()
         simctl('spawn',u,'launchctl','bootout',f'user/{os.getuid()}/{CLIPBOARD}',seconds=30)
@@ -113,7 +113,7 @@ class Simulator:
         if not select.select([self.holder.stdout],[],[],60)[0] or self.holder.stdout.readline().strip()!='ready': fail("could not close the simulator's connections to your Mac, so the app was not installed")
         code,text=simctl('spawn',u,'launchctl','bootstrap',domain,given,seconds=30)
         if code: fail('the simulator did not restart its helper: '+last(text))
-        self.mark(os.path.join(device,'data'))
+        self.mark(os.path.join(device,'data')); self.mark(logs)
     def mark(self,place):
         unmarked=['/usr/bin/find',place,'!','-xattrname','com.apple.quarantine']
         for _ in range(5):
@@ -130,6 +130,7 @@ class Simulator:
         u=self.udid; place=os.path.join(FOLDER,u,'incoming'); os.makedirs(place); inside=os.path.join(place,'App.app'); shutil.copytree(app,inside,symlinks=True)
         code,text=simctl('install',u,inside,seconds=300)
         if code: fail('could not install the app: '+last(text))
+        shutil.rmtree(place)
         code,text=simctl('launch','--terminate-running-process',u,bundle,'--enable-dart-profiling','--enable-checked-mode','--verify-entry-points','--vm-service-host=127.0.0.1',f'--vm-service-port={self.port}',env={'SIMCTL_CHILD_OS_ACTIVITY_DT_MODE':'enable'})
         pid=re.fullmatch(re.escape(bundle)+r': (\d+)',text.split('\n')[-1])
         if code or not pid: fail('could not start the app: '+last(text))
