@@ -103,19 +103,20 @@ Problems, completion, hover, go to definition, rename, quick fixes, organize imp
 
 | A plugin in the sandbox can… | |
 |---|---|
-| read this project, Flutter and your downloaded packages | yes, except `.git`, `.env` files, keys and files you [hide](#hide-your-secret-files) |
+| read this project, Flutter, your downloaded packages and folders in `editor-folders.txt` | yes, except `.git`, `.env` files, keys and files you [hide](#hide-your-secret-files) |
 | read other files | **blocked**, but it sees the names of files that change, and the size and date of a file whose path it knows |
+| see which programs are running | yes |
 | write files itself | only in its own folder in `~/.pubjail` |
-| connect to the internet | **blocked**. pubjail downloads packages from `pub.dev` for it, so `pub.dev` sees the names it asks for |
+| connect to the internet | **blocked**. pubjail downloads packages from `pub.dev` for it, up to 5,000 requests per window, so `pub.dev` sees the names it asks for |
 | open web pages by itself, or read your VS Code user settings | **blocked**, except some Dart settings. It can show links to `https` pages |
 | show false problems, or suggest bad code | yes, so read a fix before you accept it |
 | change the file you have open | yes, when you complete code, fix, rename or organize imports, also on save |
 
 - **Only the analysis server is protected.** Your other VS Code extensions, the run, debug and test buttons, and `flutter pub get` still run normally. So does the Dart MCP server, which AI assistants can start and which can start an analysis server of its own.
 - **A project can turn this off.** Its own `.vscode/settings.json` can replace `dart.analyzerPath` once you trust the folder. Check that file before you trust a project.
-- **VS Code asks you first** when a change touches another file, `pubspec.yaml`, `analysis_options.yaml` or a build hook, or creates or renames a file. It shows the changes, and only those you tick are made. A rename that only puts the new name in place of the old one is done without asking.
+- **VS Code asks you first** when a change touches another file, `pubspec.yaml`, `analysis_options.yaml` or a build hook, or creates or renames a file. It shows the changes, and only those you tick are made. A rename is done without asking only when every change replaces the whole old name, not a part of a longer one.
 - **Folders outside your project,** such as a shared package next to it, can't be read until you add them to `~/.pubjail/editor-folders.txt`. VS Code shows a message that names them.
-- **What you lose:** hover text shows no images and only `https` links. Organize imports and fix all change only the open file. A fix can't delete or replace files, and one with fields to fill in works only in the open file. Dart files that you haven't saved yet get no analysis, and hidden files get none either.
+- **What you lose:** hover text shows no images and only `https` links. Organize imports and fix all change only the open file. A fix can't delete or replace files, and one with fields to fill in works only in the open file. Go to definition leads only to files of this project, Flutter, your packages and folders in `editor-folders.txt`. Dart files that you haven't saved yet, hidden files and files of other projects get no analysis. In `pubspec.yaml` and build hooks, completion inserts only the name you pick.
 - **The warning about editor plugins** before a build and in `pubjail doctor` still appears, because pubjail doesn't read your VS Code settings.
 
 ## Tested against an imitation of XCSSET

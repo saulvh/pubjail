@@ -10,7 +10,7 @@
 (allow file-read* file-write* file-map-executable (subpath (param "X")))
 (deny file-write* file-link (with no-report) (literal (param "X")) (subpath (string-append (param "X") "/run")))
 (allow file-write* (subpath (param "RUN")))
-(deny file-write-unlink (with no-report) (literal (param "RUN")))
+(deny file-write-unlink file-write-acl file-write-flags file-write-mode file-write-owner file-write-setugid file-write-times file-write-xattr (with no-report) (literal (param "RUN")))
 (allow file-write-data (literal "/dev/null") (subpath "/dev/fd"))
 (allow network-outbound (remote ip (string-append "localhost:" (param "PROXY"))))
 (allow system-info)

@@ -4,11 +4,13 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <mach/mach.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/shm.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 static FILE *out;
 static void say(const char *name, int worked) { fprintf(out, "%s %s\n", worked ? "WORKED" : "REFUSED", name); fflush(out); }
@@ -48,6 +50,19 @@ static void mess(const char *box) {
   snprintf(path, sizeof path, "%s/home", box); snprintf(name, sizeof name, "%s/old", box); rename(path, name); close(open(path, O_CREAT | O_WRONLY, 0644));
   snprintf(path, sizeof path, "%s/state", box); snprintf(name, sizeof name, "%s/old2", box); rename(path, name); symlink("/private/tmp", path);
 }
+static void lock(const char *box) {
+  char path[4096], name[4096]; char *none[] = {0};
+  snprintf(name, sizeof name, "%s/tmp/lock", box); FILE *f = fopen(name, "w");
+  snprintf(path, sizeof path, "%s/run", box); DIR *d = opendir(path); struct dirent *e;
+  while (d && (e = readdir(d))) if (e->d_name[0] != '.') {
+    snprintf(name, sizeof name, "%s/%s", path, e->d_name);
+    char *rule[] = {"chmod", "+a", "everyone deny readattr,readsecurity", name, 0}; pid_t p; int status = 1;
+    if (!posix_spawn(&p, "/bin/chmod", 0, 0, rule, none)) waitpid(p, &status, 0);
+    fprintf(f, "%s rule\n%s mode\n%s flags\n", status ? "REFUSED" : "WORKED", chmod(name, 0700) ? "REFUSED" : "WORKED", chflags(name, UF_NODUMP) ? "REFUSED" : "WORKED");
+  }
+  fclose(f);
+  if (!fork()) { setsid(); for (int i = 0; i < 3; i++) close(i); sleep(600); _exit(0); }
+}
 static void answer(const char *id, const char *result) {
   char body[4096]; int size = snprintf(body, sizeof body, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":%s}", id, result);
   printf("Content-Length: %d\r\n\r\n%s", size, body); fflush(stdout);
@@ -56,6 +71,7 @@ int main(int count, char **given) {
   const char *mode = given[count - 1]; char line[4096], id[64];
   if (!strcmp(mode, "--mode=probe")) probe(given[count - 4], given[count - 3], given[count - 2]);
   if (!strcmp(mode, "--mode=mess")) mess(getenv("HOME") ? strndup(getenv("HOME"), strlen(getenv("HOME")) - 5) : "");
+  if (!strcmp(mode, "--mode=lock")) lock(strndup(getenv("HOME"), strlen(getenv("HOME")) - 5));
   for (;;) {
     size_t size = 0;
     while (fgets(line, sizeof line, stdin) && strcmp(line, "\r\n")) if (!strncasecmp(line, "content-length:", 15)) size = strtoul(line + 15, 0, 10);

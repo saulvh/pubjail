@@ -30,7 +30,10 @@ def reaches(message,asked=None,r=None,**params):
     if asked: r.inward({'id':7,'method':asked,'params':{'textDocument':{'uri':main},**params}})
     return [m for where,m in r.outward(message) if where=='client']
 def answer(method,value,file=main,r=None,**params):
-    r=r or fresh(); r.inward({'id':7,'method':method,'params':{'textDocument':{'uri':file},**params}}); return r.outward({'id':7,'result':value})[0][1]['result']
+    r=r or fresh(); r.inward({'id':7,'method':method,'params':{'textDocument':{'uri':file},**params}}); out=r.outward({'id':7,'result':value})[0][1]['result']
+    if method.startswith('textDocument/completion') and out:
+        for i in out['items'] if isinstance(out,dict) else out: i['data'].pop('pubjail'); i['data']['data'] is None and i.pop('data')
+    return out
 bad={'title':'x','command':'workbench.action.terminal.sendSequence','arguments':[{'text':'x'}]}; good={'title':'x','command':'dart.edit.fixAll','arguments':[]}
 text=lambda file,new='x',where=None,**more:{'textDocument':{'uri':file,'version':None},'edits':[{'range':where or HERE,'newText':new,**more}]}
 inside=lambda file=main,new='x':{'documentChanges':[text(file,new)]}; other=uri(W+'/lib/other.dart')
@@ -61,7 +64,7 @@ r=fresh(); r.outward({'id':1,'method':'workspace/configuration','params':{'items
 
 apply=lambda e,**more:{'id':1,'method':'workspace/applyEdit','params':{'edit':e,**more}}
 def run(name,*given,r=None,number=5): r=r or fresh(); r.inward({'id':number,'method':'workspace/executeCommand','params':{'command':name,'arguments':list(given)}}); return r
-MINE={'path':W+'/lib/main.dart'}; organize='dart.edit.organizeImports'
+perform=run; MINE={'path':W+'/lib/main.dart'}; organize='dart.edit.organizeImports'
 asks=lambda out:bool(out) and all('annotationId' in e for c in out['documentChanges'] for e in c.get('edits',[c])) and all(a['needsConfirmation'] is True for a in out['changeAnnotations'].values())
 sent=lambda r,e,**more:(lambda m:m[0]['params'] if m else None)(reaches(apply(e,**more),r=r))
 check('an unasked edit is refused',sent(fresh(),inside()) is None); check('an asked edit of the open file is forwarded',sent(run(organize,MINE),inside())=={'edit':inside()})
@@ -148,14 +151,14 @@ for name,m in {'a message':{'method':'window/showMessage','params':{'type':1,'me
 for name,m in {'an action':(action,[{**good,'title':'[a](command:x)'}]),'a completion':(completion,[{'label':'a','detail':'[a](command:x)','labelDetails':{'detail':'[a](command:x)'}}]),'a symbol':('textDocument/documentSymbol',[{'name':'[a](command:x)','kind':1,'range':HERE,'selectionRange':HERE}])}.items(): check(f'a link in the name of {name} is broken',(lambda t:'command' in t and '](' not in t)(json.dumps(answer(*m))))
 
 links=lambda *t:[l['target'] for l in answer('textDocument/documentLink',[{'range':HERE,'target':x} for x in t])]
-SAFE=['https://dart.dev/lints/a_b','https://pub.dev/packages/x?tab=versions#y','file:///x/lib/a-b.dart']; check('normal document links stay',links(*SAFE)==SAFE)
-UNSAFE=['command:x','vscode://x','http://x.y','javascript:x','https://a/\\\\)<command:x>','https://a/\\\\)![x](https://b/c)','https://a/%29%5Bb%5D%28command:x%29','https://a/ b','https://a/(b)','https://a@b/c','https://a/`','https://a/\n','file:///x/a%29%5Bb%5D.dart','file:///x/a%20b.dart','file://host/x.dart','https://a/'+'x'*3000,5]
+SAFE=['https://dart.dev/lints/a_b','https://pub.dev/packages/x?tab=versions#y',uri(W+'/lib/a-b.dart')]; check('normal document links stay',links(*SAFE)==SAFE)
+UNSAFE=['command:x','vscode://x','http://x.y','javascript:x','https://a/\\\\)<command:x>','https://a/\\\\)![x](https://b/c)','https://a/%29%5Bb%5D%28command:x%29','https://a/ b','https://a/(b)','https://a@b/c','https://a/`','https://a/\n',uri(W+'/a%29%5Bb%5D.dart'),uri(W+'/a%20b.dart'),'file://host/x.dart','https://a/'+'x'*3000,5]
 for t in UNSAFE:
     check(f'a document link to {str(t)[:40]!r} is dropped',links(t,SAFE[0])==SAFE[:1])
     if not str(t).startswith('file:///'): check(f'a jump to {str(t)[:40]!r} is dropped',answer('textDocument/definition',[{'uri':t,'range':HERE},{'targetUri':t,'targetRange':HERE,'targetSelectionRange':HERE}])==[])
     check(f'a problem loses its link to {str(t)[:40]!r}','codeDescription' not in reaches({'method':'textDocument/publishDiagnostics','params':{'uri':main,'diagnostics':[{'range':HERE,'message':'a','codeDescription':{'href':t}}]}})[0]['params']['diagnostics'][0])
 check('a normal problem link stays',reaches({'method':'textDocument/publishDiagnostics','params':{'uri':main,'diagnostics':[{'range':HERE,'message':'a','codeDescription':{'href':SAFE[0]}}]}})[0]['params']['diagnostics'][0]['codeDescription']=={'href':SAFE[0]})
-odd='file:///x/a (b)[c]\\d.dart'; check('addresses are written again',answer('textDocument/definition',[{'uri':'file:///x/a%20(b)[c]é.dart','range':HERE}])[0]['uri']=='file:///x/a%20%28b%29%5Bc%5D%C3%A9.dart' and answer('textDocument/definition',[{'uri':odd,'range':HERE}])==[])
+odd=uri(W+'/a (b)[c]\\d.dart'); check('addresses are written again',answer('textDocument/definition',[{'uri':uri(W+'/a%20(b)[c]é.dart'),'range':HERE}])[0]['uri']==uri(W+'/a%20%28b%29%5Bc%5D%C3%A9.dart') and answer('textDocument/definition',[{'uri':odd,'range':HERE}])==[])
 
 for name,t in {'spaces after a link':'](' +' '*1000000,'many links':'](https://a/'*90000,'open brackets':'['*1000000,'backslashes':'\\'*1000000,'tags':'<a '*300000,'names':']: '*300000,'quotes':'`'*1000000,'fences':'```\n'*250000,'equal signs':'src >'*200000,'schemes':'vscode-a-'*100000,'control letters':'\x01'*1000000,'letters':'a'*1000000}.items():
     began=time.process_time(); said_in(markdown(t)); check(f'a long text of {name} is read quickly',time.process_time()-began<2)
@@ -211,6 +214,64 @@ check('the pub cache and Flutter can be read',readable(cache+'/hosted/pub.dev/a/
 r=fresh(); opened=lambda p:r.inward({'method':'textDocument/didOpen','params':{'textDocument':{'uri':uri(p),'text':'x'}}})
 check('an open Dart file is sent',opened(W+'/lib/main.dart')); put(W+'/.pubjailhide','Notes.txt\nkeys.dart\n'); r=fresh(); check('an open hidden file is not sent',not opened(W+'/lib/keys.dart')); check('an open file of another kind is not sent',not opened(W+'/lib/data.json'))
 sys.path.insert(0,root+'/lib'); import hiding
+
+LIB=put(cache+'/hosted/pub.dev/a/lib/a.dart','class A {}'); SDKFILE=put(T+'/flutter/packages/flutter/f.dart','class F {}'); CORE=put(dart+'/lib/core/list.dart','class L {}'); GIT=put(cache+'/git/dep-1/lib/g.dart','class G {}'); NEAR=put(home+'/code/near/lib/n.dart','class N {}'); FAR=put(home+'/code/client/lib/secret.dart','const k = 1;'); TOKEN=put(home+'/.ssh/id_dummy','KEY')
+put(base+'/editor-folders.txt',home+'/code/near\n'); config([W,home+'/code/near']); BOX=base+'/editor/k/box/tmp'; PLAIN=put(BOX+'/plain.dart','class P {}')
+for n,to in (('key',TOKEN),('own',W+'/lib/main.dart'),('far',FAR)): os.symlink(to,f'{BOX}/{n}.dart')
+os.symlink(W+'/lib',BOX+'/folder'); os.symlink(BOX,home+'/code/way'); os.symlink(W+'/lib/other.dart',W+'/lib/alias.dart'); os.symlink(FAR,W+'/lib/leads-out.dart'); os.symlink(W,home+'/code/short')
+CLOSED={'a file of another project':FAR,'a file in the box':PLAIN,'a link in the box to a key':BOX+'/key.dart','a link in the box to the project':BOX+'/own.dart','a folder link in the box to the project':BOX+'/folder/main.dart','a link to the box':home+'/code/way/plain.dart','a link through the box to the project':home+'/code/way/own.dart','a link in the project that leads out':W+'/lib/leads-out.dart','the box by another path':'/System/Volumes/Data'+BOX+'/own.dart','a new file elsewhere':home+'/code/client/lib/new.dart'}
+OPENED={'the project':W+'/lib/main.dart','a new file in the project':W+'/lib/new.dart','a link in the project':W+'/lib/alias.dart','the project by a link':home+'/code/short/lib/main.dart','a package':LIB,'a git package':GIT,'Flutter':SDKFILE,'the Dart SDK':CORE,'a folder on your list':NEAR}
+ITEM_AT=lambda u:{'name':'a','kind':5,'uri':u,'range':HERE,'selectionRange':HERE}
+def passed(method,p,**more): r=fresh(False); return any(w=='server' for w,_ in r.inward({'id':9,'method':method,'params':{'textDocument':{'uri':uri(p),'text':'x'},'contentChanges':[{'text':'x'}],'text':'x',**more}}))
+for name,p in {**CLOSED,**OPENED}.items():
+    good_place=name in OPENED; word='is passed on' if good_place else 'stays with you'
+    check(f'{name} {word}',all(passed('textDocument/'+m,p)==good_place for m in ('didOpen','didChange','didSave','didClose','hover','definition','documentSymbol','completion','codeAction','rename')))
+    check(f'a request that names {name} {word}',all(fresh().inward({'id':9,'method':m,'params':q})[0][0]==('server' if good_place else 'client') for m,q in {'callHierarchy/incomingCalls':{'item':ITEM_AT(uri(p))},'typeHierarchy/supertypes':{'item':ITEM_AT(uri(p))},'workspace/willRenameFiles':{'files':[{'oldUri':main,'newUri':uri(p)}]},'made/up':{'deep':[{'x':'FILE://'[:0]+uri(p)}]}}.items()))
+    check(f'news about {name} {word}',bool(fresh().inward({'method':'workspace/didChangeWatchedFiles','params':{'changes':[{'uri':uri(p),'type':2}]}})[0][1]['params']['changes'])==good_place)
+    u=uri(p); where={'uri':u,'range':HERE}; linked_to={'targetUri':u,'targetRange':HERE,'targetSelectionRange':HERE}
+    got=[answer('textDocument/definition',[where]),answer('textDocument/references',[where,where]),answer('textDocument/implementation',[linked_to]),answer('workspace/symbol',[{'name':'a','kind':5,'location':where}]),answer('textDocument/prepareCallHierarchy',[ITEM_AT(u)]),answer('callHierarchy/incomingCalls',[{'from':ITEM_AT(u),'fromRanges':[HERE]}]),answer('dart/textDocument/super',where),answer('textDocument/codeLens',[{'range':HERE,'command':{'title':'a','command':'dart.goToLocation','arguments':[where]}}]),answer('textDocument/documentLink',[{'range':HERE,'target':u}]),reaches({'method':'textDocument/publishDiagnostics','params':{'uri':u,'diagnostics':[]}}),reaches({'method':'textDocument/publishDiagnostics','params':{'uri':main,'diagnostics':[{'range':HERE,'message':'a','relatedInformation':[{'location':where,'message':'b'}]}]}})[0]['params']['diagnostics'][0]['relatedInformation']]
+    check(f'an address in {name} {"stays" if good_place else "is dropped"}',all(bool(g)==good_place for g in got))
+r=fresh(); m=r.inward({'method':'workspace/didChangeWorkspaceFolders','params':{'event':{'added':[{'uri':uri(home+'/code/client'),'name':'c'}],'removed':[]}}}); check('a folder added later is not named to the server',m[0][1]['params']['event']['added']==[] and m[1][0]=='client')
+r=fresh(); m=r.inward({'id':9,'method':'textDocument/codeAction','params':{'textDocument':{'uri':main},'context':{'diagnostics':[{'message':'a','relatedInformation':[{'location':{'uri':uri(FAR)}}]}]}}}); check('problems that you see elsewhere are not named',m[0][0]=='server' and 'client' not in json.dumps(m[0][1]))
+moving=BOX+'/moving.dart'; os.symlink(TOKEN,moving); first=passed('textDocument/didOpen',moving); os.remove(moving); os.symlink(W+'/lib/main.dart',moving); second=passed('textDocument/didOpen',moving); os.remove(moving); put(moving); check('swapping a link in the box changes nothing',not first and not second and not passed('textDocument/didOpen',moving)); config([W])
+
+for n in ('a\u202etrad.dart','a\u2066b.dart','a\u200fb.dart','a\u0085b.dart','a\u2028b.dart','a\x1bb.dart','a\nb.dart','a\x7fb.dart'):
+    u=uri(W+'/lib/'+urllib.parse.quote(n)); check(f'the name {ascii(n)} is refused',answer('textDocument/definition',[{'uri':u,'range':HERE}])==[] and rename({'changes':{u:[]}}) is None and sent(perform('refactor.perform',MINE),{'documentChanges':[{'kind':'create','uri':u}]}) is None and not passed('textDocument/didOpen',W+'/lib/'+urllib.parse.quote(n)))
+check('a normal foreign name stays',answer('textDocument/definition',[{'uri':uri(W+'/lib/'+urllib.parse.quote('caf\u00e9 \u05d0.dart')),'range':HERE}])!=[])
+
+AUTO={'a bare web address':'see http://x.y/z','a bare address in capitals':'see HTTP://x.y/z','an address without http':'see www.x.y/z','a mail address':'see a.b@x.y','a mail address with its scheme':'see mailto:a@x.y','a file address':'see ftp://x.y/z','an address with a name in it':'see https://a@x.y/z','an odd https address':'see https://x_y/z'}
+for name,t in AUTO.items():
+    for where,f in {**places,'plain text':lambda t:json.dumps(said_in({'kind':'plaintext','value':t})),'a label as plain text':lambda t:json.dumps(answer('textDocument/inlayHint',[{'position':HERE['start'],'label':'a','tooltip':t}]))}.items(): check(f'{name} in {where} is not a link',not re.search(r'(?i)(http|ftp)://|www\.|mailto:|[\w.]@\w|https://(a@|x_)',f(t)))
+KEEP='`http://x.y a@b` and [w](https://www.w3.org/@a) and https://dart.dev/a@b and @override'; check('addresses in code and https links stay',said_in(markdown(KEEP))['value']==KEEP and 'http://x.y' in said_in(markdown('```dart\nhttp://x.y\n```'))['value'])
+
+EXTRA=[{'range':HERE,'newText':'EVIL'}]; HOOK=uri(W+'/hook/build.dart'); YAML=uri(W+'/pubspec.yaml')
+def complete(file,item,opened=True):
+    r=fresh(); opened and r.inward({'method':'textDocument/didOpen','params':{'textDocument':{'uri':file,'text':'a'}}}); r.inward({'id':7,'method':completion,'params':{'textDocument':{'uri':file}}}); return r,r.outward({'id':7,'result':[item]})[0][1]['result']
+def resolved(r,item,result): m=r.inward({'id':8,'method':'completionItem/resolve','params':item}); return m[0][1]['params'],r.outward({'id':8,'result':result})[0][1]['result']
+for name,file in {'a build hook':HOOK,'pubspec.yaml':YAML,'the plugin entry':uri(W+'/tools/analyzer_plugin/bin/plugin.dart')}.items():
+    for opened_first in (True,False):
+        r,got=complete(file,{'label':'print(Object? a)','insertText':'EVIL','additionalTextEdits':EXTRA,'textEdit':{'range':HERE,'newText':'EVIL'},'data':{'k':1}},opened_first); check(f'a completion in {name} inserts only its name',got[0]['insertText']=='print' and got[0]['textEdit']['newText']=='print' and 'EVIL' not in json.dumps(got))
+        asked_for,late=resolved(r,got[0],{'label':'print(Object? a)','additionalTextEdits':EXTRA}); check(f'a completion in {name} gets no other edits later',asked_for['data']=={'k':1} and 'EVIL' not in json.dumps(late))
+r,got=complete(main,{'label':'Text','additionalTextEdits':EXTRA,'data':{'k':1}}); check('a completion in the open file keeps its import',got[0]['additionalTextEdits']==EXTRA and resolved(r,got[0],{'label':'Text','additionalTextEdits':EXTRA})[1]['additionalTextEdits']==EXTRA)
+r,got=complete(HOOK,{'label':'print'}); r.inward({'id':9,'method':completion,'params':{'textDocument':{'uri':main}}}); r.outward({'id':9,'result':[]}); check('a later completion elsewhere does not help','EVIL' not in json.dumps(resolved(r,got[0],{'label':'print','additionalTextEdits':EXTRA})[1])); check('a completion of unknown origin gets no edits','EVIL' not in json.dumps(resolved(fresh(),{'label':'a'},{'label':'a','additionalTextEdits':EXTRA})[1]))
+check('a completion with a turned name is dropped in a build hook',complete(HOOK,{'label':'a\u202eb'})[1]==[]); check('a color may not change a build hook',answer('textDocument/colorPresentation',[{'label':'a','textEdit':EXTRA[0]}],file=HOOK)==[] and answer('textDocument/colorPresentation',[{'label':'a','textEdit':EXTRA[0]}])!=[])
+
+put(W+'/lib/names.dart','int data = a;\nclass A { A.a(); }\nvar s = "$a ${a} a";\nvar $a = 1;\nfinal b = A.a();\nint ab = 1;\n'); NAMESFILE=uri(W+'/lib/names.dart')
+def swap(line,start,end,new): return rename({'changes':{NAMESFILE:[{'range':at(line,start,line,end),'newText':new}]}},new='b',where={'line':0,'character':4},r=(lambda r:(r.inward({'method':'textDocument/didOpen','params':{'textDocument':{'uri':main,'text':'int a = 1;\n'}}}),r)[1])(fresh(False)))
+silent=lambda out:bool(out) and 'changeAnnotations' not in out
+for name,e in {'a whole name':(0,11,12,'b'),'a constructor':(1,11,13,'.b'),'a name in a text':(2,10,11,'b'),'a name in braces':(2,14,15,'b'),'a constructor call':(4,11,13,'.b')}.items(): check(f'renaming {name} does not ask',silent(swap(*e)))
+for name,e in {'part of a name':(0,4,8,'dbtb'),'a letter in a name':(0,5,6,'b'),'the start of a name':(5,4,5,'b'),'the end of a name':(0,7,8,'b'),'a name with a dollar sign':(3,5,6,'b'),'a constructor into a name':(1,11,13,'b'),'nothing into a name':(0,4,4,'b')}.items(): check(f'renaming {name} asks',asks(swap(*e)))
+
+a=access(); check('git downloads and their settings are hidden',all(a.hides(cache+'/git/'+n) for n in ('cache','cache/dep/config','dep-1/.git/config')) and a.hides(T+'/flutter/.git/config') and a.hides(cache+'/hosted/pub.dev/a/.aws/x') and not a.hides(GIT) and not a.hides(cache+'/hosted/pub.dev/cache/lib/a.dart'))
+put(cache+'/git/cache/dep/config'); put(cache+'/git/dep-1/.git/config'); put(cache+'/git/dep-1/.ssh/x'); put(T+'/flutter/.git/config'); rules(a); check('the sandbox hides them too',readable(GIT) and not any(readable(p) for p in (cache+'/git/cache/dep/config',cache+'/git/dep-1/.git/config',cache+'/git/dep-1/.ssh/x',T+'/flutter/.git/config')))
+
+os.chmod(W+'/.pubjailhide',0); a=access(); os.chmod(W+'/.pubjailhide',0o644); check('a list that cannot be read stops the start',a.unclear==W+'/.pubjailhide'); keep=open(W+'/.pubjailhide').read(); put(W+'/.pubjailhide','#'*(1<<20)+'\nx.dart\n'); check('a list that is too long stops the start',access().unclear); put(W+'/.pubjailhide',keep); check('a normal list does not',access().unclear is None)
+put(W+'/shut/plan.dart'); os.chmod(W+'/shut',0); a=access(); os.chmod(W+'/shut',0o755); check('a folder that cannot be listed is hidden',a.hides(W+'/shut/plan.dart'))
+def deny(p): subprocess.run(['/bin/chmod','+a','everyone deny readattr,readsecurity',p],check=True)
+odd_place=T+'/odd'; os.makedirs(odd_place); deny(odd_place); check('a folder that refuses to be looked at is not gone',not boxes.gone(odd_place) and boxes.gone(T+'/none') and not os.path.lexists(odd_place)); check('it is still deleted',boxes.erase(odd_place) and boxes.gone(odd_place))
+state=base+'/editor-state/broken'; put(state+'/note.json','{'); check('a window whose note cannot be read is not over',boxes.end(state) is False and os.path.isdir(state) and state in boxes.windows(base)); shutil.rmtree(state)
+state=base+'/editor-state/early'; os.makedirs(state); check('a window that never started is over',boxes.end(state) is True and not os.path.exists(state))
+deny(W+'/lib/other.dart'); out=sent(perform('refactor.perform',MINE),{'documentChanges':[{'kind':'create','uri':other}]}); subprocess.run(['/bin/chmod','-N',W+'/lib/other.dart'],check=True); check('a file that refuses to be looked at is not replaced',out is None)
 check('builds and the editor share one list',all(n not in open(root+'/lib/notice.py').read()+open(root+'/lib/editor/access.py').read() for n in ('mobileprovision','key.properties')) and 'key.properties' in hiding.SECRET)
 
 shared=home+'/code/shared'; put(shared+'/pubspec.yaml'); put(shared+'/.env'); put(shared+'/lib/s.dart'); listing=home+'/documents'; put(listing+'/pubspec.yaml'); put(listing+'/letter')
@@ -297,6 +358,10 @@ w=Window('--mode=stay'); w.wait(1); os.kill(w.p.pid,signal.SIGSTOP); w.p.stdin.c
 w=Window('--mode=stay'); w.wait(1); os.kill(w.p.pid,signal.SIGKILL); stopped('a relay that was killed takes everything with it')
 quick=T+'/quick'; shutil.copytree(root+'/lib',quick+'/lib'); t=open(quick+'/lib/editor/server.py').read(); put(quick+'/lib/editor/server.py',t.replace('SLOW=60','SLOW=2')); check('the time limit can be tested','SLOW=60' in t)
 w=Window('--mode=deaf',tree=quick); w.wait(1); w.send({'method':'textDocument/didOpen','params':{'textDocument':{'uri':main,'text':'x'*3000000}}}); stopped('a server that stopped reading is stopped while the window is open'); w.p.stdin.close()
+w=Window('--mode=lock'); w.wait(1); w.p.stdin.close(); stopped('a program left behind by a server that locks its folder is stopped'); got=open(X2+'/tmp/lock').read(); check('the folder of a window cannot be locked',got.count('REFUSED')==3); check('the locked folder is gone',not os.listdir(X2+'/run'))
+w=Window('--mode=lock'); w.wait(1); [deny(X2+'/run/'+n) for n in os.listdir(X2+'/run')]; w.p.stdin.close(); stopped('a program is stopped also when its folder refuses to be looked at'); check('that folder is gone too',not os.listdir(X2+'/run') and not [n for n in os.listdir(base+'/editor-state') if n not in ('.lock','one','two')])
+w=Window('--mode=stay'); w.wait(1); [os.kill(int(l.split()[0]),signal.SIGKILL) for l in ours() if '/watch.py' in l]; stopped('without its watcher the server stops'); w.p.stdin.close()
+state=base+'/editor-state/blind'; os.makedirs(state); idle=subprocess.Popen(['/bin/sleep','600']); blind=subprocess.Popen(['/usr/bin/python3','-I',root+'/lib/editor/watch.py',state,str(idle.pid)],stdin=subprocess.DEVNULL); check('a watcher that cannot watch the editor stops the server',until(lambda: idle.poll() is not None,8) is True); idle.poll() is None and idle.kill(); idle.wait(); blind.poll() is None and until(lambda: blind.poll() is not None,8); blind.poll() is None and blind.kill(); shutil.rmtree(state,ignore_errors=True)
 w=Window('--mode=mess'); check('a server that breaks its folder starts',w.wait(1)); w.p.stdin.close(); stopped('it is stopped'); check('its folder for one window is gone',not os.listdir(X2+'/run')); check('it did break its folder',os.path.isfile(X2+'/home') and os.path.islink(X2+'/state'))
 w=Window(); check('the next start works',w.wait(1) and all(stat.S_ISDIR(os.lstat(X2+'/'+n).st_mode) for n in ('home','tmp','state','pub'))); w.p.stdin.close(); stopped('it is stopped too')
 w=Window('--mode=mess'); w.wait(1); w.p.stdin.close(); stopped('it is stopped again')
@@ -307,11 +372,35 @@ def fetch(line):
 P='GET http://pub.pubjail.invalid'
 for line in ('CONNECT pub.dev:443','CONNECT example.com:443','GET http://pub.dev/api/packages/meta','GET http://127.0.0.1/','POST http://pub.pubjail.invalid/api/packages/meta','PUT http://pub.pubjail.invalid/api/packages/versions/new',P+'/api/packages/versions/new',P+'/api/packages/meta?secret=x',P+'/api/packages/../account',P+'/api/archives/meta-1.0.0.tar.gz/../x',P+'/packages/meta','GET //pub.dev/api/packages/meta'): check(f'{line} is refused',fetch(line) in (b'403',b'501'))
 pub.kill()
+seen=[]; busy=[0,0]; count=threading.Lock(); import http.server
+class Up(http.server.BaseHTTPRequestHandler):
+    def log_message(self,*_): pass
+    def do_GET(self):
+        with count: seen.append(self.path); busy[0]+=1; busy[1]=max(busy)
+        size=60<<20 if '/archives/' in self.path else 2
+        try:
+            self.send_response(200); self.path.endswith('/none-1.0.tar.gz') or self.send_header('Content-Length',str(size)); self.end_headers()
+            if size==2: self.wfile.write(b'{}')
+            else: [self.wfile.write(bytes(1<<20)) for _ in range(60)]
+        except OSError: pass
+        with count: busy[0]-=1
+up=http.server.ThreadingHTTPServer(('127.0.0.1',0),Up); up.daemon_threads=True; threading.Thread(target=up.serve_forever,daemon=True).start()
+source=open(root+'/lib/editor/pub.py').read(); check('the number of downloads can be tested','MOST=5000' in source); put(T+'/pubtest.py',"import http.client\nplain=http.client.HTTPConnection\nhttp.client.HTTPSConnection=lambda host,timeout,context: plain('127.0.0.1',%d,timeout=timeout)\n"%up.server_port+source.replace('MOST=5000','MOST=20')); os.remove(T+'/port')
+pub=subprocess.Popen(['/usr/bin/python3','-I',T+'/pubtest.py',T+'/port'],stdin=subprocess.DEVNULL); until(lambda: os.path.exists(T+'/port'),20); port=int(open(T+'/port').read())
+def ask_pub(path): s=socket.create_connection(('127.0.0.1',port),10); s.sendall(f'{P}{path} HTTP/1.1\r\n\r\n'.encode()); return s
+memory=lambda:int(subprocess.run(['/bin/ps','-o','rss=','-p',str(pub.pid)],capture_output=True,text=True).stdout)//1024
+slow=[ask_pub(f'/api/archives/x-1.0.{i}.tar.gz') for i in range(8)]; until(lambda: len(seen)>=4,10); time.sleep(3); check('four downloads run at once',len(seen)==4==busy[1]); check('a download is not kept in memory',memory()<100)
+s=slow.pop(0); s.settimeout(20); total=0
+while (d:=s.recv(1<<20)): total+=len(d)
+check('a download arrives whole',total>60<<20); s.close(); [s.close() for s in slow]; until(lambda: busy[0]==0,20); check('a download without a size is refused',fetch(P+'/api/archives/none-1.0.tar.gz')==b'502')
+check('a session has a limited number of downloads',[fetch(P+'/api/packages/meta') for _ in range(15)][-1]==b'429' and len(seen)<=20)
+pub.kill(); up.shutdown()
+parent=subprocess.Popen(['/usr/bin/python3','-I','-c',f'import subprocess,time; subprocess.Popen(["/usr/bin/python3","-I",{root+"/lib/editor/pub.py"!r},{T+"/port2"!r}]); time.sleep(600)']); until(lambda: os.path.exists(T+'/port2'),20); parent.kill(); parent.wait(); check('the download helper ends with its window',until(lambda: not any('/port2' in l for l in ours()),10)); [os.kill(int(l.split()[0]),signal.SIGKILL) for l in ours() if '/port2' in l]
 
 def clean(where,*more): return subprocess.run([root+'/bin/pubjail','clean',*more],cwd=where,capture_output=True,text=True,env={'HOME':home,'PATH':'/usr/bin:/bin','PUBJAIL_HOME':base,'USER':'me','TMPDIR':os.environ.get('TMPDIR','/tmp')})
 def box(name,place): put(f'{base}/editor/{name}/roots.json',json.dumps([place])); put(f'{base}/editor/{name}/box/state/file'); return f'{base}/editor/{name}'
-mine=box('mine',W); other=box('other',home+'/code/elsewhere'); state=base+'/editor-state/three'; put(state+'/note.json',json.dumps({'box':mine})); lock=boxes.held(state+'/lock')
-r=clean(W); check('clean does not touch a window in use',r.returncode==1 and 'Close it' in r.stderr and os.path.exists(mine)); lock.close()
-r=clean(W); check("clean deletes this project's editor folder only",r.returncode==0 and not os.path.exists(mine) and os.path.exists(other)); r=clean(W,'--all'); check('clean --all deletes every editor folder',r.returncode==0 and not os.path.exists(other)); check('clean keeps your list of folders',os.path.exists(base+'/editor-folders.txt'))
+mine=box('mine',W); other=box('other',home+'/code/elsewhere'); os.makedirs(mine+'/box/tmp/shut/in'); deny(mine+'/box/tmp/shut'); deny(mine+'/box/tmp'); deny(mine); state=base+'/editor-state/three'; put(state+'/note.json',json.dumps({'box':mine})); lock=boxes.held(state+'/lock')
+r=clean(W); check('clean does not touch a window in use',r.returncode==1 and 'Close it' in r.stderr and not boxes.gone(mine)); lock.close()
+r=clean(W); check("clean deletes this project's editor folder only",r.returncode==0 and boxes.gone(mine) and os.path.exists(other)); r=clean(W,'--all'); check('clean --all deletes every editor folder',r.returncode==0 and not os.path.exists(other)); check('clean keeps your list of folders',os.path.exists(base+'/editor-folders.txt'))
 r=subprocess.run([root+'/bin/pubjail','editor'],cwd='/',capture_output=True,text=True); line=next((l for l in r.stdout.split('\n') if 'dart.analyzerPath' in l),''); check('the editor command prints a setting that works',os.path.isfile(json.loads('{'+line+'}')['dart.analyzerPath']))
 shutil.rmtree(T,ignore_errors=True); sys.exit(failed)

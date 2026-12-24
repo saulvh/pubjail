@@ -28,15 +28,17 @@ def pick(value,wanted):
     return out
 CONTROL=re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]'); URL=r'https://[A-Za-z0-9][A-Za-z0-9.-]{0,250}(?::[0-9]{1,5})?(?:[/?#][A-Za-z0-9/._~?#&=:+,@-]{0,1500})?'
 WEB=re.compile(URL); LINK=re.compile(r'\]\((?!'+URL+r'(?: "[A-Za-z0-9 .,_-]{0,200}")?\))')
-OPENING=re.compile(r'<(?=[A-Za-z/!?])(?!'+URL+'>)'); RISKY=re.compile(r'(?<![A-Za-z0-9+.-])(command|vscode(?:-[a-z]{1,20}){0,3}|javascript|vbscript|data|file):(?=\S)',re.I); FENCE=re.compile(r'```([A-Za-z0-9_+-]{0,40})(?:[ \t{][^`]*)?'); LANGUAGE=re.compile('[A-Za-z0-9_+-]{0,40}')
+OPENING=re.compile(r'<(?=[A-Za-z/!?])(?!'+URL+'>)'); RISKY=re.compile(r'(?<![A-Za-z0-9+.-])(command|vscode(?:-[a-z]{1,20}){0,3}|javascript|vbscript|data|file|mailto):(?=\S)',re.I); FENCE=re.compile(r'```([A-Za-z0-9_+-]{0,40})(?:[ \t{][^`]*)?'); LANGUAGE=re.compile('[A-Za-z0-9_+-]{0,40}')
+AUTO=re.compile('('+URL+r'(?![^\s()\[\]"\'<>.,;:!?*`]))|(?:https?|ftp|mailto)(?=:)|www(?=\.)|(?<=[A-Za-z0-9._+-])@(?=[A-Za-z0-9])',re.I)
+def calmed(text): return AUTO.sub(lambda m:m.group() if m.group(1) else '@ ' if m.group()=='@' else m.group()+' ',text)
 def simple(text,limit): return CONTROL.sub('',text[:limit].replace('\r\n','\n').replace('\r','\n'))
-def note(v): return simple(v,LONG).replace('](','] (') if type(v) is str else NOTHING
+def note(v): return calmed(simple(v,LONG)).replace('](','] (') if type(v) is str else NOTHING
 def web(v): return v if type(v) is str and WEB.fullmatch(v) else NOTHING
 def code(text,language=''): return '\n\n```'+language+'\n'+simple(text,WORDS).replace('```','` ` `').strip('\n')+'\n```\n\n'
 def prose(text):
     text=LINK.sub('] (',text.replace('```','` ` `').replace('~~~','~ ~ ~')).replace('![','! [').replace(']:','] :'); text=RISKY.sub(r'\1 :',text)
     calm=all(l.count('`')%2==0 for l in text.split('\n')) and '``' not in text and '\\`' not in text; out=[]
-    for line in text.split('\n'): out.append('`'.join(p if n%2 and calm and '|' not in p else OPENING.sub('< ',p) for n,p in enumerate(line.split('`'))))
+    for line in text.split('\n'): out.append('`'.join(p if n%2 and calm and '|' not in p else calmed(OPENING.sub('< ',p)) for n,p in enumerate(line.split('`'))))
     return '\n'.join(out)
 def words(v):
     if type(v) is not str: return NOTHING
@@ -60,11 +62,16 @@ def contents(v):
     if len(said)==1: return said[0]
     return {'kind':'markdown','value':'\n\n---\n\n'.join(p['value'] if p['kind']=='markdown' else code(p['value']) for p in said)} if said else NOTHING
 def documentation(v): return note(v) if type(v) is str else spoken(v)
-def place(v):
-    path=named(v); return 'file://'+urllib.parse.quote(path) if path else NOTHING
+GATE=[None,{}]
+def gate(access): GATE[:]=[access,{}]
+def reached(v):
+    if GATE[0] is None or type(v) is not str: return False
+    if v not in GATE[1]: GATE[1][v]=GATE[0].reach(v) is not None
+    return GATE[1][v]
+def place(v): return 'file://'+urllib.parse.quote(named(v)) if reached(v) else NOTHING
 def target(v):
     path=named(v)
-    return web(v) if not path else 'file://'+urllib.parse.quote(path) if re.fullmatch(r'/[A-Za-z0-9/._+=-]{1,1000}',path) else NOTHING
+    return web(v) if not path else 'file://'+urllib.parse.quote(path) if reached(v) and re.fullmatch(r'/[A-Za-z0-9/._+=-]{1,1000}',path) else NOTHING
 def unsafe(text): return any(m.group(2) and not re.match(r'[0-9]|\{[0-9]{1,4}[}:|]',m.group(2)) for m in re.finditer(r'(\\.)|\$(?=(.{0,7}))',text,re.S))
 KIND=like(r'[A-Za-z][A-Za-z0-9.]*')
 YAML=('**/pubspec.yaml','**/analysis_options.yaml','**/lib/{fix_data.yaml,fix_data/**.yaml}')

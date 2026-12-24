@@ -6,7 +6,11 @@ def held(path):
     f=open(path,'a')
     try: fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB); return f
     except OSError: f.close(); return None
-def erase(path): return subprocess.run(['/usr/bin/sandbox-exec','-D','TARGET='+path,'-f',lib+'/clean.sb','/bin/sh','-c','for i in 1 2 3 4 5; do /bin/rm -rf "$1" 2>/dev/null && exit; /bin/chmod -RN "$1" 2>/dev/null; /usr/bin/chflags -R nouchg,nouappnd "$1" 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /bin/chmod -R u+rwx "$1" 2>/dev/null; done; /bin/rm -rf "$1"','sh',path],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
+def gone(path):
+    try: os.lstat(path); return False
+    except FileNotFoundError: return True
+    except OSError: return False
+def erase(path): return subprocess.run(['/usr/bin/sandbox-exec','-D','TARGET='+path,'-f',lib+'/clean.sb','/bin/sh','-c','for i in 1 2 3 4 5; do /bin/rm -rf "$1" 2>/dev/null; /bin/mkdir "$1" 2>/dev/null && exec /bin/rmdir "$1"; /bin/chmod -N "$1" 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /usr/bin/chflags -R nouchg,nouappnd "$1" 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /bin/chmod -R u+rwx "$1" 2>/dev/null; done; exit 1','sh',path],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0 and gone(path)
 def usable(path):
     try:
         if not stat.S_ISDIR(os.lstat(path).st_mode): return False
@@ -15,7 +19,7 @@ def usable(path):
 def prepare(box):
     for d in ('home','tmp','state','pub'):
         path=f'{box}/{d}'
-        if os.path.lexists(path) and not usable(path): erase(path)
+        if not gone(path) and not usable(path): erase(path)
         os.makedirs(path,exist_ok=True)
         if not usable(path): raise OSError(path)
 class Gate:
@@ -25,21 +29,31 @@ class Gate:
 def note(state):
     try:
         with open(state+'/note.json') as f: return json.load(f)
-    except (OSError,ValueError): return {}
+    except FileNotFoundError: return {}
+    except (OSError,ValueError): return None
+def keep(state,data):
+    with open(state+'/note.part','w') as f: json.dump(data,f)
+    os.rename(state+'/note.part',state+'/note.json')
 def windows(base):
     folder=base+'/editor-state'
-    return [folder+'/'+n for n in sorted(os.listdir(folder)) if os.path.isdir(folder+'/'+n)] if os.path.isdir(folder) else []
-def stop(run): return not os.path.isdir(run) or subprocess.run(['/usr/bin/python3','-I',lib+'/stop.py',run],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
+    return [] if gone(folder) else [folder+'/'+n for n in sorted(os.listdir(folder)) if n!='.lock']
+def stop(run): return gone(run) or subprocess.run(['/usr/bin/python3','-I',lib+'/stop.py',run],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
 def end(state):
-    data=note(state); run=data.get('run'); proxy=data.get('proxy')
-    if proxy and subprocess.run(['/bin/ps','-ww','-o','command=','-p',str(proxy)],capture_output=True,text=True).stdout.find(state+'/port')>=0:
-        try: os.kill(proxy,signal.SIGKILL)
+    data=note(state)
+    if not isinstance(data,dict): return False
+    run=data.get('run'); proxy=data.get('proxy')
+    if proxy:
+        try:
+            os.kill(proxy,0); command=subprocess.run(['/bin/ps','-ww','-o','command=','-p',str(proxy)],capture_output=True,text=True).stdout
+            if state+'/port' in command: os.kill(proxy,signal.SIGKILL)
+            elif not command.strip(): os.kill(proxy,0); return False
         except ProcessLookupError: pass
+        except PermissionError: pass
     if run and not stop(run): return False
     if run:
         shutil.rmtree(run,ignore_errors=True)
-        if os.path.lexists(run): erase(run)
-    shutil.rmtree(state,ignore_errors=True); return True
+        if not gone(run) and not erase(run): return False
+    shutil.rmtree(state,ignore_errors=True); return gone(state)
 def sweep(base):
     for state in windows(base):
         lock=held(state+'/lock')
@@ -47,14 +61,17 @@ def sweep(base):
 def overlap(a,b): a,b=fold(a),fold(b); return a==b or a.startswith(b.rstrip('/')+'/') or b.startswith(a.rstrip('/')+'/')
 if __name__=='__main__':
     base,project=sys.argv[1:3]
-    if not os.path.isdir(base+'/editor'): sys.exit()
+    if gone(base+'/editor'): sys.exit()
     with Gate(base):
-        sweep(base); used={note(s).get('box') for s in windows(base)}; chosen=[]
+        sweep(base); notes=[note(s) for s in windows(base)]; chosen=[]
+        if any(not isinstance(n,dict) for n in notes): sys.exit('pubjail: could not tell which editor windows are open. Close VS Code, then try again')
+        used={n.get('box') for n in notes}
         for n in sorted(os.listdir(base+'/editor')):
             box=base+'/editor/'+n
             try:
                 with open(box+'/roots.json') as f: roots=json.load(f)
-            except (OSError,ValueError): roots=[]
+            except FileNotFoundError: roots=[]
+            except (OSError,ValueError): sys.exit(f'pubjail: could not read which project {box} belongs to. Delete it, or run: pubjail clean --all') if project!='--all' else None
             if project=='--all' or any(overlap(project,r) for r in roots): chosen.append(box)
         if any(b in used for b in chosen): sys.exit('pubjail: an editor window is using this project in pubjail. Close it, then try again')
         sys.stdout.write(''.join(b+'\n' for b in chosen))

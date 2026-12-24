@@ -84,6 +84,23 @@ const steps = {
     await vs.workspace.saveAll();
     return out;
   },
+  async away() {
+    const main = await show('main.dart'), out = {};
+    for (const [name, text, word] of [['package', 'sorted', 'extension IterableExtension'], ['flutter', 'Scaffold(', 'class Scaffold '], ['sdk', 'String>', 'class String ']]) {
+      const got = await call('vscode.executeDefinitionProvider', main.uri, at(main, text, 2)), uri = got[0]?.targetUri ?? got[0]?.uri;
+      if (!uri) { out[name] = false; continue; }
+      const doc = await vs.workspace.openTextDocument(uri);
+      await vs.window.showTextDocument(doc, { preview: false });
+      out[name] = !!(await until(async () => (await call('vscode.executeHoverProvider', uri, at(doc, word, word.trimEnd().lastIndexOf(' ') + 2))).length, 30));
+    }
+    const other = await show('other.dart');
+    await change(other, '= 1;', '= 1;\nfinal page = Scaff;');
+    const list = await call('vscode.executeCompletionItemProvider', other.uri, at(other, 'Scaff;', 5), undefined, 200);
+    out.import = list.items.some((i) => (i.label.label ?? i.label).startsWith('Scaffold') && i.additionalTextEdits?.some((e) => e.newText.includes('package:flutter/')));
+    await change(other, '= 1;\nfinal page = Scaff;', '= 1;');
+    await vs.workspace.saveAll();
+    return out;
+  },
   async reload() { await vs.workspace.saveAll(); setTimeout(() => call('workbench.action.reloadWindow'), 500); },
   async close() { await vs.workspace.saveAll(); setTimeout(() => call('workbench.action.closeWindow'), 500); },
 };

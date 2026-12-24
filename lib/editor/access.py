@@ -1,8 +1,9 @@
-import fcntl,json,os,re,sys,urllib.parse
+import errno,fcntl,json,os,re,stat,sys,urllib.parse
 sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import hiding
-from boxes import fold
+from boxes import fold,gone
 PRIVATE=('.git','.ssh','.aws'); COPIES=('build','.dart_tool','android/.gradle','android/app/.cxx','ios/Pods'); KEPT=('package_config.json','package_graph.json','version')
+ODD=re.compile('[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff\\\\]|//|/\\.\\.?(/|$)')
 def real(path):
     path=os.path.realpath(path); rest=''
     while path!='/':
@@ -15,7 +16,7 @@ def named(uri):
     if not isinstance(uri,str) or len(uri)>4096 or not uri.startswith('file:///') or re.search(r'[\x00-\x20?#\\\x7f]',uri): return None
     try: path=urllib.parse.unquote(uri[7:],errors='strict')
     except UnicodeDecodeError: return None
-    return None if re.search(r'[\x00-\x1f\\\ud800-\udfff]|//|/\.\.?(/|$)',path) else path
+    return None if ODD.search(path) else path
 def local(uri): path=named(uri); return path and real(path)
 def inside(path,places): return any(path==p or path.startswith(p.rstrip('/')+'/') for p in places)
 def letters(text,fold):
@@ -39,15 +40,51 @@ def shape(pattern):
         else: out+=letters(c,True)
     return out
 def rule(folder,pattern): return '^'+letters(folder.rstrip('/'),True)+('/' if '/' in pattern else '/(.*/)?')+shape(pattern)+'(/|$)'
+def number(p):
+    try: s=os.lstat(p)
+    except FileNotFoundError: return None
+    except OSError: return 'unclear'
+    return (s.st_dev,s.st_ino) if stat.S_ISREG(s.st_mode) and s.st_nlink>1 else None
 class Access:
     def __init__(self,roots,dart,home,base,cache):
-        self.home=home; self.base=base; self.roots=sorted(set(roots)); self.missing=[]; self.rules=[]; self.links=set(); self.copies=[]; self.kept=[]
+        self.home=home; self.base=base; self.roots=sorted(set(roots)); self.missing=[]; self.rules=[]; self.links=set(); self.copies=[]; self.kept=[]; self.unclear=None
         self.bad=next((r for r in self.roots if not self.safe(r)),None)
         if self.bad: return
         flutter=os.path.dirname(os.path.dirname(os.path.dirname(dart))); self.dart=dart
         self.flutter=flutter if os.path.isdir(flutter+'/packages/flutter') else dart
         self.tools=[cache+'/hosted',cache+'/git',self.flutter,dart]; self.folders=list(self.roots)
         self.dependencies(); self.hide()
+    def reach(self,uri):
+        path=named(uri)
+        if not path: return None
+        todo=path.split('/'); at=''; links=0; places=self.folders+self.tools
+        while todo:
+            part=todo.pop(0)
+            if part in ('','.'): continue
+            if part=='..': at=os.path.dirname(at).rstrip('/'); continue
+            try: link=os.readlink(at+'/'+part)
+            except OSError as e:
+                if e.errno not in (errno.EINVAL,errno.ENOENT): return None
+                at+='/'+part
+                if not inside(at,places) and inside(fold(real(at)),[fold(self.base)]): return None
+                continue
+            links+=1; todo=link.split('/')+todo; at='' if link.startswith('/') else at
+            if links>40: return None
+        path=real(at or '/'); return path if inside(path,places) and not inside(fold(path),[fold(self.base)]) else None
+    def patterns(self,d):
+        path=d+'/.pubjailhide'
+        if gone(path): return []
+        try:
+            with open(path,encoding='utf-8',errors='replace') as f: text=f.read((1<<20)+1)
+        except OSError: text=None
+        if text is None or len(text)>1<<20: self.unclear=self.unclear or path; return []
+        return [p for l in text.splitlines() if not l.strip().startswith('#') and (p:=l.strip().strip('/'))]
+    def walk(self,folder):
+        def stuck(e):
+            if isinstance(e,FileNotFoundError): return
+            if e.filename==folder: self.unclear=self.unclear or folder
+            else: self.links.add(e.filename)
+        return os.walk(folder,onerror=stuck)
     def safe(self,place): return place!='/' and os.path.isdir(place) and not inside(self.home,[place]) and not inside(self.base,[place]) and not inside(place,[self.base])
     def allowed(self):
         listed=[l.strip() for l in hiding.lines(self.base+'/editor-folders.txt') if l.strip() and not l.strip().startswith('#')]
@@ -80,22 +117,23 @@ class Access:
         for folder in self.folders:
             self.rules+=[rule(folder,p) for p in (*PRIVATE,*hiding.SECRET)]; d=os.path.dirname(folder); own.append(folder)
             while d not in ('/',self.home): own.append(d); d=os.path.dirname(d)
-        for tool in self.tools: self.rules+=[rule(tool,p) for p in hiding.SECRET]
+        for tool in self.tools: self.rules+=[rule(tool,p) for p in (*PRIVATE,*hiding.SECRET)]
+        self.rules.append('^'+letters(self.tools[1],True)+'/cache(/|$)')
         found=[]; packs=set(self.folders)
         for folder in self.folders:
-            for d,ds,fs in os.walk(folder):
+            for d,ds,fs in self.walk(folder):
                 names=set(map(fold,fs))
                 if '.pubjailhide' in names: own.append(d)
                 if 'pubspec.yaml' in names: packs.add(d)
                 ds[:]=[n for n in ds if n!='.git']
-        listed=[(d,p) for d in sorted(set(own)) for p in hiding.patterns(d) if p]
+        listed=[(d,p) for d in sorted(set(own)) for p in self.patterns(d)]
         if listed: self.copies=['^'+letters(d,True)+'/'+shape(n)+'(/|$)' for d in sorted(packs) for n in COPIES]; self.kept=[f'{d}/.dart_tool/{n}' for d in sorted(packs) for n in KEPT]
         self.rules+=[rule(d,p) for d,p in listed]
         names=re.compile('|'.join(f'(?:{shape(p)})' for p in (*PRIVATE,*hiding.SECRET,*(p for _,p in listed if '/' not in p))),re.S); deep=[rule(d,p) for d,p in listed if '/' in p]
         paths=re.compile('|'.join(f'(?:{r})' for r in deep),re.S) if deep else None
         self.test=re.compile('|'.join(f'(?:{r})' for r in self.rules),re.S); self.built=re.compile('|'.join(f'(?:{r})' for r in self.copies) or '(?!)',re.S)
         for folder in self.folders:
-            for d,ds,fs in os.walk(folder):
+            for d,ds,fs in self.walk(folder):
                 for n in ds+fs:
                     p=os.path.join(d,n)
                     if (names.fullmatch(n) or names.fullmatch(fold(n)) or paths and paths.search(fold(p))) and self.test.search(fold(p)):
@@ -103,8 +141,8 @@ class Access:
                         if not self.test.search(p): self.links.add(p)
                         if os.path.islink(p): self.links.add(real(p)); found.append(real(p))
                 ds[:]=[n for n in ds if n not in PRIVATE]
-        twice={number for p in found for f in hiding.files(p) if (number:=hiding.number(f))}
-        if twice: self.links|={f for folder in self.folders for f in hiding.files(folder) if hiding.number(f) in twice}
+        twice={n for p in found for f in hiding.files(p) if (n:=number(f)) and n!='unclear'}
+        if twice: self.links|={f for folder in self.folders for f in hiding.files(folder) if number(f) in {*twice,'unclear'}}
         self.links={p for p in self.links if inside(p,self.folders) and p not in self.folders}
     def hides(self,path): return bool(self.test.search(fold(path))) or inside(path,self.links) or path not in self.kept and bool(self.built.search(fold(path)))
     def text(self):

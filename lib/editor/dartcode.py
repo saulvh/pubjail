@@ -66,3 +66,8 @@ def trailing(found):
 def same(a,b):
     try: return tokens(a)==tokens(b)
     except Unclear: return False
+def quoted(text,places):
+    out=[]; at=0
+    for p in sorted(places): out.append(text[at:p]+'\x01'); at=p
+    try: tokens(''.join(out)+text[at:]); return True
+    except Unclear: return False

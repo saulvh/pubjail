@@ -8,7 +8,8 @@ def watch(number,kind,notes=0):
     try: queue.control([select.kevent(number,kind,add,notes)],0,0); return True
     except OSError: return False
 if not watch(pid,select.KQ_FILTER_PROC,select.KQ_NOTE_EXIT): gone=True
-for number,kind in ((0,select.KQ_FILTER_READ),(1,select.KQ_FILTER_WRITE)): watch(number,kind)
+for number,kind in ((0,select.KQ_FILTER_READ),(1,select.KQ_FILTER_WRITE)):
+    if not watch(number,kind): closing=time.monotonic()
 while not gone:
     left=None if closing is None else closing-time.monotonic()
     if left is not None and left<=0:
@@ -20,4 +21,4 @@ while not gone:
         if e.filter==select.KQ_FILTER_PROC: gone=True
         elif e.flags&select.KQ_EV_EOF and closing is None: closing=time.monotonic()+8
 for _ in range(3):
-    if not os.path.isdir(own) or boxes.end(own): break
+    if boxes.gone(own) or boxes.end(own): break

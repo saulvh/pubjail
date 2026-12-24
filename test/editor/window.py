@@ -71,6 +71,8 @@ try:
         time.sleep(25); check('the window still works after forged messages','invalid_assignment' in (do('app','basics').get('got') or {}).get('diagnostics',[])); check('no forged edit',not os.path.exists(planted+'.edit')); print(sorted(servers()))
     got=do('app','edits'); print(json.dumps(got)); g=got.get('got') or {}
     for k,want in {'rename':[True]*3,'format':[True]*2,'fix':[True]*2,'refactor':[True]*2,'organize':True,'typed':True,'cleared':True}.items(): check('first window: '+k,g.get(k)==want,got)
+    got=do('app','away'); g=got.get('got') or {}
+    for k,want in {'package':'a file of a package','flutter':'a file of Flutter','sdk':'a file of the Dart SDK','import':'a completion that adds an import'}.items(): check('first window: '+want,g.get(k) is True,got)
     old=servers(); seen=ready('app'); held=set(helpers()); do('app','reload'); check('the window reloads',wait(lambda: ready('app')-seen,90))
     basics('after a reload',do('app','basics')); check('a reload starts one new language server',len(servers())==1 and not servers()&old,helpers()); print('left from before the reload',{p:c[:160] for p,c in helpers().items() if p in held})
     start('app2'); check('a second window opens',wait(lambda: ready('app2'),90)); check('both windows share one VS Code',main()==pid,main())

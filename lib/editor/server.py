@@ -43,17 +43,17 @@ if not first or first.get('method')!='initialize': sys.exit('pubjail: the editor
 params=first['params']; folders=[f['uri'] for f in params.get('workspaceFolders') or []] or [params['rootUri']]*bool(params.get('rootUri'))
 home=real(os.path.expanduser('~')); base=real(os.environ.get('PUBJAIL_HOME') or home+'/.pubjail'); cache=real(os.environ.get('PUB_CACHE') or home+'/.pub-cache')
 access=Access([p for p in map(local,folders) if p],dart,home,base,cache)
+if access.unclear: sys.exit(f'pubjail: could not read {access.unclear}, so it is not clear what to hide')
 if access.bad: sys.exit(f'pubjail: {access.bad} contains your own files, so it cannot be opened to package code')
 box=base+'/editor/'+boxes.key(access.roots); X=box+'/box'; name=f'{os.getpid()}-{os.urandom(4).hex()}'; run=X+'/run/'+name; own=base+'/editor-state/'+name
 with boxes.Gate(base):
     boxes.sweep(base); os.makedirs(own); lock=boxes.held(own+'/lock')
-    try: boxes.prepare(X); os.makedirs(run)
+    try: boxes.prepare(X); boxes.keep(own,{'box':box,'run':run}); os.makedirs(run)
     except OSError as e: sys.exit(f'pubjail: could not prepare {e}. Close VS Code and run: pubjail clean')
     with open(box+'/roots.json','w') as f: json.dump(access.roots,f)
-    with open(own+'/note.json','w') as f: json.dump({'box':box,'run':run},f)
 with open(here+'/editor.sb') as f: rules=f.read()+access.text()
 with open(own+'/editor.sb','w') as f: f.write(rules)
-subprocess.Popen(['/usr/bin/python3','-I',here+'/watch.py',own,str(os.getpid())],stderr=subprocess.DEVNULL,start_new_session=True)
+watcher=subprocess.Popen(['/usr/bin/python3','-I',here+'/watch.py',own,str(os.getpid())],stderr=subprocess.DEVNULL,start_new_session=True)
 server=proxy=None; code=[None]; ending=threading.Lock()
 def finish(*_):
     if not ending.acquire(blocking=False): return
@@ -64,7 +64,7 @@ def finish(*_):
     os._exit(code[0] if code[0] is not None else 143)
 for n in (signal.SIGTERM,signal.SIGINT,signal.SIGHUP): signal.signal(n,finish)
 proxy=subprocess.Popen(['/usr/bin/python3','-I',here+'/pub.py',own+'/port'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,start_new_session=True)
-with open(own+'/note.json','w') as f: json.dump({'box':box,'run':run,'proxy':proxy.pid},f)
+boxes.keep(own,{'box':box,'run':run,'proxy':proxy.pid})
 for _ in range(300):
     if os.path.exists(own+'/port'): break
     time.sleep(0.1)
@@ -90,7 +90,9 @@ def inward(raw):
     with order: messages=relay.inward(raw)
     for m in messages: send(*m)
     if raw.get('method')=='initialized': missing()
-for work in (feed,outward): threading.Thread(target=work,daemon=True).start()
+def guarded():
+    watcher.wait(); say('stopped: the watcher ended'); finish()
+for work in (feed,outward,guarded): threading.Thread(target=work,daemon=True).start()
 try:
     inward(first)
     while (raw:=read(client_in)) is not None: inward(raw)
