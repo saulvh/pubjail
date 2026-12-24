@@ -115,7 +115,7 @@ Problems, completion, hover, go to definition, rename, quick fixes, organize imp
 - **A project can turn this off.** Its own `.vscode/settings.json` can replace `dart.analyzerPath` once you trust the folder. Check that file before you trust a project.
 - **VS Code asks you first** when a change touches another file, `pubspec.yaml`, `analysis_options.yaml` or a build hook, or creates or renames a file. It shows the changes, and only those you tick are made. A rename that only puts the new name in place of the old one is done without asking.
 - **Folders outside your project,** such as a shared package next to it, can't be read until you add them to `~/.pubjail/editor-folders.txt`. VS Code shows a message that names them.
-- **What you lose:** hover text shows no images and only `https` links. Organize imports and fix all change only the open file. A fix can't delete or replace files. Dart files that you haven't saved yet get no analysis, and hidden files get none either.
+- **What you lose:** hover text shows no images and only `https` links. Organize imports and fix all change only the open file. A fix can't delete or replace files, and one with fields to fill in works only in the open file. Dart files that you haven't saved yet get no analysis, and hidden files get none either.
 - **The warning about editor plugins** before a build and in `pubjail doctor` still appears, because pubjail doesn't read your VS Code settings.
 
 ## Tested against an imitation of XCSSET

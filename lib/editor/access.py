@@ -1,6 +1,7 @@
 import fcntl,json,os,re,sys,urllib.parse
 sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import hiding
+from boxes import fold
 PRIVATE=('.git','.ssh','.aws'); COPIES=('build','.dart_tool','android/.gradle','android/app/.cxx','ios/Pods'); KEPT=('package_config.json','package_graph.json','version')
 def real(path):
     path=os.path.realpath(path); rest=''
@@ -37,7 +38,7 @@ def shape(pattern):
             else: out+='.+'; i=end+1
         else: out+=letters(c,True)
     return out
-def rule(folder,pattern): return '^'+letters(folder.rstrip('/'),False)+('/' if '/' in pattern else '/(.*/)?')+shape(pattern)+'(/|$)'
+def rule(folder,pattern): return '^'+letters(folder.rstrip('/'),True)+('/' if '/' in pattern else '/(.*/)?')+shape(pattern)+'(/|$)'
 class Access:
     def __init__(self,roots,dart,home,base,cache):
         self.home=home; self.base=base; self.roots=sorted(set(roots)); self.missing=[]; self.rules=[]; self.links=set(); self.copies=[]; self.kept=[]
@@ -59,7 +60,7 @@ class Access:
                     if os.path.exists(d+'/.dart_tool/package_config.json'): self.want(d); yield d+'/.dart_tool/package_config.json'; break
                     d=os.path.dirname(d)
             for d,ds,_ in os.walk(root):
-                if '.dart_tool' in ds: yield d+'/.dart_tool/package_config.json'
+                if '.dart_tool' in map(fold,ds): yield d+'/.dart_tool/package_config.json'
                 ds[:]=[n for n in ds if n not in ('.git','.dart_tool','build','node_modules','Pods','.symlinks','ephemeral')]
     def want(self,place):
         if inside(place,self.folders+self.tools): return
@@ -83,31 +84,33 @@ class Access:
         found=[]; packs=set(self.folders)
         for folder in self.folders:
             for d,ds,fs in os.walk(folder):
-                if '.pubjailhide' in fs: own.append(d)
-                if 'pubspec.yaml' in fs: packs.add(d)
+                names=set(map(fold,fs))
+                if '.pubjailhide' in names: own.append(d)
+                if 'pubspec.yaml' in names: packs.add(d)
                 ds[:]=[n for n in ds if n!='.git']
         listed=[(d,p) for d in sorted(set(own)) for p in hiding.patterns(d) if p]
-        if listed: self.copies=[f'{d}/{n}' for d in sorted(packs) for n in COPIES]; self.kept=[f'{d}/.dart_tool/{n}' for d in sorted(packs) for n in KEPT]
+        if listed: self.copies=['^'+letters(d,True)+'/'+shape(n)+'(/|$)' for d in sorted(packs) for n in COPIES]; self.kept=[f'{d}/.dart_tool/{n}' for d in sorted(packs) for n in KEPT]
         self.rules+=[rule(d,p) for d,p in listed]
         names=re.compile('|'.join(f'(?:{shape(p)})' for p in (*PRIVATE,*hiding.SECRET,*(p for _,p in listed if '/' not in p))),re.S); deep=[rule(d,p) for d,p in listed if '/' in p]
         paths=re.compile('|'.join(f'(?:{r})' for r in deep),re.S) if deep else None
-        self.test=re.compile('|'.join(f'(?:{r})' for r in self.rules),re.S)
+        self.test=re.compile('|'.join(f'(?:{r})' for r in self.rules),re.S); self.built=re.compile('|'.join(f'(?:{r})' for r in self.copies) or '(?!)',re.S)
         for folder in self.folders:
             for d,ds,fs in os.walk(folder):
                 for n in ds+fs:
                     p=os.path.join(d,n)
-                    if (names.fullmatch(n) or paths and paths.search(p)) and self.test.search(p):
+                    if (names.fullmatch(n) or names.fullmatch(fold(n)) or paths and paths.search(fold(p))) and self.test.search(fold(p)):
                         found.append(p)
+                        if not self.test.search(p): self.links.add(p)
                         if os.path.islink(p): self.links.add(real(p)); found.append(real(p))
                 ds[:]=[n for n in ds if n not in PRIVATE]
         twice={number for p in found for f in hiding.files(p) if (number:=hiding.number(f))}
         if twice: self.links|={f for folder in self.folders for f in hiding.files(folder) if hiding.number(f) in twice}
         self.links={p for p in self.links if inside(p,self.folders) and p not in self.folders}
-    def hides(self,path): return bool(self.test.search(path)) or inside(path,self.links) or path not in self.kept and inside(path,self.copies)
+    def hides(self,path): return bool(self.test.search(fold(path))) or inside(path,self.links) or path not in self.kept and bool(self.built.search(fold(path)))
     def text(self):
         quote=lambda p:'"'+p.replace('\\','\\\\').replace('"','\\"')+'"'
         out=[f'(allow file-read* (subpath {quote(p)}))' for p in self.folders+self.tools]
-        out+=[f'(deny file-read-data file-link (with no-report) (subpath {quote(p)}))' for p in self.copies]+[f'(allow file-read-data (literal {quote(p)}))' for p in self.kept]
+        out+=[f'(deny file-read-data file-link (with no-report) (regex #"{p}"))' for p in self.copies]+[f'(allow file-read-data (literal {quote(p)}))' for p in self.kept]
         out+=[f'(deny file-read-data file-link (with no-report) (regex #"{r}"))' for r in self.rules]
         out+=[f'(deny file-read-data file-link (with no-report) (subpath {quote(p)}))' for p in sorted(self.links)]
         return '\n'.join(out)+'\n'

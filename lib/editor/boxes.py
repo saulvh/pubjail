@@ -1,5 +1,6 @@
-import fcntl,hashlib,json,os,shutil,signal,stat,subprocess,sys,tempfile
+import fcntl,hashlib,json,os,shutil,signal,stat,subprocess,sys,tempfile,unicodedata
 lib=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+def fold(text): return unicodedata.normalize('NFD',unicodedata.normalize('NFD',text).casefold())
 def key(roots): return hashlib.sha256('\n'.join(roots).encode()).hexdigest()[:16]
 def held(path):
     f=open(path,'a')
@@ -43,7 +44,7 @@ def sweep(base):
     for state in windows(base):
         lock=held(state+'/lock')
         if lock: end(state); lock.close()
-def overlap(a,b): return a==b or a.startswith(b.rstrip('/')+'/') or b.startswith(a.rstrip('/')+'/')
+def overlap(a,b): a,b=fold(a),fold(b); return a==b or a.startswith(b.rstrip('/')+'/') or b.startswith(a.rstrip('/')+'/')
 if __name__=='__main__':
     base,project=sys.argv[1:3]
     if not os.path.isdir(base+'/editor'): sys.exit()

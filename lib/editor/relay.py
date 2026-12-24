@@ -1,5 +1,6 @@
 import json,math,os,re,time
-from access import inside,local,named
+from access import inside,local,named,real
+from boxes import fold
 from dartcode import same
 from shape import DIAGNOSTIC,EDIT,KIND,LOCATION,MESSAGES,NOTHING,PLAIN,SETTINGS,answers,every,flag,note,num,pick,place,registration,welcome
 FORMATTING={'textDocument/formatting','textDocument/rangeFormatting','textDocument/rangesFormatting','textDocument/onTypeFormatting'}
@@ -94,10 +95,12 @@ class Relay:
         if not confirm: return {'documentChanges':out}
         if not ask: raise Refused('an edit to another file')
         for c in out:
-            for e in c.get('edits',[c]): e['annotationId']='pubjail'
+            for e in c.get('edits',[c]):
+                if e.get('insertTextFormat')==2: raise Refused('a snippet outside the open file')
+                e['annotationId']='pubjail'
         return {'documentChanges':out,'changeAnnotations':ASK}
     def runs(self,path):
-        parts=path.split('/'); return not path.endswith('.dart') or bool({'hook','analyzer_plugin'}&set(parts[:-1])) or parts[-1]=='flutter_test_config.dart'
+        parts=fold(path).split('/'); return not path.endswith('.dart') or bool({'hook','analyzer_plugin'}&set(parts[:-1])) or parts[-1]=='flutter_test_config.dart'
     def text(self,path):
         if path in self.docs: return self.current(path)
         try:
@@ -192,7 +195,7 @@ class Relay:
             name=params.get('command'); listed=params.get('arguments') or []
             if name not in self.commands: return empty
             first=listed[0] if listed else None; first=first.get('path') if isinstance(first,dict) else first
-            file=self.offered.get(mark(name,listed)) or (os.path.realpath(first) if isinstance(first,str) and first.startswith('/') and '\0' not in first else None)
+            file=self.offered.get(mark(name,listed)) or (real(first) if isinstance(first,str) and first.startswith('/') and '\0' not in first else None)
             if name not in ('dart.logAction','refactor.validate'): self.started=(json.dumps(m['id']),file,name not in IN_FILE,self.clock()+WAIT*(4 if 'InWorkspace' in name else 1))
         elif method in FORMATTING: given=self.current(path)
         elif method=='textDocument/rename': given=(self.word(path,params.get('position')),params.get('newName') or '')

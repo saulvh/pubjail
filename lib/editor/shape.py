@@ -27,15 +27,14 @@ def pick(value,wanted):
         elif key!=name: return NOTHING
     return out
 CONTROL=re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]'); URL=r'https://[A-Za-z0-9][A-Za-z0-9.-]{0,250}(?::[0-9]{1,5})?(?:[/?#][A-Za-z0-9/._~?#&=:+,@-]{0,1500})?'
-WEB=re.compile(URL); LINK=re.compile(r'\]\((?!'+URL+r'(?: "[A-Za-z0-9 .,_-]{0,200}")?\))'); NAMED=re.compile(r'\]:(?! {0,3}'+URL+r' *(?:\n|$))')
+WEB=re.compile(URL); LINK=re.compile(r'\]\((?!'+URL+r'(?: "[A-Za-z0-9 .,_-]{0,200}")?\))')
 OPENING=re.compile(r'<(?=[A-Za-z/!?])(?!'+URL+'>)'); RISKY=re.compile(r'(?<![A-Za-z0-9+.-])(command|vscode(?:-[a-z]{1,20}){0,3}|javascript|vbscript|data|file):(?=\S)',re.I); FENCE=re.compile(r'```([A-Za-z0-9_+-]{0,40})(?:[ \t{][^`]*)?'); LANGUAGE=re.compile('[A-Za-z0-9_+-]{0,40}')
 def simple(text,limit): return CONTROL.sub('',text[:limit].replace('\r\n','\n').replace('\r','\n'))
 def note(v): return simple(v,LONG).replace('](','] (') if type(v) is str else NOTHING
 def web(v): return v if type(v) is str and WEB.fullmatch(v) else NOTHING
 def code(text,language=''): return '\n\n```'+language+'\n'+simple(text,WORDS).replace('```','` ` `').strip('\n')+'\n```\n\n'
 def prose(text):
-    text=NAMED.sub('] :',LINK.sub('] (',text.replace('```','` ` `').replace('~~~','~ ~ ~'))); text=RISKY.sub(r'\1 :',text)
-    if '](' in text or ']:' in text: text=text.replace('![','! [')
+    text=LINK.sub('] (',text.replace('```','` ` `').replace('~~~','~ ~ ~')).replace('![','! [').replace(']:','] :'); text=RISKY.sub(r'\1 :',text)
     calm=all(l.count('`')%2==0 for l in text.split('\n')) and '``' not in text and '\\`' not in text; out=[]
     for line in text.split('\n'): out.append('`'.join(p if n%2 and calm and '|' not in p else OPENING.sub('< ',p) for n,p in enumerate(line.split('`'))))
     return '\n'.join(out)
