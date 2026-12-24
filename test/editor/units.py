@@ -17,6 +17,7 @@ uri=lambda p:'file://'+p
 def config(places): put(W+'/.dart_tool/package_config.json',json.dumps({'configVersion':2,'packages':[{'name':f'p{i}','rootUri':uri(p),'packageUri':'lib/'} for i,p in enumerate(places)]}))
 def access(*roots): return Access([real(r) for r in roots or (W,)],dart,home,base,cache)
 
+from dartcode import same
 put(W+'/lib/main.dart','int one = 1;\n'); put(W+'/pubspec.yaml')
 said=[]
 def fresh():
@@ -63,6 +64,37 @@ check('formatting may not drop a comma between values',not format([span(1,8,1,9,
 check('formatting answers with more in them are refused',not format([{**span(1,9,2,4,' '),'uri':uri(home+'/.zshrc')}]))
 check('formatting follows your typing',format([span(4,0,4,2,' ')],{'range':span(3,0,3,0,'')['range'],'text':'foo();\n'}))
 check('wide letters are counted as the editor does',format([span(3,12,3,13,'  ')])); check('formatting may not bring back old code',not format([span(1,2,1,7,'call')],{'range':span(1,2,1,6,'')['range'],'text':'other'}))
+
+for name,a,b in (('new lines around code','f(a,b){g();}','f(a, b) {\n  g();\n}\n'),('a last comma in a call','f(a, b);','f(\n  a,\n  b,\n);'),('a last comma after one value','f(a);','f(\n  a,\n);'),('a last comma after one parameter','x((a) { g(); });','x((\n  a,\n) {\n  g();\n});'),('spaces in an interpolation',"var s = 'a ${ b+c } d';","var s = 'a ${b + c} d';"),('spaces after a comment','f(); // a  \n','f(); // a\n'),('a last comma before a comment','f(a // x\n);','f(\n  a, // x\n);'),('nested type arguments','List<List<int> > a;','List<List<int>> a;')): check(f'formatting may change {name}',same(a,b))
+for name,a,b in (('a line break inside a comment','f(); // a g();\n','f(); // a\ng();\n'),('a line break that ends a comment','// a\ng();\n','// a g();\n'),('spaces inside a string',"var s = 'a b';","var s = 'a  b';"),('spaces inside a raw string',"var s = r'a b';","var s = r'ab';"),('line breaks in a long string',"var s = '''a\nb''';","var s = '''a b''';"),('spaces in a string in an interpolation',"var s = '${f('a b')}';","var s = '${f('ab')}';"),('text beside an interpolation',"var s = 'a ${b} c';","var s = 'a ${b}c';"),('two words into one','int x;','intx;'),('two signs into one','a - -b;','a --b;'),('a comment into code','/* g(); */','g();'),('a record into a value','var a = (1,);','var a = (1);'),('a comma inside a string',"var s = 'a,)';","var s = 'a)';"),('code that cannot be read',"var s = 'a","var  s = 'a")): check(f'formatting may not change {name}',not same(a,b))
+
+def linked(value,method='textDocument/hover'): return reaches({'id':7,'result':value},method)[0]['result']
+fine={'kind':'markdown','value':'See [a](https://dart.dev/x) and [b](file:///x/y.dart). `int a: b`'}
+check('normal links in hover text stay',linked({'contents':fine})=={'contents':fine})
+for name,t in {'a command link':'[a](command:x.y?%5B%5D)','a VS Code link':'[a](vscode://x/y)','a VS Code Insiders link':'[a](vscode-insiders://x/y)','an unknown link':'[a](my-app:x)','a plain web link':'[a](http://x.y)','a link in brackets':'[a](<command:x>)','a link on the next line':'> [a](\n> command:x)','a named link':'[a][b]\n\n[b]: command:x','an automatic link':'<command:x>','an HTML link':'<a href="command:x">a</a>','a link in capitals':'[a](COMMAND:x)','a link with an escaped colon':'[a](command\\:x)','an unknown link with an escaped colon':'[a](my-app\\:x)','a link with a coded letter':'[a](&#99;ommand:x)','a link with a coded colon':'[a](command&colon;x)'}.items():
+    for where,v in {'hover':{'contents':{'kind':'markdown','value':t}},'plain hover':{'contents':[t]}}.items(): check(f'{name} in {where} text is broken',linked(v)!=v)
+item=lambda **k:linked({'isIncomplete':False,'items':[{'label':'a',**k}]},completion)['items'][0]
+check('a command link in completion text is broken','command:' not in json.dumps(item(documentation='[a](command:x)')) and 'command:' not in json.dumps(item(documentation={'kind':'markdown','value':'[a](command:x)'})))
+insert={'insertText':'[a](command:x)','textEdit':{'newText':'[a](command:x)'}}; check('text to insert is not changed',item(**insert)=={'label':'a',**insert})
+check('Markdown trust flags are removed',linked({'contents':{**fine,'isTrusted':True,'supportHtml':True}})=={'contents':fine})
+check('a command link in a message is broken','command:' not in json.dumps(reaches({'method':'window/showMessage','params':{'type':1,'message':'[a](command:x)'}})))
+def reported(address): return reaches({'method':'textDocument/publishDiagnostics','params':{'uri':uri(W+'/lib/main.dart'),'diagnostics':[{'message':'a','codeDescription':{'href':address}}]}})[0]['params']['diagnostics'][0]
+for scheme in ('command:x','vscode://x','http://x.y','javascript:x'):
+    check(f'a document link to {scheme} is dropped',linked([{'range':{},'target':scheme},{'range':{},'target':'https://dart.dev'}],'textDocument/documentLink')==[{'range':{},'target':'https://dart.dev'}])
+    check(f'a definition at {scheme} is dropped',linked([{'range':{},'uri':scheme},{'targetUri':scheme}],'textDocument/definition')==[])
+    check(f'a diagnostic loses its link to {scheme}',reported(scheme)=={'message':'a'})
+check('a normal diagnostic link stays','codeDescription' in reported('https://dart.dev/x'))
+
+def hello(result):
+    r=Relay(access(),said.append); r.inward({'id':0,'method':'initialize','params':{}}); return r,r.outward({'id':0,'result':result})[0][1]['result']
+renames={'willRename':{'filters':[{'scheme':'file','pattern':{'glob':'**/*.dart','matches':'file'}}]}}
+r,given=hello({'capabilities':{'hoverProvider':True,'positionEncoding':'utf-8','textDocumentSync':{'openClose':True,'change':2,'willSave':True,'willSaveWaitUntil':True,'save':{'includeText':True}},'notebookDocumentSync':{},'diagnosticProvider':{},'workspace':{'fileOperations':{'didCreate':{},**renames}},'executeCommandProvider':{'commands':['dart.edit.fixAll','workbench.action.terminal.sendSequence','dart.startDebugging']}},'more':1})
+check('only known features are switched on',given=={'capabilities':{'hoverProvider':True,'textDocumentSync':{'openClose':True,'change':2},'workspace':{'fileOperations':renames},'executeCommandProvider':{'commands':['dart.edit.fixAll']}}})
+check('a command that Dart does not offer is refused','dart.startDebugging' not in r.commands and r.trim(action,[{'title':'x','command':'dart.startDebugging'},good])==[good]); check('a Dart command that was not offered is refused',r.trim(action,[{'title':'x','command':'dart.edit.sortMembers'}])==[])
+check('an unclear welcome switches nothing on',hello(None)[1]=={'capabilities':{}} and hello({'capabilities':[1]})[1]=={'capabilities':{}})
+save={'id':7,'method':'textDocument/willSaveWaitUntil','params':{'textDocument':{'uri':uri(W+'/lib/main.dart')},'reason':1}}; r=fresh()
+check('a question before saving does not reach the server',[w for w,_ in r.inward(save)]==['client'] and r.inward({'method':'textDocument/willSave','params':save['params']})==[])
+r=fresh(); m=r.outward({'id':1,'method':'client/registerCapability','params':{'registrations':[{'id':'1','method':'textDocument/hover'},{'id':'2','method':'textDocument/willSaveWaitUntil'},{'id':'3','method':'textDocument/didSave'}]}}); check('unwanted registrations are left out',[x['id'] for x in m[0][1]['params']['registrations']]==['1'])
 
 for n in ('.env','sub/.ENV','Key.Properties','lib/a.PEM','.git/config','.git/logs'): put(W+'/'+n)
 put(W+'/.pubjailhide','# note\nNotes.txt\nconfig/private\n*.token\n'); put(W+'/lib/NOTES.txt'); put(W+'/config/private/deep/file'); put(W+'/config/public'); put(W+'/build/x.token')

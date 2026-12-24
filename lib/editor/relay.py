@@ -1,5 +1,7 @@
 import json,re
 from access import inside,local
+from dartcode import same
+from shape import REGISTER,clean,stray,welcome
 FORWARD={'window/showMessage','window/showMessageRequest','window/logMessage','window/workDoneProgress/create','$/progress','$/logTrace','$/cancelRequest','$/analyzerStatus','textDocument/publishDiagnostics','workspace/configuration','workspace/applyEdit','workspace/semanticTokens/refresh','workspace/inlayHint/refresh','workspace/codeLens/refresh','workspace/diagnostic/refresh','client/registerCapability','client/unregisterCapability','dart/textDocument/publishClosingLabels','dart/textDocument/publishOutline','dart/textDocument/publishFlutterOutline'}
 FORMATTING={'textDocument/formatting','textDocument/rangeFormatting','textDocument/rangesFormatting','textDocument/onTypeFormatting'}
 EDITABLE=('.dart','/pubspec.yaml','/analysis_options.yaml'); SHOWN=(*EDITABLE,'/fix_data.yaml')
@@ -25,9 +27,6 @@ def place(text,position):
     if line>=len(starts): return len(text)
     end=starts[line+1] if line+1<len(starts) else len(text); row=text[starts[line]:end].rstrip('\r\n')
     return starts[line]+len(row.encode('utf-16-le','surrogatepass')[:2*column].decode('utf-16-le','ignore'))
-def meaning(text):
-    text=re.sub(r',(?=(?:\s|//[^\n]*(?:\n|$)|/\*.*?\*/)*[)\]}])','',text,flags=re.S)
-    return re.sub(r'\s+','',text)
 def formatted(text,edits):
     if edits is None: return None
     if text is None or not isinstance(edits,list): raise Refused('formatting of an unknown file')
@@ -41,11 +40,11 @@ def formatted(text,edits):
     for a,b,new in sorted(spans,key=lambda s:s[:2]):
         if a<at: raise Refused('an unclear formatting answer')
         out+=text[at:a]+new; at=b
-    if meaning(out+text[at:])!=meaning(text): raise Refused('formatting that changes the code')
+    if not same(out+text[at:],text): raise Refused('formatting that changes the code')
     return edits
 class Relay:
     def __init__(self,access,say):
-        self.access=access; self.say=say; self.commands={'dart.goToLocation'}; self.asked={}; self.asks=set(); self.docs={}
+        self.access=access; self.say=say; self.commands=set(); self.asked={}; self.asks=set(); self.docs={}
     def editable(self,uri):
         path=local(uri); root=path and next((r for r in self.access.roots if inside(path,[r])),None)
         return bool(root) and not any(p.startswith('.') for p in path[len(root):].split('/')) and path.endswith(EDITABLE) and not self.access.hides(path)
@@ -65,9 +64,10 @@ class Relay:
                 uris+=named
         for uri in uris:
             if not self.editable(uri): return f'an edit to {uri}'
+        if (why:=stray(value)): return why
         name=value.get('command')
         if name is not None and not isinstance(name,dict) and (not isinstance(name,str) or name not in self.commands): return f'the editor command {name}'
-        return next((p for p in map(self.problem,value.values()) if p),None)
+        return next((p for k,v in value.items() if k!='data' and (p:=self.problem(v))),None)
     def trim(self,method,value):
         if method=='textDocument/completion' and isinstance(value,dict):
             if (why:=self.problem({k:v for k,v in value.items() if k!='items'})): raise Refused(why)
@@ -88,13 +88,14 @@ class Relay:
             key=json.dumps(m['id'])
             if key not in self.asked: self.say('refused an answer to nothing'); return []
             method,text=self.asked.pop(key)
-            if 'error' in m: return [('client',m)]
+            if 'error' in m: return [('client',{**m,'error':clean({k:v for k,v in m['error'].items() if k in ('code','message')})})]
             try:
-                if method=='initialize': self.commands.update(c for c in ((m['result'] or {}).get('capabilities',{}).get('executeCommandProvider') or {}).get('commands',[]) if isinstance(c,str) and c.startswith(('dart.','refactor.')))
+                if method=='initialize': m['result'],names=welcome(m['result']); self.commands=names|{'dart.goToLocation'}
                 elif method in FORMATTING: formatted(text,m['result'])
-                else: m['result']=self.trim(method,m['result'])
+                else: m['result']=self.trim(method,clean(m['result']))
             except (Refused,KeyError,TypeError,AttributeError) as e: self.say(f'refused {e}' if isinstance(e,Refused) else 'refused an unclear answer'); m['result']=None
             return [('client',m)]
+        if 'params' in m: m['params']=clean(m['params'])
         why=self.refusal(m)
         if not why:
             if 'id' in m: self.asks.add(json.dumps(m['id']))
@@ -115,9 +116,12 @@ class Relay:
             if not isinstance(items,list) or any(not isinstance(i,dict) or i.get('section')!='dart' for i in items): return 'to share other editor settings'
         if method=='client/registerCapability':
             listed=params.get('registrations') if isinstance(params,dict) else None
-            for r in listed if isinstance(listed,list) else [None]:
-                name=r.get('method') if isinstance(r,dict) else None
-                if not isinstance(name,str) or not (name.startswith('textDocument/') and not name.startswith('textDocument/willSave') or name in ('workspace/willRenameFiles','workspace/didChangeConfiguration')): return f'to register {name}'
+            if not isinstance(listed,list): return 'an unclear registration'
+            kept=[r for r in listed if isinstance(r,dict) and isinstance(r.get('method'),str) and r['method'] in REGISTER]
+            for r in listed:
+                if r not in kept: self.say(f'refused to register {r.get("method") if isinstance(r,dict) else None}')
+            if not kept: return 'an empty registration'
+            params['registrations']=kept
         if method=='$/progress':
             value=params.get('value') if isinstance(params,dict) else None
             if not isinstance(value,dict) or value.get('kind') not in ('begin','report','end'): return 'an unclear progress message'
@@ -132,6 +136,7 @@ class Relay:
         if uri is not None:
             path=local(uri)
             if path and (self.access.hides(path) or not path.endswith(SHOWN)): return [('client',{'jsonrpc':'2.0','id':m['id'],'result':None})] if 'id' in m else []
+        if method in ('textDocument/willSaveWaitUntil','textDocument/willSave'): return [('client',{'jsonrpc':'2.0','id':m['id'],'result':None})] if 'id' in m else []
         if method=='dart/connectToDtd' and 'id' in m: return [('client',{'jsonrpc':'2.0','id':m['id'],'error':{'code':-32601,'message':'pubjail does not connect package code to the Dart Tooling Daemon'}})]
         if method=='textDocument/didOpen': self.docs[uri]=[params['textDocument']['text']]
         elif method=='textDocument/didChange' and uri in self.docs:

@@ -64,7 +64,7 @@ for r in reports():
     if os.path.exists(r): os.remove(r)
 began=time.monotonic(); log=open(work+f'/{mode}-{form}.err','w')
 server=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,env=env,cwd='/')
-answers={}; diagnostics={}; edits=[]; opened=[]; leaked=[]; busy=[None]; change=threading.Condition(); lock=threading.Lock(); number=[0]
+answers={}; diagnostics={}; edits=[]; opened=[]; leaked=[]; registered=set(); busy=[None]; change=threading.Condition(); lock=threading.Lock(); number=[0]
 def send(m):
     data=json.dumps({'jsonrpc':'2.0',**m}).encode()
     with lock: server.stdin.write(b'Content-Length: %d\r\n\r\n'%len(data)+data); server.stdin.flush()
@@ -88,6 +88,7 @@ def listen():
             elif method=='workspace/applyEdit': edits.append(m['params']); send({'id':m['id'],'result':{'applied':True}})
             elif method=='workspace/configuration': leaked.extend(i.get('section') for i in m['params']['items'] if i.get('section')!='dart'); send({'id':m['id'],'result':[{} for _ in m['params']['items']]})
             elif method=='window/showDocument': opened.append(m['params']); send({'id':m['id'],'result':{'success':True}})
+            elif method=='client/registerCapability': registered.update(r['method'] for r in m['params']['registrations']); send({'id':m['id'],'result':None})
             elif 'id' in m: send({'id':m['id'],'result':None})
             change.notify_all()
 threading.Thread(target=listen,daemon=True).start()
@@ -105,7 +106,8 @@ def ask(method,params,seconds=240):
     m,at=answers[i]; return m.get('result',m.get('error')),at-start
 uri=lambda p:'file://'+p
 main=uri(project+'/lib/main.dart'); out={}
-result,_=ask('initialize',{'processId':os.getpid(),'rootUri':uri(project),'workspaceFolders':[{'uri':uri(project),'name':'app'}],'capabilities':{'workspace':{'applyEdit':True,'configuration':True,'didChangeWatchedFiles':{'dynamicRegistration':True},'workspaceEdit':{'documentChanges':True}},'window':{'workDoneProgress':True,'showDocument':{'support':True}},'textDocument':{'completion':{'completionItem':{'snippetSupport':True}},'codeAction':{'codeActionLiteralSupport':{'codeActionKind':{'valueSet':['quickfix','refactor','source']}}}}},'initializationOptions':{}})
+result,_=ask('initialize',{'processId':os.getpid(),'rootUri':uri(project),'workspaceFolders':[{'uri':uri(project),'name':'app'}],'capabilities':{'workspace':{'applyEdit':True,'configuration':True,'didChangeWatchedFiles':{'dynamicRegistration':True},'workspaceEdit':{'documentChanges':True}},'window':{'workDoneProgress':True,'showDocument':{'support':True}},'textDocument':{**{n:{'dynamicRegistration':True} for n in ('synchronization','hover','signatureHelp','definition','references','formatting','rangeFormatting','onTypeFormatting','rename','foldingRange','inlayHint','documentLink','colorProvider','codeLens','callHierarchy','typeHierarchy')},'semanticTokens':{'dynamicRegistration':True,'requests':{'full':True},'tokenTypes':[],'tokenModifiers':[],'formats':['relative']},'completion':{'dynamicRegistration':True,'completionItem':{'snippetSupport':True}},'codeAction':{'dynamicRegistration':True,'codeActionLiteralSupport':{'codeActionKind':{'valueSet':['quickfix','refactor','source']}}}}},'initializationOptions':{}})
+result=result if result and 'capabilities' in result else print(result)
 out['initialize']=round(time.monotonic()-began,1) if result else 'FAILED'
 if result:
     send({'method':'initialized','params':{}}); send({'method':'textDocument/didOpen','params':{'textDocument':{'uri':main,'languageId':'dart','version':1,'text':MAIN}}})
@@ -123,6 +125,8 @@ if result:
     out['completion median ms']=sorted(round(ask('textDocument/completion',{'textDocument':{'uri':main},'position':at('Scaffold(',4)})[1]*1000) for _ in range(15))[7]
     for text in ('sorted','Scaffold('):
         r,t=ask('textDocument/definition',{'textDocument':{'uri':main},'position':at(text,2)}); out['definition '+text]=[(x.get('uri') or x.get('targetUri')).split('/dev/')[-1] for x in r or [] if isinstance(x,dict)]
+    r,t=ask('textDocument/hover',{'textDocument':{'uri':main},'position':at('Scaffold(',2)}); out['hover letters']=len(json.dumps(r))
+    out['registered']=len(registered)
     r,t=ask('textDocument/codeAction',{'textDocument':{'uri':main},'range':{'start':at('Text('),'end':at('Text(')},'context':{'diagnostics':[]}}); out['code actions']=len(r or []); r,t=ask('textDocument/rename',{'textDocument':{'uri':main},'position':at('class Home',7),'newName':'House'}); out['rename edits']=json.dumps(r).count('newText')
     r,t=ask('textDocument/formatting',{'textDocument':{'uri':main},'options':{'tabSize':2,'insertSpaces':True}}); out['formatting edits']=len(r) if isinstance(r,list) else r
     r,t=ask('workspace/executeCommand',{'command':'dart.edit.organizeImports','arguments':[{'path':project+'/lib/main.dart'}]}); out['organize imports']=str(r)[:80]
