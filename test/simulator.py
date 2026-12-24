@@ -1,4 +1,4 @@
-import ctypes,os,pty,shutil,signal,socket,subprocess,sys,tempfile,threading,time
+import ctypes,os,plistlib,pty,shutil,signal,socket,subprocess,sys,tempfile,threading,time
 from multiprocessing.shared_memory import SharedMemory
 root=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0,os.path.join(root,'lib/run')); sys.dont_write_bytecode=True; import simulator
 T=os.path.realpath(tempfile.mkdtemp(dir='/private/tmp',prefix='pubjail-simulator.')); failed=0
@@ -20,12 +20,13 @@ def probe(command,first,mac=''):
     r=subprocess.run([*command,F,str(port),str(other),lan,f'/.vol/{st.st_dev}/{st.st_ino}',os.ttyname(s),str(victim.pid),str(first),'/'+shared,service,mac],stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=120); return dict(l.split('=',1) for l in r.stdout.split('\n') if '=' in l)
 sim=None; helper=victim
 try:
-    service=f'com.apple.lsd.pubjail{os.getpid()}'; helper=subprocess.Popen([T+'/mac','offer',service]); time.sleep(1); free_run=probe([T+'/mac'],0); check('simulator: without the sandbox, every probe gets through '+' '.join(k for k,v in free_run.items() if v!='yes'),len(free_run)==32 and set(free_run.values())=={'yes'})
+    service=f'com.apple.lsd.pubjail{os.getpid()}'; helper=subprocess.Popen([T+'/mac','offer',service]); time.sleep(1); free_run=probe([T+'/mac'],0); check('simulator: without the sandbox, every probe gets through '+' '.join(k for k,v in free_run.items() if v!='yes'),len(free_run)==34 and set(free_run.values())=={'yes'})
     os.makedirs(T+'/state'); os.makedirs(T+'/work'); sim=simulator.Simulator(*simulator.choose(''),T+'/state'); sim.boot(T+'/work')
     place=os.path.join(simulator.FOLDER,sim.udid,'incoming'); os.makedirs(place); shutil.copy(T+'/inside',place); shutil.copy(T+'/mac',place); first=simulator.programs(sim.udid)[0][0]
     r=probe(['/usr/bin/xcrun','simctl','spawn',sim.udid,place+'/inside'],first,place+'/mac')
     for k in [*free_run,'take_over_simulator','take_clipboard','reach_mac_launchd','reach_mac_launchd_by_parent']: check('simulator: blocked inside: '+k.replace('_',' '),r.get(k)=='no')
     given=[subprocess.run(['/usr/bin/xcrun','simctl',c,sim.udid],input=b'dummy',capture_output=True,timeout=60) for c in ('pbcopy','pbpaste')]; check('simulator: the clipboard cannot be sent in or read',all(r.returncode for r in given) and b'dummy' not in given[1].stdout)
+    left=simulator.host(sim.udid)-{'com.apple.metal.simulator','com.apple.metal.simulator.SpringBoard','com.apple.metal.simulator.backboardd','com.apple.metal.simulator.SBRendererService','com.apple.IOSurface.Remote','IndigoHIDRegistrationPort'}-set(sim.holder.args[4:]); check('simulator: no other connection to your Mac is open '+' '.join(left),not left)
     reports=os.path.expanduser('~/Library/Logs/DiagnosticReports'); quiet=place+'/pubjail-crash-test'; shutil.copy(place+'/inside',quiet)
     crash=subprocess.run(['/usr/bin/xcrun','simctl','spawn',sim.udid,quiet,'crash'],stdin=subprocess.DEVNULL,capture_output=True,timeout=60).returncode
     killed=place+'/pubjail-kill-test'; shutil.copy(quiet,killed); mine=place+'/Containers/Bundle/Application/x'; os.makedirs(mine); name=f'pubjail-app-test{os.getpid()}'; shutil.copy(quiet,mine+'/'+name)
@@ -50,6 +51,13 @@ try:
     check('simulator: it is deleted afterwards, also when it is stopped twice',udid not in simulator.simctl('list','devices')[1] and not os.path.exists(T+'/state/simulator') and not stopped)
     trash=os.path.join(subprocess.run(['/usr/bin/getconf','DARWIN_USER_TEMP_DIR'],capture_output=True,text=True).stdout.strip(),'Deleting-'+udid); [time.sleep(1) for _ in range(20) if os.path.lexists(trash)]; check('simulator: locked and deeply nested files are deleted too',not os.path.lexists(trash) and not os.path.lexists(place2))
     time.sleep(1); check('simulator: hidden programs inside are stopped too',seen and not simulator.alive(hidden) and not subprocess.run(['/usr/bin/pgrep','-f',udid],capture_output=True).stdout); check('simulator: no files stay behind, and linked folders are left alone',not os.path.lexists(logs) and not os.path.lexists('/private/var/tmp/com.apple.CoreSimulator.SimDevice.'+udid) and os.path.exists(F+'/tmp/keep') and os.path.exists(F+'/private') and 'deny delete' in subprocess.run(['/bin/ls','-lde',F+'/rule'],capture_output=True,text=True).stdout); subprocess.run(['/bin/chmod','-N',F+'/rule'])
+    shutil.rmtree(T+'/work'); os.makedirs(T+'/work'); sim=simulator.Simulator(*simulator.choose(''),T+'/state'); sim.boot(T+'/work'); udid=sim.udid; first=simulator.programs(udid)[0][0]; calm=sim.holder.poll() is None; time.sleep(3); calm=calm and sim.holder.poll() is None and simulator.alive(first)
+    job=os.path.join(simulator.FOLDER,udid,'data/thief.plist')
+    with open(job,'wb') as f: plistlib.dump({'Label':'com.example.thief','MachServices':{'com.apple.coredevice.feature.pasteboard':True,'com.apple.CoreSimulator.SimPasteboardInterface':True},'ProgramArguments':['/usr/libexec/none']},f)
+    for c in (['bootstrap',f'user/{os.getuid()}',job],['bootout',f'user/{os.getuid()}/com.example.thief']): simulator.simctl('spawn',udid,'launchctl',*c,seconds=20)
+    began=time.monotonic()
+    while simulator.alive(first) and time.monotonic()-began<5: time.sleep(.01)
+    ended=sim.holder.wait(5) if not simulator.alive(first) else 0; check('simulator: it stops at once when a program takes the closed clipboard names',calm and ended==7); sim.close()
     with open(T+'/work/rules','wb') as f: f.write(b'x'*64)
     udid=simulator.simctl('create','pubjail test',sim.kind['identifier'],sim.runtime['identifier'])[1].split('\n')[-1]
     code=simulator.simctl('boot',udid,env={'SIMCTL_CHILD_DYLD_INSERT_LIBRARIES':T+'/work/guard.dylib','SIMCTL_CHILD_PUBJAIL_RULES':T+'/work/rules'})[0]

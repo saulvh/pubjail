@@ -2,7 +2,7 @@ import ctypes,glob,json,os,plistlib,pty,random,re,select,shutil,signal,socket,su
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); import phone
 from phone import fail
 HERE=os.path.dirname(os.path.abspath(__file__)); HOME=os.path.realpath(os.path.expanduser('~')); FOLDER=HOME+'/Library/Developer/CoreSimulator/Devices'
-KEEP={'com.apple.metal.simulator','com.apple.metal.simulator.SpringBoard','com.apple.metal.simulator.backboardd','com.apple.metal.simulator.SBRendererService','com.apple.IOSurface.Remote','com.apple.CoreSimulator.SimFramebufferServer','IndigoHIDRegistrationPort'}
+KEEP={'com.apple.metal.simulator','com.apple.metal.simulator.SpringBoard','com.apple.metal.simulator.backboardd','com.apple.metal.simulator.SBRendererService','com.apple.IOSurface.Remote','IndigoHIDRegistrationPort'}
 CLIPBOARD=('com.apple.coredevice.dtpasteboardd','com.apple.coredevice.feature.pasteboard'); BRIDGE='com.apple.CoreSimulator.bridge'; OLD_CLIPBOARD='com.apple.CoreSimulator.SimPasteboardInterface'
 ID=re.compile(r'[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')
 def simctl(*c,seconds=120,env={}):
@@ -109,13 +109,15 @@ class Simulator:
         except (OSError,ValueError,KeyError,TypeError,plistlib.InvalidFileException): fail("could not close the simulator's clipboard, so the app was not installed")
         if simctl('spawn',u,'launchctl','bootout',f'{domain}/{BRIDGE}',seconds=30)[0]: fail("could not close the simulator's clipboard, so the app was not installed")
         shut=host(u)-KEEP|{CLIPBOARD[1],OLD_CLIPBOARD,'com.apple.CoreSimulator.host.bootstrap_port'}
-        self.holder=subprocess.Popen([hold,phone.run('/usr/bin/xcode-select','-p',text=True).stdout.strip(),u,*sorted(shut)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,start_new_session=True)
+        self.holder=subprocess.Popen([hold,phone.run('/usr/bin/xcode-select','-p',text=True).stdout.strip(),u,str(programs(u)[0][0]),*sorted(shut)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,start_new_session=True)
         if not select.select([self.holder.stdout],[],[],60)[0] or self.holder.stdout.readline().strip()!='ready': fail("could not close the simulator's connections to your Mac, so the app was not installed")
         code,text=simctl('spawn',u,'launchctl','bootstrap',domain,given,seconds=30)
         if code: fail('the simulator did not restart its helper: '+last(text))
     def check(self):
         first,every=programs(self.udid)
         if len(first)!=1 or len(every)<20 or not all(locked(p,'/Users') for p in every if alive(p)): fail("the simulator is not in pubjail's sandbox, so the app was not installed")
+    def broken(self):
+        if self.holder.poll()==7: fail('a program in the simulator tried to take over the clipboard or another closed connection to your Mac, so the simulator was stopped')
     def start(self,app,bundle,ready):
         u=self.udid; place=os.path.join(FOLDER,u,'incoming'); os.makedirs(place); inside=os.path.join(place,'App.app'); shutil.copytree(app,inside,symlinks=True)
         code,text=simctl('install',u,inside,seconds=300)
@@ -126,6 +128,7 @@ class Simulator:
         pid=int(pid[1]); text=b''; found=None; end=time.monotonic()+90
         while not found:
             if time.monotonic()>end: fail('the app started but did not open its debug connection')
+            self.broken()
             if not alive(pid): fail('the app closed right after it started')
             if select.select([self.master],[],[],.5)[0]: text=(text+os.read(self.master,65536))[-1<<20:]
             found=re.search(rb'Dart VM service is listening on http://127\.0\.0\.1:(\d{4,5})/([A-Za-z0-9_=-]+)/',text)
@@ -133,7 +136,8 @@ class Simulator:
         if int(found.group(1))!=self.port or not phone.dart('127.0.0.1',self.port,token): fail("the app's debug connection is not the one that pubjail asked for, so it was not used")
         with open(ready+'.new','w') as f: json.dump({'port':self.port,'token':token,'udid':u,'version':self.runtime['version'],'build':self.runtime['buildversion']},f)
         os.rename(ready+'.new',ready); threading.Thread(target=phone.Phone({}).drain,args=(self.master,text),daemon=True).start()
-        while alive(pid) and self.holder.poll() is None: time.sleep(.5)
+        while alive(pid) and self.holder.poll() is None: time.sleep(.1)
+        self.broken()
 def alive(pid):
     try: os.kill(pid,0); return True
     except OSError: return False
