@@ -179,7 +179,7 @@ E=(
   PATH=$ROOT/lib/shims:$X/flutter/bin:$X/home/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
   LANG=en_US.UTF-8 USER=$USER LOGNAME=$USER TERM=dumb SHELL=/bin/zsh
   HOME=$X/home CFFIXED_USER_HOME=$X/home TMPDIR=$X/tmp/ XDG_CONFIG_HOME=$X/config
-  PUBJAIL_BOX=$X PUBJAIL_PORT=$PORT DIRHELPER_USER_DIR_SUFFIX=pubjail-${KEY[1,16]}
+  PUBJAIL_BOX=$X PUBJAIL_PORT=$PORT PUBJAIL_GIT=$GIT DIRHELPER_USER_DIR_SUFFIX=pubjail-${KEY[1,16]}
   JAVA_HOME=$STUDIO_JAVA ANDROID_HOME=$SDK ANDROID_USER_HOME=$X/android
   "JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true -Duser.home=$X/home -Djava.io.tmpdir=$X/tmp"
   GRADLE_USER_HOME=$X/gradle GRADLE_MACOS_SANDBOX=off PUB_CACHE=$X/pub
