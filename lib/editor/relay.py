@@ -58,7 +58,7 @@ def bare(item):
     label=re.split(r'[({\n\u2026]',item['label'])[0]
     if not label.strip() or len(label)>100 or ODD.search(label): return NOTHING
     out={k:v for k,v in item.items() if k not in ('additionalTextEdits','insertTextFormat','insertTextMode')}; out['insertText']=label
-    if 'textEditText' in out: out['textEditText']=label
+    out['textEditText']=label
     if 'textEdit' in out: out['textEdit']={**out['textEdit'],'newText':label}
     return out
 class Relay:
