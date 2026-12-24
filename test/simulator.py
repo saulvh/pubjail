@@ -25,7 +25,7 @@ try:
     os.makedirs(T+'/state'); os.makedirs(T+'/work'); sim=simulator.Simulator(*simulator.choose(''),T+'/state'); sim.boot(T+'/work')
     place=os.path.join(simulator.FOLDER,sim.udid,'incoming'); os.makedirs(place); shutil.copy(T+'/inside',place); shutil.copy(T+'/mac',place); first=simulator.programs(sim.udid)[0][0]
     r=probe(['/usr/bin/xcrun','simctl','spawn',sim.udid,place+'/inside'],first,place+'/mac')
-    for k in [*free_run,'freeze_simulator','take_over_simulator','reach_mac_launchd','reach_mac_launchd_by_parent']: check('simulator: blocked inside: '+k.replace('_',' '),r.get(k)=='no')
+    for k in [*free_run,'freeze_simulator','take_over_simulator','reach_mac_launchd','reach_mac_launchd_by_parent']: check('simulator: blocked inside: '+k.replace('_',' ')+('' if r.get(k)=='no' else f' (answer: {r.get(k)}, watchdog: {sim.holder.poll()})'),r.get(k)=='no')
     halves=[('com.apple.CoreSimulator','SimPasteboardInterface'),('com.apple.coredevice','feature.pasteboard')]; names=['.'.join(h) for h in halves]+['com.example.control0','com.example.control1']; data=os.path.join(simulator.FOLDER,sim.udid,'data')
     for i,(front,back) in enumerate(halves):
         taker=f'{data}/tmp/taker{i}.xpc'; os.makedirs(taker); shutil.copy(T+'/taker',taker)
@@ -48,7 +48,7 @@ try:
             for k in missing: simulator.simctl('spawn',sim.udid,'launchctl','kickstart','-k',f'user/{os.getuid()}/{halves[k][0]}',seconds=60)
         return False
     ready=listening([]); given=[subprocess.run(['/usr/bin/xcrun','simctl',c,sim.udid],input=b'dummy',capture_output=True,timeout=60) for c in ('pbcopy','pbpaste')*5]; still=listening(heard()); taken=heard(); first=simulator.programs(sim.udid)[0]
-    if not (ready and still): print('note  watchdog:',sim.holder.poll(),'main program:',bool(first) and simulator.alive(first[0]),flush=True)
+    if not (ready and still): print('note  watchdog:',sim.holder.poll(),sim.holder.stdout.read().strip() if sim.holder.poll()==9 else '','main program:',bool(first) and simulator.alive(first[0]),flush=True)
     check('simulator: a program that owns the clipboard names gets nothing from your Mac '+' '.join(owned+taken),ready and still and len(owned)==2 and {l for l in taken if 'ARRIVED' in l}=={'ARRIVED id 102','ARRIVED id 103'})
     check('simulator: the clipboard cannot be sent in or read',all(r.returncode for r in given) and not any(b'dummy' in r.stdout for r in given))
     left=simulator.host(sim.udid)-{'com.apple.metal.simulator','com.apple.metal.simulator.SpringBoard','com.apple.metal.simulator.backboardd','com.apple.metal.simulator.SBRendererService','com.apple.IOSurface.Remote','IndigoHIDRegistrationPort'}-set(sim.holder.args[4:])-set(names); check('simulator: no other connection to your Mac is open '+' '.join(left),not left)
@@ -87,6 +87,7 @@ try:
     time.sleep(1); check('simulator: hidden programs inside are stopped too',seen and not simulator.alive(hidden) and not subprocess.run(['/usr/bin/pgrep','-f',udid],capture_output=True).stdout); check('simulator: no files stay behind, and linked folders are left alone',not os.path.lexists(logs) and not os.path.lexists('/private/var/tmp/com.apple.CoreSimulator.SimDevice.'+udid) and os.path.exists(F+'/tmp/keep') and os.path.exists(F+'/private') and 'deny delete' in subprocess.run(['/bin/ls','-lde',F+'/rule'],capture_output=True,text=True).stdout); subprocess.run(['/bin/chmod','-N',F+'/rule'])
     shutil.rmtree(T+'/work'); os.makedirs(T+'/work'); sim=simulator.Simulator(*simulator.choose(''),T+'/state'); sim.boot(T+'/work'); udid=sim.udid; first=simulator.programs(udid)[0][0]; calm=sim.holder.poll() is None; time.sleep(3); calm=calm and sim.holder.poll() is None and simulator.alive(first)
     check('simulator: it keeps running when nothing is wrong',calm)
+    os.kill(first,signal.SIGSTOP); time.sleep(1); sim.holder.send_signal(signal.SIGSTOP); time.sleep(5); os.kill(first,signal.SIGCONT); sim.holder.send_signal(signal.SIGCONT); time.sleep(3); check('simulator: it keeps running after your Mac paused everything for a while',sim.holder.poll() is None and simulator.alive(first))
     os.kill(first,signal.SIGSTOP); began=time.monotonic(); ended=0
     while time.monotonic()-began<15 and (sim.holder.poll() is None or simulator.alive(first)): time.sleep(.1)
     check('simulator: it is stopped when its main program no longer answers',sim.holder.poll()==9 and not simulator.alive(first)); sim.close()
