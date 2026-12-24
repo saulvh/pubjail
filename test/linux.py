@@ -134,7 +134,11 @@ def ask(n):
         c=socket.create_connection(('127.0.0.1',n),3); d=c.recv(9); return d.decode()
     except OSError: return 'refused'
 adb=os.environ['ANDROID_HOME']+'/platform-tools/adb'; time.sleep(1)
-print('APP',ask({port}),'ADBSERVER',ask(5037),'FAKE',subprocess.run([adb,'forward','tcp:0','tcp:1'],capture_output=True,text=True).stdout.strip()=='{port}','LOG',open(os.environ['ANDROID_HOME']+'/../log').read().strip(),flush=True)
+L=os.environ['ANDROID_HOME']+'/../log'
+for _ in range(50):
+    if open(L).read(): break
+    time.sleep(.1)
+print('APP',ask({port}),'ADBSERVER',ask(5037),'FAKE',subprocess.run([adb,'forward','tcp:0','tcp:1'],capture_output=True,text=True).stdout.strip()=='{port}','LOG',open(L).read().strip(),flush=True)
 print('DIRECT',os.path.exists('{A}/platform-tools/adb') and subprocess.run(['{A}/platform-tools/adb','shell','id'],capture_output=True).returncode,'REAL',os.path.exists('{W}/lib/a.dart'),'SECRET',os.path.exists('secret.env'),flush=True)
 print('ready',flush=True)
 while d:=os.read(3,9):
@@ -151,7 +155,7 @@ END
             if l.startswith('KEY r'): p.stdin.write('q'); p.stdin.flush()
         stop.cancel(); return p.wait(),seen
     code,seen=drive(); print(seen) if code else None; check('flutter run: the built app is installed',(0,'built\n'),(code,open(T+'/installed').read() if os.path.exists(T+'/installed') else ''))
-    check('flutter run: the debug connection and the app log arrive',True,'APP service ADBSERVER refused FAKE True LOG hello from the phone' in seen); check('flutter run: package code sees neither your real files nor hidden ones',True,'REAL False SECRET False' in seen); check('flutter run: your edit arrives on reload',True,'KEY r two False' in seen); check('flutter run: quitting stops the app and the connection',True,all(x in open(T+'/adb.log').read() for x in ('forward --remove tcp:','shell am force-stop com.example.app')))
+    check('flutter run: the debug connection and the app log arrive',['APP service ADBSERVER refused FAKE True LOG hello from the phone'],[l for l in seen.split('\n') if l.startswith('APP ')]); check('flutter run: package code sees neither your real files nor hidden ones',True,'REAL False SECRET False' in seen); check('flutter run: your edit arrives on reload',True,'KEY r two False' in seen); check('flutter run: quitting stops the app and the connection',True,all(x in open(T+'/adb.log').read() for x in ('forward --remove tcp:','shell am force-stop com.example.app')))
     check('flutter run: package code never reaches the phone',False,'shell id' in open(T+'/adb.log').read()); put(T+'/uid','10999'); check("flutter run: another app's debug connection is refused",True,'does not belong to the app' in drive(False)[1]); check('flutter run: nothing keeps running',1,subprocess.run(['pgrep','-f',A+'/platform-tools/adb'],capture_output=True).returncode)
     E['ANDROID_HOME']=T; put(T+'/platforms/x'); check('an SDK folder that contains your files is refused',True,'contains your own files' in go('flutter','build','apk').stderr); E['ANDROID_HOME']=A
     check('an output folder outside the project is refused',True,'inside your project' in go('flutter','build','apk','--split-debug-info=../out').stderr)
