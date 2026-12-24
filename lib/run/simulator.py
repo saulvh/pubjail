@@ -124,14 +124,19 @@ class Simulator:
         code,text=simctl('bootstatus',u,seconds=600)
         if code: fail('the simulator did not finish starting: '+last(text))
         self.check()
-        simctl('spawn',u,'launchctl','bootout',f'user/{os.getuid()}/{CLIPBOARD}',seconds=30)
+        simctl('spawn',u,'launchctl','bootout',f'user/{os.getuid()}/{CLIPBOARD}',seconds=120)
         given=os.path.join(device,'bridge.plist'); domain=f'user/{os.getuid()}'
         try:
             with open(os.path.join(device,'data/Library/LaunchDaemons',BRIDGE+'.plist'),'rb') as f: bridge=plistlib.load(f)
             del bridge['MachServices'][OLD_CLIPBOARD]
             with open(given,'wb') as f: plistlib.dump(bridge,f)
         except (OSError,ValueError,KeyError,TypeError,plistlib.InvalidFileException): fail("could not close the simulator's clipboard, so the app was not installed")
-        if simctl('spawn',u,'launchctl','bootout',f'{domain}/{BRIDGE}',seconds=30)[0]: fail("could not close the simulator's clipboard, so the app was not installed")
+        end=time.monotonic()+300; code=text=''
+        while True:
+            why=simctl('spawn',u,'launchctl','bootout',f'{domain}/{BRIDGE}',seconds=120)[1]; code,text=simctl('spawn',u,'launchctl','print',f'{domain}/{BRIDGE}',seconds=120)
+            if code and 'Could not find service' in text: break
+            if time.monotonic()>end: fail("could not close the simulator's clipboard, so the app was not installed: "+last(why or text))
+            time.sleep(1)
         shut=host(u)-KEEP|{'com.apple.CoreSimulator.host.bootstrap_port'}
         self.holder=subprocess.Popen([hold,phone.run('/usr/bin/xcode-select','-p',text=True).stdout.strip(),u,str(programs(u)[0][0]),*sorted(shut)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,start_new_session=True)
         answer=self.holder.stdout.readline().strip() if select.select([self.holder.stdout],[],[],300)[0] else 'no answer'
@@ -139,7 +144,7 @@ class Simulator:
             try: code=self.holder.wait(5)
             except subprocess.TimeoutExpired: code='-'
             fail(f"could not close the simulator's connections to your Mac, so the app was not installed (step {code}, {''.join(c for c in answer if c.isprintable())[:100]})")
-        code,text=simctl('spawn',u,'launchctl','bootstrap',domain,given,seconds=30)
+        code,text=simctl('spawn',u,'launchctl','bootstrap',domain,given,seconds=300)
         if code: fail('the simulator did not restart its helper: '+last(text))
         self.mark(os.path.join(device,'data')); self.mark(logs)
     def mark(self,place):
