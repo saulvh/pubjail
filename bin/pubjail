@@ -256,6 +256,9 @@ if [[ -x $DART/bin/dart ]]; then
     [[ $MAIN = $P ]] || jail /usr/bin/cmp -s $MAIN/pubspec.lock ${MAIN#$TREE}/pubspec.lock || print -u2 -r -- "pubjail: the lock file of this pub workspace is ${MAIN#$TREE}/pubspec.lock. Only the copy was updated; run flutter pub get to update your own"
   fi
   jail /bin/sh -c 'cd "$1" && touch pubspec.lock .dart_tool/package_config.json && cat > .dart_tool/version' sh $MAIN < <(/usr/bin/python3 -I -c 'import json,sys; sys.stdout.write(json.load(open(sys.argv[1]))["frameworkVersion"])' $FLUTTER/bin/cache/flutter.version.json) || die "could not prepare the packages"
+  if [[ $MAIN != $P ]] && /usr/bin/grep -qsF 'path.join(workspaceRefFile.parent.path, workspaceRoot)' $FLUTTER/packages/flutter_tools/lib/src/dart/pub.dart; then
+    jail /bin/sh -c 'mkdir -p .dart_tool/pub && rm -f .dart_tool/pub/workspace_ref.json && cat > .dart_tool/pub/workspace_ref.json' < <(/usr/bin/python3 -I -c 'import json,sys; print(json.dumps({"workspaceRoot":sys.argv[1]}))' $MAIN/.dart_tool/package_config.json) || die "could not prepare the packages"
+  fi
 fi
 [[ -z $PREPARE ]] || print -r -- "kinds: $KINDS
 $SOURCE" > $NOTE

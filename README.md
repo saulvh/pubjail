@@ -281,6 +281,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 | New app with `integration_test` | Flutter's own test package | built | built |
 | New app with Firebase, Firestore and Sentry | large prebuilt Swift packages | not tested | built |
 | New app with a Rust package | code compiled with `rustup` | built, also on Linux | not tested |
+| New app with a package next to it, and the same app as a pub workspace | folders you allow | built | built |
 | [Wonderous](https://github.com/gskinnerTeam/flutter-wonderous-app) | a full open-source app | built | built |
 | [Zulip](https://github.com/zulip/zulip-flutter) | a full open-source app | built* | built* |
 | [Saber](https://github.com/saber-notes/saber) | Rust and a layered app icon | fails | built |
@@ -288,6 +289,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 \* With pubjail 0.1.0, not repeated since.
 
 - **Saber on Android** needs libraries from `jitpack.io` and from a site without HTTPS. pubjail doesn't allow either.
+- **Packages outside the project** were not tested with `flutter run` on a real device, or on Linux. [LocalSend](https://github.com/localsend/localsend), a pub workspace, finds all its packages, but one of them needs `jcenter.bintray.com`, which pubjail doesn't allow, so its Android build fails.
 - **Minimum iOS version:** Xcode 27.3 needs iOS 15 or later, so it was raised in most of the new apps and in some libraries of Wonderous and Zulip.
 - **Time:** in a test with new Android apps, the first build took 208 s before downloads were shared, and 108 s once another project had fetched the same files. Repeat builds of a small app took 16 s for Android and 25 s for iPhone, on the Mac in the table.
 - **`pubjail flutter run`** was tested on one Android emulator with new apps. On it, an app couldn't reach a dummy server on the Mac or `adb`, and another app could. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
