@@ -1,10 +1,10 @@
 import json,re
 from access import inside,local
 from dartcode import same
-from shape import REGISTER,clean,stray,welcome
+from shape import clean,registration,stray,welcome
 FORWARD={'window/showMessage','window/showMessageRequest','window/logMessage','window/workDoneProgress/create','$/progress','$/logTrace','$/cancelRequest','$/analyzerStatus','textDocument/publishDiagnostics','workspace/configuration','workspace/applyEdit','workspace/semanticTokens/refresh','workspace/inlayHint/refresh','workspace/codeLens/refresh','workspace/diagnostic/refresh','client/registerCapability','client/unregisterCapability','dart/textDocument/publishClosingLabels','dart/textDocument/publishOutline','dart/textDocument/publishFlutterOutline'}
 FORMATTING={'textDocument/formatting','textDocument/rangeFormatting','textDocument/rangesFormatting','textDocument/onTypeFormatting'}
-EDITABLE=('.dart','/pubspec.yaml','/analysis_options.yaml'); SHOWN=(*EDITABLE,'/fix_data.yaml')
+EDITABLE=('.dart','/pubspec.yaml','/analysis_options.yaml'); SHOWN=re.compile(r'\.dart$|/(pubspec|analysis_options)\.yaml$|/lib/fix_data(\.yaml|/.*\.yaml)$',re.S)
 class Refused(Exception): pass
 def strict(text):
     def constant(name): raise ValueError('a number that is not in JSON')
@@ -117,9 +117,10 @@ class Relay:
         if method=='client/registerCapability':
             listed=params.get('registrations') if isinstance(params,dict) else None
             if not isinstance(listed,list): return 'an unclear registration'
-            kept=[r for r in listed if isinstance(r,dict) and isinstance(r.get('method'),str) and r['method'] in REGISTER]
+            kept=[]
             for r in listed:
-                if r not in kept: self.say(f'refused to register {r.get("method") if isinstance(r,dict) else None}')
+                if (new:=registration(r)): kept.append(new)
+                else: self.say(f'refused to register {r.get("method") if isinstance(r,dict) else None}')
             if not kept: return 'an empty registration'
             params['registrations']=kept
         if method=='$/progress':
@@ -132,10 +133,12 @@ class Relay:
             key=json.dumps(m.get('id'))
             if key not in self.asks: return []
             self.asks.discard(key); return [('server',m)]
-        params.pop('partialResultToken',None); uri=(params.get('textDocument') or {}).get('uri') if isinstance(params.get('textDocument'),dict) else None
-        if uri is not None:
-            path=local(uri)
-            if path and (self.access.hides(path) or not path.endswith(SHOWN)): return [('client',{'jsonrpc':'2.0','id':m['id'],'result':None})] if 'id' in m else []
+        params.pop('partialResultToken',None); uri=None
+        if 'textDocument' in params:
+            uri=params['textDocument'].get('uri') if isinstance(params['textDocument'],dict) else None; path=local(uri)
+            if not path or self.access.hides(path) or not SHOWN.search(path): return [('client',{'jsonrpc':'2.0','id':m['id'],'result':None})] if 'id' in m else []
+        if method=='workspace/didChangeConfiguration':
+            settings=params.get('settings'); m={**m,'params':{'settings':{'dart':settings['dart']} if isinstance(settings,dict) and 'dart' in settings else None}}
         if method in ('textDocument/willSaveWaitUntil','textDocument/willSave'): return [('client',{'jsonrpc':'2.0','id':m['id'],'result':None})] if 'id' in m else []
         if method=='dart/connectToDtd' and 'id' in m: return [('client',{'jsonrpc':'2.0','id':m['id'],'error':{'code':-32601,'message':'pubjail does not connect package code to the Dart Tooling Daemon'}})]
         if method=='textDocument/didOpen': self.docs[uri]=[params['textDocument']['text']]

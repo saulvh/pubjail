@@ -1,3 +1,4 @@
+import re
 import json,os,shutil,signal,subprocess,sys,tempfile,time,types
 root=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); sys.dont_write_bytecode=True; sys.path.insert(0,root+'/lib/editor')
 import boxes
@@ -39,7 +40,9 @@ check('a second answer is refused',(lambda r:(r.inward({'id':7,'method':action,'
 for method in ('window/showDocument','dart/openUri','workspace/executeCommand','made/up'): check(f'{method} is not forwarded',not reaches({'id':1,'method':method,'params':{}}))
 check('extra fields are dropped',set(reaches({'id':1,'method':'window/showMessage','params':{},'more':1})[0])=={'jsonrpc','id','method','params'})
 check('normal messages are forwarded',all(reaches({'method':m,'params':{}}) for m in ('window/logMessage','textDocument/publishDiagnostics','dart/textDocument/publishOutline')))
-register=lambda m:reaches({'id':1,'method':'client/registerCapability','params':{'registrations':[{'id':'1','method':m}]}})
+DART={'language':'dart','scheme':'file'}; PUBSPEC={'language':'yaml','scheme':'file','pattern':'**/pubspec.yaml'}
+def registered(m,options): return [r for x in reaches({'id':1,'method':'client/registerCapability','params':{'registrations':[{'id':'1','method':m,'registerOptions':options}]}}) for r in x['params']['registrations']]
+register=lambda m:registered(m,{'documentSelector':[DART]})
 check('registering completion is forwarded',register('textDocument/completion')); check('registering commands is refused',not register('workspace/executeCommand')); check('registering changes on save is refused',not register('textDocument/willSaveWaitUntil'))
 check('an unasked edit is refused',not reaches({'id':1,'method':'workspace/applyEdit','params':{'edit':within}})); check('an asked edit is forwarded',reaches({'id':1,'method':'workspace/applyEdit','params':{'edit':within}},'workspace/executeCommand')); check('an asked edit outside is refused',not reaches({'id':1,'method':'workspace/applyEdit','params':{'edit':outside}},'workspace/executeCommand'))
 check('other settings are not shared',not reaches({'id':1,'method':'workspace/configuration','params':{'items':[{'section':'http'}]}}))
@@ -85,6 +88,26 @@ for scheme in ('command:x','vscode://x','http://x.y','javascript:x'):
     check(f'a diagnostic loses its link to {scheme}',reported(scheme)=={'message':'a'})
 check('a normal diagnostic link stays','codeDescription' in reported('https://dart.dev/x'))
 
+changed='workspace/didChangeConfiguration'
+check('a change of settings is asked for Dart only',[registered(changed,o)[0]['registerOptions'] for o in (None,{},{'section':'dart'})]==[{'section':'dart'}]*3)
+for o in ('http',['dart','http'],'',None): check(f'a change of settings for {o!r} is refused',not registered(changed,{'section':o}))
+r=fresh(); told=lambda v:r.inward({'method':changed,'params':{'settings':v}})[0][1]['params']
+check('only Dart settings are passed on',told({'dart':{'a':1},'http':{'proxy':'x'}})=={'settings':{'dart':{'a':1}}} and told({'http':1})=={'settings':None} and told(None)=={'settings':None} and told('x')=={'settings':None})
+check('registration options are rebuilt',registered('textDocument/hover',{'documentSelector':[DART,PUBSPEC],'workDoneProgress':True,'more':1})==[{'id':'1','method':'textDocument/hover','registerOptions':{'documentSelector':[DART,PUBSPEC]}}])
+check('options that a feature needs stay',registered('textDocument/didChange',{'documentSelector':[DART],'syncKind':2})[0]['registerOptions']=={'documentSelector':[DART],'syncKind':2})
+for name,f in {'every file':{'scheme':'file'},'a pattern for every file':{'scheme':'file','pattern':'**'},'a plugin pattern':{'scheme':'file','pattern':'**/.env'},'another language':{'scheme':'file','language':'json'},'no scheme':{'language':'dart'},'another scheme':{'language':'dart','scheme':'untitled'},'a Dart pattern':{**DART,'pattern':'**/*'},'a notebook':{**DART,'notebook':'x'},'a string':'dart'}.items():
+    check(f'a selector for {name} is left out',registered('textDocument/didOpen',{'documentSelector':[f,DART]})[0]['registerOptions']=={'documentSelector':[DART]}); check(f'only a selector for {name} is refused',not registered('textDocument/didOpen',{'documentSelector':[f]}))
+for o in (None,{},{'documentSelector':None},{'documentSelector':[]}): check(f'a registration with {o} is refused',not registered('textDocument/didOpen',o))
+check('renames are told for Dart files and folders only',registered('workspace/willRenameFiles',{'filters':[{'scheme':'file','pattern':{'glob':'**/*.dart','matches':'file'}},{'scheme':'file','pattern':{'glob':'**'}}]})[0]['registerOptions']=={'filters':[{'scheme':'file','pattern':{'glob':'**/*.dart','matches':'file'}}]})
+for u in ('untitled:Untitled-1','vscode-userdata:/x/settings.json','git:/x/a.dart','file://host/x/a.dart','file:///x/../a.dart',None,5):
+    d={'textDocument':{'uri':u,'text':'x'},'contentChanges':[]}; r=fresh(); check(f'a document at {u} is not passed on',r.inward({'method':'textDocument/didOpen','params':d})==[]==r.inward({'method':'textDocument/didChange','params':d}) and [w for w,_ in r.inward({'id':9,'method':'textDocument/hover','params':d})]==['client'])
+check('fix data files are passed on',all(fresh().inward({'method':'textDocument/didOpen','params':{'textDocument':{'uri':uri(W+n),'text':'x'}}}) for n in ('/lib/fix_data.yaml','/lib/fix_data/a/b.yaml','/pubspec.yaml')))
+
+from shape import plain
+for name,t in {'an image':'![a](https://x.y/z.png)','a named image':'![a][b]\n\n[b]: https://x.y/z.png','a short named image':'![b]\n\n[b]: https://x.y/z.png','an image in a link':'[![a](https://x.y/z.png)](https://x.y)','a local image':'![a](file:///x/z.png)'}.items(): check(f'{name} is blocked','![' not in plain(t) and '![' not in json.dumps(linked({'contents':{'kind':'markdown','value':t}})) and '![' not in json.dumps(item(documentation={'kind':'markdown','value':t})))
+for name,t in {'an HTML image':'<img src="https://x.y/z.png">','an HTML image in capitals':'<IMG\nSRC=https://x.y/z.png>','an HTML image with a slash':'<img/src=https://x.y/z.png>','a video':'<video poster="https://x.y/z.png"></video>','a drawing':'<svg><image href="https://x.y/z.png"/></svg>','a background':'<td background="https://x.y/z.png">','a style':'<b title=">" style="background:url(https://x.y/z.png)">'}.items(): check(f'{name} is blocked',not re.search(r'<(?!/|svg>)[A-Za-z]',plain(t)))
+code='```dart\nMap<String, int> a = b![0]; List<Object> c; List<Image> d;\n```'; check('code in hover text stays as it is',plain(code)==code); check('simple HTML stays',plain('a<br>b <b>c</b>')=='a<br>b <b>c</b>')
+
 def hello(result):
     r=Relay(access(),said.append); r.inward({'id':0,'method':'initialize','params':{}}); return r,r.outward({'id':0,'result':result})[0][1]['result']
 renames={'willRename':{'filters':[{'scheme':'file','pattern':{'glob':'**/*.dart','matches':'file'}}]}}
@@ -94,7 +117,7 @@ check('a command that Dart does not offer is refused','dart.startDebugging' not 
 check('an unclear welcome switches nothing on',hello(None)[1]=={'capabilities':{}} and hello({'capabilities':[1]})[1]=={'capabilities':{}})
 save={'id':7,'method':'textDocument/willSaveWaitUntil','params':{'textDocument':{'uri':uri(W+'/lib/main.dart')},'reason':1}}; r=fresh()
 check('a question before saving does not reach the server',[w for w,_ in r.inward(save)]==['client'] and r.inward({'method':'textDocument/willSave','params':save['params']})==[])
-r=fresh(); m=r.outward({'id':1,'method':'client/registerCapability','params':{'registrations':[{'id':'1','method':'textDocument/hover'},{'id':'2','method':'textDocument/willSaveWaitUntil'},{'id':'3','method':'textDocument/didSave'}]}}); check('unwanted registrations are left out',[x['id'] for x in m[0][1]['params']['registrations']]==['1'])
+r=fresh(); m=r.outward({'id':1,'method':'client/registerCapability','params':{'registrations':[{'id':'1','method':'textDocument/hover','registerOptions':{'documentSelector':[DART]}},{'id':'2','method':'textDocument/willSaveWaitUntil'},{'id':'3','method':'textDocument/didSave'}]}}); check('unwanted registrations are left out',[x['id'] for x in m[0][1]['params']['registrations']]==['1'])
 
 for n in ('.env','sub/.ENV','Key.Properties','lib/a.PEM','.git/config','.git/logs'): put(W+'/'+n)
 put(W+'/.pubjailhide','# note\nNotes.txt\nconfig/private\n*.token\n'); put(W+'/lib/NOTES.txt'); put(W+'/config/private/deep/file'); put(W+'/config/public'); put(W+'/build/x.token')
