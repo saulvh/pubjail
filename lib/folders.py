@@ -1,4 +1,4 @@
-import fcntl,glob,json,os,pwd,re,shlex,stat,sys
+import fcntl,fnmatch,itertools,json,os,pwd,re,shlex,stat,sys
 FILES=('pubspec.yaml','pubspec.lock','pubspec_overrides.yaml')
 KEPT=('build','.dart_tool','android/.gradle','android/app/.cxx','ios/Pods')
 class Unclear(Exception): pass
@@ -40,6 +40,7 @@ def flow(t,p):
     m=re.compile(r'(?![&*!|>%@`,\]}#]|[?:-](?:[\s,\[\]{}]|$))(?:[^\s,\[\]{}:]|:(?![\s,\[\]{}]|$)|[ \t\n]+(?![\s#:,\[\]{}]))+').match(t,p)
     if not m: raise Unclear
     return m[0],m.end()
+work=[0]
 class Yaml:
     def __init__(self,text):
         if re.search(r'[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029]',text:=text.replace('\r\n','\n')): raise Unclear
@@ -94,7 +95,8 @@ class Yaml:
                 try: v,p=flow(t,0); break
                 except Cut:
                     if self.i>=len(self.lines): raise Unclear
-                    t+='\n'+self.lines[self.i][1]; self.i+=1
+                    t+='\n'+self.lines[self.i][1]; self.i+=1; work[0]+=len(t)
+                    if work[0]>1<<21: raise Unclear
             if not re.match(r'\s*$|\s+#',t[p:]) or t[0] in '"\'' and self.more()[0]>n: raise Unclear
             return v
         if t[0] in '&*!%@`': raise Unclear
@@ -144,15 +146,34 @@ def spec(d):
 def section(s,k): return s.get(k) if isinstance(s.get(k),dict) else {}
 def spread(t):
     m=re.search(r'\{([^{}]*)\}',t)
-    return [x for part in m[1].split(',') for x in spread(t[:m.start()]+part+t[m.end():])] if m else [t]
+    if not m: yield t; return
+    for part in m[1].split(','): yield from spread(t[:m.start()]+part+t[m.end():])
+def folders(d):
+    try:
+        with os.scandir(d) as f: return sorted(e.name for e in f if e.is_dir(follow_symlinks=False) and not e.name.startswith('.'))
+    except OSError: return []
+def matching(d,parts,seen):
+    if (d,*parts) in seen or len(seen)>20000: return
+    seen.add((d,*parts))
+    if not parts: yield d; return
+    g,rest=parts[0],parts[1:]
+    if g=='**':
+        yield from matching(d,rest,seen)
+        for n in folders(d): yield from matching(d+'/'+n,parts,seen)
+    elif re.search(r'[*?\[]',g):
+        for n in folders(d):
+            if fnmatch.fnmatchcase(n,g): yield from matching(d+'/'+n,rest,seen)
+    elif os.path.isdir(d+'/'+g) and not os.path.islink(d+'/'+g): yield from matching(d+'/'+g,rest,seen)
 def members(top,s,found):
     for t in s.get('workspace') if isinstance(s.get('workspace'),list) else []:
-        if not isinstance(t,str) or t.startswith('/') or '..' in t.split('/'): continue
-        for g in spread(t):
-            for p in sorted(glob.glob(glob.escape(top)+'/'+g,recursive=True)) if re.search(r'[*?\[]',g) else [os.path.join(top,g)]:
-                p=os.path.normpath(p)
+        if not isinstance(t,str) or len(t)>4096: continue
+        every=list(itertools.islice(spread(t),1001)); seen=set()
+        for g in every[:1000]:
+            if g.startswith('/') or '..' in g.split('/'): continue
+            for p in matching(top.rstrip('/'),[n for n in g.split('/') if n not in ('','.')],seen):
                 if p in found or not plain(p+'/pubspec.yaml') or len(found)>999: continue
                 found[p]=spec(p); members(p,found[p],found)
+        if len(every)>1000 or len(seen)>20000: unclear.add(top+'/pubspec.yaml')
 def needed():
     wants={}; trouble={}; own=spec(project); main={project:own}; root=project; s=own
     while s.get('resolution')=='workspace':
@@ -209,8 +230,8 @@ def check(place,plan):
         if why:=refused(p): fail(f'this project uses {show(p)}, which {why}, so it can\'t be opened to a build')
     missing={p:only for p,only in missing.items() if not any(q!=p and within(p,q) and not missing[q] for q in missing)}
     if missing:
-        names=[show(p)+('/pubspec.yaml' if only else '') for p,only in sorted(missing.items())]
-        fail('this project uses packages from folders outside it that you have not allowed yet:',*('  '+n+('  (the pub workspace: only its pubspec files)' if n.endswith('/pubspec.yaml') else '') for n in names),'package code can read everything in a folder you allow, except files you hide. If you know these folders, run this here and build again:','  pubjail allow-folder '+' '.join(map(shlex.quote,names)))
+        names=[show(p)+('/pubspec.yaml' if only else '') for p,only in sorted(missing.items())]; roots={show(p)+'/pubspec.yaml' for p,only in missing.items() if only}
+        fail('this project uses packages from folders outside it that you have not allowed yet:',*('  '+n+('  (the pub workspace: only its pubspec files)' if n in roots else '') for n in names),'package code can read everything in a folder you allow, except files you hide. If you know these folders, run this here and build again:','  pubjail allow-folder '+' '.join(map(shlex.quote,names)))
     if have:
         with open(plan,'w') as f: json.dump([[p,only,*number(p)] for p,only in sorted(have.items())],f)
     print('\n'.join([root if any(within(root,p) for p in have) else project,*sorted(have)]))
@@ -229,7 +250,7 @@ def allow(place,paths):
         with open(place) as f: old=[l for l in f.read().splitlines() if l.strip()]
     with open(place+'.new','w') as f: f.writelines(l+'\n' for l in dict.fromkeys(old+new))
     os.replace(place+'.new',place)
-    for p in new: print(f'pubjail: builds of this project can now read {p}'+(' and the other pubspec files next to it' if p.endswith('/pubspec.yaml') else ''))
+    for p in new: print(f'pubjail: builds of this project can now read {p}'+(' and the other pubspec files next to it' if p.endswith('/pubspec.yaml') and plain(p) else ''))
     print(f'pubjail: to undo this, remove the line from {place} and run pubjail clean')
 def rules(base,hidden,plan):
     q=lambda p:'"'+os.path.normpath(p).replace('\\','\\\\').replace('"','\\"')+'"'

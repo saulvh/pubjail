@@ -61,33 +61,48 @@ def installed():
             if root.scheme=='file': found[p['name']]=os.path.join(urllib.parse.unquote(root.path),p.get('packageUri','lib/'))
     except (OSError,ValueError,KeyError,TypeError): pass
     return found
-def hides(top): return [l.strip().strip('/') for l in lines(os.path.join(top,'.pubjailhide')) if l.strip() and not l.strip().startswith('#')]
+def hides(top):
+    p=os.path.join(top,'.pubjailhide')
+    if not os.path.lexists(p): return []
+    try:
+        with os.fdopen(os.open(p,os.O_RDONLY|os.O_NONBLOCK),'rb') as f:
+            t=f.read((1<<20)+1) if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else None
+    except OSError: t=None
+    if t is None or len(t)>1<<20: sys.exit(f'pubjail: could not read {show([os.path.relpath(p,project)])}, so the files it hides are not known')
+    return [l.strip().strip('/') for l in t.decode('utf-8-sig','replace').splitlines() if l.strip() and not l.strip().startswith('#')]
 def walk(top):
     for d,ds,fs in os.walk(top):
         if top!=project:
             ds[:]=[n for n in ds if os.path.join(d,n)!=project and (d!=top or n!='.git')]
         yield d,ds,fs
 def covered(p): return any(p==q or p.startswith(q+'/') for q in [os.path.realpath(t) for t in tops]+single)
-own=hides(project); used=set(); every=[]
+own=hides(project); used=set(); every=set(); scopes={}
+def scope(d,before):
+    found=hides(d); every.update((p,os.path.join(os.path.relpath(d,project),'.pubjailhide')) for p in found); return before+[(d,found)] if found else before
+def outer(t):
+    out=[]; d=t
+    for n in os.path.relpath(project,t).split('/'): out=scope(d,out); d=os.path.join(d,n)
+    return out
+around=[x for t in tops[1:] if project.startswith(t+'/') for x in outer(t)]
 hidden=[]; secret=[]; plugins=set(); packages=installed()
 for top,d,ds,fs in ((t,*w) for t in tops for w in walk(t)):
-    if d==top:
-        away=os.path.relpath(top,project); extra=[] if top==project else hides(top); patterns=own+extra
-        every+=[(p,os.path.join(away,'.pubjailhide')) for p in extra]
+    if d==top: away=os.path.relpath(top,project)
+    scopes[d]=around if top==project else scope(d,[] if d==top else scopes[os.path.dirname(d)]); patterns=own+[p for _,x in scopes[d] for p in x]; shared=top!=project
     rel=os.path.relpath(d,top); keep=[]; inside=bool(SKIP&set(rel.split('/')))
-    if inside and not patterns: ds[:]=[]; continue
+    if inside and not patterns and not shared: ds[:]=[]; continue
     for n in ds+fs:
         l=os.path.normpath(os.path.join(rel,n)); r=os.path.normpath(os.path.join(away,l))
-        if hit:=[p for p in patterns if fnmatch.fnmatchcase(l,p) or fnmatch.fnmatchcase(r,p) or '/' not in p and fnmatch.fnmatchcase(n,p)]:
+        hit=[p for p in own if fnmatch.fnmatchcase(l,p) or fnmatch.fnmatchcase(r,p)]+[p for s,x in scopes[d] for p in x if fnmatch.fnmatchcase(os.path.relpath(os.path.join(d,n),s),p)]+[p for p in patterns if '/' not in p and fnmatch.fnmatchcase(n,p)]
+        if hit or shared and n=='.git' and n in ds:
             used.update(hit); hidden.append(r); true=os.path.realpath(os.path.join(d,n)); real=os.path.relpath(true,os.path.realpath(project))
             if real!=r and covered(true): hidden.append(real)
         elif n in ds:
-            if (patterns or n not in SKIP) and n!='.git' and not os.path.islink(os.path.join(d,n)): keep.append(n)
+            if (patterns or shared or n not in SKIP) and n!='.git' and not os.path.islink(os.path.join(d,n)): keep.append(n)
         elif inside: continue
         elif like(n,SECRET) and not like(n,SAMPLE): secret.append(r)
         elif n=='analysis_options.yaml' and top==project: plugins|=options(os.path.join(d,n),packages,set())
     ds[:]=keep
-for p,where in [(p,'.pubjailhide') for p in own]+every:
+for p,where in [(p,'.pubjailhide') for p in own]+sorted(every):
     if p not in used: print(f'pubjail: WARNING: nothing matches {p!r} in {where}')
 def files(p):
     if not os.path.isdir(p): return [p]

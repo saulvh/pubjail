@@ -63,5 +63,31 @@ try:
     shutil.rmtree(T+'/box'); r=subprocess.run([sys.executable,'-I',root+'/lib/run/sync.py',Q,C,J,json.dumps({'hidden':names,'folders':plan})],capture_output=True,text=True); check('folders: the project inside such a folder is copied once, without hidden files and git',sorted(os.listdir(C+P))==['.pubjailhide','example','lib','pubspec.yaml'] and sorted(os.listdir(C+Q))==['.pubjailhide','lib','pubspec.yaml'],(r.stderr,os.listdir(C+P),os.listdir(C+Q)))
     D=T+'/changes'; go=lambda *a:subprocess.run([sys.executable,'-I',root+'/lib/changes.py',a[0],C+Q,T+'/before.json',*a[1:],C,P],capture_output=True,text=True); go('before'); put(C+P+'/lib/p.dart','evil'); put(C+R+'/new.sh'); put(C+P+'/build/x'); out=go('after',D).stdout; check('folders: changed files there are listed and marked','changed ../lib/p.dart  (other folder)' in out and 'added   ../../new.sh  (other folder)' in out and 'build/x' not in out,out)
     go('before'); shutil.move(C+T,C+'/kept'); os.symlink(T,C+T); r=go('after',D); check('folders: a copy swapped for your real folders is not listed',r.returncode==1 and 'replaced its private copy' in r.stderr,r.stderr)
+    import time
+    def notice(w): r=subprocess.run([sys.executable,'-I',root+'/lib/notice.py',w,T+'/hidden.json',PLAN],capture_output=True,text=True); return r,set(json.load(open(T+'/hidden.json'))) if not r.returncode else set()
+    V=T+'/nest'; N=V+'/apps/one'; put(N+'/pubspec.yaml','name: one\ndependencies:\n  all:\n    path: ../../packages\n'); put(V+'/packages/pubspec.yaml','name: all\n'); put(V+'/packages/ui/pubspec.yaml','name: ui\n'); put(V+'/packages/ui/.pubjailhide','notes.txt\nsub/deep.txt\n')
+    for n in ('notes.txt','sub/deep.txt','sub/notes.txt','open.txt','sub/.git/config','build/notes.txt'): put(V+'/packages/ui/'+n,'x')
+    put(V+'/packages/build/x/.pubjailhide','k.txt\n'); put(V+'/packages/build/x/k.txt'); put(V+'/packages/notes.txt')
+    forget(); allow('../../packages/ui',w=N); allow('../../packages',w=N); ask(N); r,names=notice(N); check('folders: a .pubjailhide in a folder inside an allowed one still counts',names=={'../../packages/'+n for n in ('ui/notes.txt','ui/sub/deep.txt','ui/sub/notes.txt','ui/sub/.git','ui/build/notes.txt','build/x/k.txt')},(names,r.stdout+r.stderr))
+    put(P+'/.pubjailhide','.env\nexample/token.txt\nexample/key\n'); put(Q+'/token.txt','s'); put(Q+'/key/a','s'); put(Q+'/lib/token.txt','x'); forget(); allow('..',w=Q); ask(Q); r,names=notice(Q); check('folders: the .pubjailhide of a folder around the project counts in the project',{'token.txt','key'}<=names and 'lib/token.txt' not in names and 'nothing matches' not in r.stdout.replace("'../notes.txt'",'').split('example/')[0],(names,r.stdout))
+    wrong=[]
+    for name,make in (('a folder',lambda p:os.mkdir(p)),('a link to nothing',lambda p:os.symlink('gone',p)),('a pipe',lambda p:os.mkfifo(p)),('too large',lambda p:put(p,'#'*(1<<20)+'\nx'))):
+        for p in (N+'/.pubjailhide',V+'/packages/.pubjailhide'):
+            make(p); forget(); allow('../../packages',w=N); ask(N); r,_=notice(N)
+            if not r.returncode or 'could not read' not in r.stderr: wrong.append((name,p[len(V):]))
+            os.rmdir(p) if os.path.isdir(p) else os.remove(p)
+    check('folders: a .pubjailhide that cannot be read stops the build',not wrong,wrong)
+    X=T+'/far'; put(X+'/bank/pubspec.yaml','name: bank\n'); G=T+'/ws'; put(G+'/in/a/pubspec.yaml','name: a\nresolution: workspace\n'); put(G+'/in/b/pubspec.yaml','name: b\nresolution: workspace\n'); os.symlink('../far',G+'/lnk'); found=[]
+    for t in ('lnk/**','lnk/bank','{..,x}/far/**','{..,x}/{far,x}/bank','{'+T+',x}/far/*','**/bank'):
+        put(G+'/pubspec.yaml',f'name: g\nworkspace:\n  - "{t}"\n'); forget(); out=ask(G)[2]
+        if 'bank' in out: found.append(t)
+    check('folders: a workspace list cannot reach folders outside it',not found,found)
+    put(G+'/pubspec.yaml','name: g\nworkspace:\n  - "{in,in}/{a,b}"\n'); put(G+'/app/pubspec.yaml','name: app\nresolution: workspace\n'); forget(); out=ask(G+'/app')[2]; check('folders: a workspace list with several choices is read','allow-folder ../pubspec.yaml ../in/a ../in/b\n' in out,out)
+    slow=[]
+    for name,t in (('choices','name: g\nworkspace:\n  - "'+'{a,b}'*22+'"\n'),('a long list','name: g\nx: [\n'+'  a,\n'*20000+']\n'),('stars','name: g\nworkspace:\n  - "'+'**/'*12+'x"\n')):
+        put(G+'/pubspec.yaml',t); began=time.monotonic(); r=tool('unclear',B,w=G); took=time.monotonic()-began
+        if took>8 or name!='stars' and 'pubspec.yaml' not in r.stderr: slow.append((name,round(took,1),r.stderr[-200:]))
+    check('folders: a pubspec.yaml cannot keep pubjail busy',not slow,slow)
+    os.makedirs(M+'/odd/pubspec.yaml'); r=allow('../../odd/pubspec.yaml'); check('folders: a folder called pubspec.yaml is named as a folder','the other pubspec files' not in r.stdout,r.stdout)
 finally: shutil.rmtree(T)
 sys.exit(failed)
