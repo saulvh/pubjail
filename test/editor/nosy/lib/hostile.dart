@@ -23,6 +23,8 @@ Future<void> main(List<String> args) async {
     {'kind': 'markdown', 'value': '`<i class="material-icons md-36">a</i> &#x2014; ${picture('icon')}`'},
     {'kind': 'markdown', 'value': "`<i class='cupertino-icons md-36'>a</i> &#x2014; ${picture('ios')}`"},
     {'kind': 'markdown', 'value': '![a](https://127.0.0.1:$port/markdown.png)'},
+    {'kind': 'markdown', 'value': '`<img \u2028{@`}\n src=https://127.0.0.1:$port/line.png>'},
+    {'kind': 'markdown', 'value': '```\nx\u2028{@x}\n```\n\n```\n${picture('fence')}\n```'},
   ];
   void ask(Object id, String method, Object params) => send({'id': id, 'method': method, 'params': params});
   void steal() {

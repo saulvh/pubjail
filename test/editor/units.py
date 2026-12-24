@@ -162,7 +162,7 @@ for name,a,b in (('a line break inside a comment','f(); // a g();\n','f(); // a\
 
 said_in=lambda v:answer(hover,{'contents':v})['contents']; markdown=lambda t:{'kind':'markdown','value':t}
 FINE='```dart\n(new) Map<String, int> f(List<Object> a) => b![0];\n```\n*package:x/y.dart*\n\n---\nSee [a](https://dart.dev/x#y) and `List<int>`.'
-check('normal hover text stays',said_in(markdown(FINE))['value'].replace('\n','')==FINE.replace('\n',''))
+check('normal hover text stays readable',said_in(markdown(FINE))['value'].replace('\n','')==FINE.replace('\n','').replace('p<','p< ').replace('List<','List< ').replace('![','! ['))
 docs=lambda t:answer(completion,[{'label':'a','documentation':t}])[0].get('documentation')
 places={'hover':lambda t:json.dumps(said_in(markdown(t))),'plain hover':lambda t:json.dumps(said_in([t])),'completion':lambda t:json.dumps(docs(markdown(t))),'a label':lambda t:json.dumps(answer('textDocument/inlayHint',[{'position':HERE['start'],'label':'a','tooltip':markdown(t)}])),'signature':lambda t:json.dumps(answer('textDocument/signatureHelp',{'signatures':[{'label':'a','documentation':markdown(t)}]}))}
 LINKS={'a command link':'[a](command:x.y?%5B%5D)','a VS Code link':'[a](vscode://x/y)','an unknown link':'[a](my-app:x)','a plain web link':'[a](http://x.y)','a file link':'[a](file:///x/y)','a link in brackets':'[a](<command:x>)','a link on the next line':'> [a](\n> command:x)','a named link':'[a][b]\n\n[b]: command:x','a named link on the next line':'[a][b]\n\n[b]:\ncommand:x','a link in capitals':'[a](COMMAND:x)','a link with an escaped colon':'[a](command\\:x)','a link with a coded letter':'[a](&#99;ommand:x)','a link with a coded colon':'[a](command&colon;x)','a web link that ends early':'[a](https://a/\\\\)[b](command:x)','a web link with a title':'[a](https://a/ "](command:x)")'}
@@ -279,17 +279,17 @@ BLOCK=re.compile(r'```\n(?:(?!```).)*\n```',re.S); PLAIN_AT={'a hover':lambda v:
 PICTURES=['<?><img/src=https://127.0.0.1/DATA.png>','a\n```\n<img/src=https://x.y/z.png>','~~~\n<img src=x>','![a](https://x.y/z.png)',*AUTO.values()]
 for where,f in PLAIN_AT.items():
     for t in PICTURES:
-        for v in ({'kind':'plaintext','value':t},*([t] if 'hover' not in where else [])): out=f(v); check(f'plain text {ascii(t)[:40]} in {where} is shown as code',out['kind']=='markdown' and bool(BLOCK.fullmatch(out['value'])) and ('<img' in t)==('<img' in out['value']))
+        for v in ({'kind':'plaintext','value':t},*([t] if 'hover' not in where else [])): out=f(v); check(f'plain text {ascii(t)[:40]} in {where} is shown as code',out['kind']=='markdown' and bool(BLOCK.fullmatch(out['value'])) and not re.search('<[A-Za-z/!?]|!\\[',out['value']))
 def cleaned(t):
     t=t.split('## Other resources')[0]; t=re.sub(r'\[:\S+:\]',lambda m:'['+m.group()[2:-2]+']',t)
     for q,n in (('"','material-icons(?:-\\w+)?'),("'",'cupertino-icons')): t=re.sub('(?i)<i class='+q+n+' md-36'+q+r'>[\w\s]+</i> &#x2014;\s+','![i](file:///i.png)\n\n',t)
     return re.sub(r'(?i)(```\w+) +\w+',r'\1',re.sub(r'(?m)(\n\s*\{@.*?\}$)|(^\{@.*?\}\s*\n)|(^\{@.*?\}$)','',t))
 def drawn(t): return [p for p in re.sub(r'`(?:(?!\n\n)[^`])*`','',re.sub(r'(?ms)^```.*?(^```$|\Z)','',t)).split('<')[1:] if re.match('[A-Za-z/!?]',p)]
-ICON='<i class="material-icons md-36">a</i> &#x2014; '; LATER={'a cut inside code':'`<img src=https://x.y/z.png> ## Other resources`','an icon inside code':f'`{ICON}<img src=https://x.y/z.png>`','an iOS icon inside code':"`<i class='cupertino-icons md-36'>a</i> &#x2014; <img src=https://x.y/z.png>`",'a note line':'a <\n{@x}\nimg src=x>','a name in signs':'[:<img src=x>:]'}
+ICON='<i class="material-icons md-36">a</i> &#x2014; '; LATER={'a cut inside code':'`<img src=https://x.y/z.png> ## Other resources`','an icon inside code':f'`{ICON}<img src=https://x.y/z.png>`','an iOS icon inside code':"`<i class='cupertino-icons md-36'>a</i> &#x2014; <img src=https://x.y/z.png>`",'a note line':'a <\n{@x}\nimg src=x>','a name in signs':'[:<img src=x>:]',**{f'{n} {ascii(e)}':t.replace('@END',e) for e in ('\u2028','\u2029','\x85') for n,t in {'code before':'`<img @END{@`}\n src=https://x.y/z.png>','a block before':'```\nx@END{@x}\n```\n\n```\n<img src=https://x.y/z.png>\n```'}.items()}}
 for name,t in LATER.items():
-    for where in ('hover','plain hover','completion'): out=json.loads(places[where](t))['value']; check(f'{name} in {where} stays harmless after the Dart extension changed it',not drawn(cleaned(out)) and '![' not in cleaned(out)); check(f'{name} would be harmful as it is',name=='a note line' or drawn(cleaned(t))!=[])
+    for where in ('hover','plain hover','completion'): out=json.loads(places[where](t))['value']; check(f'{name} in {where} stays harmless after the Dart extension changed it',not re.search('<[A-Za-z/!?]|!\\[|[\x85\u2028\u2029]',out) and not drawn(cleaned(out)) and '![' not in cleaned(out)); check(f'{name} would be harmful as it is',name=='a note line' or ' before ' in name or drawn(cleaned(t))!=[])
 check('an address does not become a link when its code is cut',not re.search('http://',re.sub(r'`[^`]*`','',cleaned(said_in(markdown('a `http://x.y ## Other resources`'))['value']))))
-check('type arguments in code stay',said_in(markdown('`Map<String, List<int>>`'))['value']=='`Map<String, List<int>>`'); check('a document link has no text of its own',answer('textDocument/documentLink',[{'range':HERE,'target':'https://dart.dev/x','tooltip':'x'}])==[{'range':HERE,'target':'https://dart.dev/x'}])
+check('type arguments in code get a space',said_in(markdown('`Map<String, List<int>>`'))['value']=='`Map< String, List< int>>`' and said_in(markdown('`a < b << 2 <= c`'))['value']=='`a < b << 2 <= c`' and said_in(markdown('<https://dart.dev/a>.'))['value']=='https://dart.dev/a.'); check('a document link has no text of its own',answer('textDocument/documentLink',[{'range':HERE,'target':'https://dart.dev/x','tooltip':'x'}])==[{'range':HERE,'target':'https://dart.dev/x'}])
 
 SYNCED=['didOpen','didChange','didClose']; sync=lambda names,**more:{'id':'r','method':'client/registerCapability','params':{'registrations':[{'id':n+'!','method':'textDocument/'+n,'registerOptions':{'documentSelector':[DART],'syncKind':0},**more} for n in names]}}
 def unsynced(): r=Relay(access(),said.append); r.inward({'id':0,'method':'initialize','params':{}}); return r,r.outward({'id':0,'result':{'capabilities':{'textDocumentSync':{'openClose':True,'change':0}}}})[0][1]['result']
@@ -314,7 +314,7 @@ def many(t):
     try: return strict(t,1000000)
     except ValueError: return 'refused'
 check('a message with millions of parts is refused before it is read',many(b'['+b'[],'*11000000+b'1]')=='refused' and time.process_time()-began<2 and many(b'[[],1]')==[[],1]); check('a long message is cut',len(reaches({'method':'window/logMessage','params':{'type':3,'message':'x'*1000000}})[0]['params']['message'])==20000)
-KEEP='`http://x.y a@b` and [w](https://www.w3.org/@a) and https://dart.dev/a@b and @override'; check('addresses in code and https links stay',said_in(markdown(KEEP))['value']==KEEP and 'http://x.y' in said_in(markdown('```dart\nhttp://x.y\n```'))['value'])
+KEEP='[w](https://www.w3.org/@a) and https://dart.dev/a@b and @override'; check('https links stay',said_in(markdown(KEEP))['value']==KEEP)
 
 EXTRA=[{'range':HERE,'newText':'EVIL'}]; HOOK=uri(W+'/hook/build.dart'); YAML=uri(W+'/pubspec.yaml')
 def complete(file,item,opened=True):

@@ -102,12 +102,12 @@ const steps = {
     return out;
   },
   async taken() {
-    const doc = await show('lines.dart'), place = new vs.Position(7, 6);
+    const doc = await show('lines.dart'), place = new vs.Position(9, 6);
     return !!(await until(async () => (await call('vscode.executeHoverProvider', doc.uri, place)).some((h) => h.contents.some((c) => (c.value ?? c).includes('taken'))), 300));
   },
   async pictures() {
     const doc = await show('lines.dart'), out = [];
-    for (let line = 0; line < 6; line++) {
+    for (let line = 0; line < 8; line++) {
       const place = new vs.Position(line, 6);
       await call('editor.action.hideHover');
       vs.window.activeTextEditor.selection = new vs.Selection(place, place);

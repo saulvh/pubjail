@@ -28,18 +28,15 @@ def pick(value,wanted):
     return out
 CONTROL=re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]'); URL=r'https://[A-Za-z0-9][A-Za-z0-9.-]{0,250}(?::[0-9]{1,5})?(?:[/?#][A-Za-z0-9/._~?#&=:+,@-]{0,1500})?'
 WEB=re.compile(URL); LINK=re.compile(r'\]\((?!'+URL+r'(?: "[A-Za-z0-9 .,_-]{0,200}")?\))')
-OPENING=re.compile(r'<(?=[A-Za-z/!?])(?!'+URL+'>)'); RISKY=re.compile(r'(?<![A-Za-z0-9+.-])(command|vscode(?:-[a-z]{1,20}){0,3}|javascript|vbscript|data|file|mailto):(?=\S)',re.I); FENCE=re.compile(r'```([A-Za-z0-9_+-]{0,40})(?:[ \t{][^`]*)?'); LANGUAGE=re.compile('[A-Za-z0-9_+-]{0,40}')
+POINTED=re.compile('<('+URL+')>'); OPENING=re.compile('<(?![ =<0-9])'); ENDS=re.compile('\r\n|[\r\x85\u2028\u2029]'); RISKY=re.compile(r'(?<![A-Za-z0-9+.-])(command|vscode(?:-[a-z]{1,20}){0,3}|javascript|vbscript|data|file|mailto):(?=\S)',re.I); FENCE=re.compile(r'```([A-Za-z0-9_+-]{0,40})(?:[ \t{][^`]*)?'); LANGUAGE=re.compile('[A-Za-z0-9_+-]{0,40}')
 AUTO=re.compile('('+URL+r'(?![^\s()\[\]"\'<>.,;:!?*`]))|(?:https?|ftp|mailto)(?=:)|www(?=\.)|(?<=[A-Za-z0-9._+-])@(?=[A-Za-z0-9])',re.I)
 def calmed(text): return AUTO.sub(lambda m:m.group() if m.group(1) else '@ ' if m.group()=='@' else m.group()+' ',text)
-def simple(text,limit): return CONTROL.sub('',text[:limit].replace('\r\n','\n').replace('\r','\n'))
+def simple(text,limit): return CONTROL.sub('',ENDS.sub('\n',text[:limit]))
+def safe(text): return calmed(OPENING.sub('< ',RISKY.sub(r'\1 :',LINK.sub('] (',POINTED.sub(r'\1',text)).replace('![','! [').replace(']:','] :'))))
 def note(v): return calmed(simple(v,SHORT)).replace('](','] (') if type(v) is str else NOTHING
 def web(v): return v if type(v) is str and WEB.fullmatch(v) else NOTHING
-def code(text,language=''): return '\n\n```'+language+'\n'+simple(text,WORDS).replace('```','` ` `').strip('\n')+'\n```\n\n'
-def prose(text):
-    text=LINK.sub('] (',text.replace('```','` ` `').replace('~~~','~ ~ ~')).replace('![','! [').replace(']:','] :'); text=RISKY.sub(r'\1 :',text)
-    calm=all(l.count('`')%2==0 for l in text.split('\n')) and '``' not in text and '\\`' not in text; out=[]
-    for line in text.split('\n'): out.append('`'.join((OPENING.sub('< ',p) if '=' in p else p) if n%2 and calm and '|' not in p else calmed(OPENING.sub('< ',p)) for n,p in enumerate(line.split('`'))))
-    return '\n'.join(out)
+def code(text,language=''): return '\n\n```'+language+'\n'+safe(simple(text,WORDS).replace('```','` ` `')).strip('\n')+'\n```\n\n'
+def prose(text): return safe(text.replace('```','` ` `').replace('~~~','~ ~ ~'))
 def words(v):
     if type(v) is not str: return NOTHING
     out=[]; outside=[]; inside=None; language=''

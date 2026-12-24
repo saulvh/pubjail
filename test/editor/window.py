@@ -9,7 +9,7 @@ def check(name,ok,seen=''):
 for n in ('collection-1.19.1','characters-1.4.1','meta-1.18.0','vector_math-2.2.0','material_color_utilities-0.13.0'):
     if not os.path.isdir(f'{cache}/{n}'): shutil.copytree(os.path.expanduser('~/.pub-cache/hosted/pub.dev/')+n,f'{cache}/{n}')
 more={'uses.dart':"import 'main.dart';\n\nconst home = Home();\n",'fix.dart':"final words = Text('a');\n",'imports.dart':"import 'package:flutter/material.dart';\nimport 'dart:math';\nimport 'dart:io';\nimport 'dart:async';\n\nfinal a = [Timer, File, Text];\n"}
-if hostile: more['lines.dart']='const a = 1;\n'*8
+if hostile: more['lines.dart']='const a = 1;\n'*10
 names=('app','app2'); listener,planted=build(work,flutter,form,mode,inject,cache,names,more,hostile)
 def write(path,text):
     os.makedirs(os.path.dirname(path),exist_ok=True)
@@ -70,7 +70,7 @@ def serve():
 def attack():
     jail=mode=='jail'; logs=logs_of
     check('the hostile program takes over the server',do('app','taken').get('got') is True and logs()); got=do('app','pictures').get('got') or []; print(json.dumps(got)); print('asked of the local server:',fetched)
-    check('six hover texts are shown',len(got)==6 and all(got),got); check('no picture is loaded' if jail else 'pictures are loaded without pubjail',(not fetched)==jail,fetched)
+    check('eight hover texts are shown',len(got)==8 and all(got),got); check('no picture is loaded' if jail else 'pictures are loaded without pubjail',(not fetched)==jail,fetched)
     got=do('app','held'); print(json.dumps(got)); g=got.get('got') or {}; said=open(logs()[0]).read(); print(said.replace('\n',' '))
     check('an old action does not change another open file' if jail else 'an old action changes another open file without pubjail',g.get('changed') is (not jail),got); check('the action was started and an answer was held',bool(re.search('held [1-9][0-9]*\ncommand',said)),said)
     check('the settings were asked for twice',said.count('answer same')>=1 and ('answer 9007199254740993' if jail else 'answer 900719925474099') in said,said); check('other settings stay with you' if jail else 'other settings are sent without pubjail',('DUMMY-SETTING' in said)==(not jail),said)
