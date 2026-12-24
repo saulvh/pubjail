@@ -22,5 +22,6 @@ END
 /usr/bin/python3 -I - "$APP/ios/Runner.xcodeproj/project.pbxproj" <<'END'
 import sys
 p=sys.argv[1]; s=open(p).read(); a='shellScript = "'; assert a in s
+import re; s=re.sub(r'IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+','IPHONEOS_DEPLOYMENT_TARGET = 15.0',s)
 open(p,'w').write(s.replace(a,a+'sh \\"$SRCROOT/../probe.sh\\" > \\"$SRCROOT/../probe.txt\\" 2>&1; '))
 END
