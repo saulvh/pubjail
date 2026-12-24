@@ -101,6 +101,36 @@ const steps = {
     await vs.workspace.saveAll();
     return out;
   },
+  async taken() {
+    const doc = await show('lines.dart'), place = new vs.Position(7, 6);
+    return !!(await until(async () => (await call('vscode.executeHoverProvider', doc.uri, place)).some((h) => h.contents.some((c) => (c.value ?? c).includes('taken'))), 300));
+  },
+  async pictures() {
+    const doc = await show('lines.dart'), out = [];
+    for (let line = 0; line < 6; line++) {
+      const place = new vs.Position(line, 6);
+      await call('editor.action.hideHover');
+      vs.window.activeTextEditor.selection = new vs.Selection(place, place);
+      void call('editor.action.showHover');
+      await pause(4000);
+      out.push((await call('vscode.executeHoverProvider', doc.uri, place)).flatMap((h) => h.contents.map((c) => c.value ?? c)).join(''));
+    }
+    await call('editor.action.hideHover');
+    return out;
+  },
+  async held() {
+    const main = await show('main.dart'), start = new vs.Range(0, 0, 0, 0);
+    for (let i = 0; i < 3; i++) void call('vscode.executeCodeActionProvider', main.uri, start);
+    await pause(1500);
+    const other = await show('other.dart');
+    await change(other, '= 1;', '= 1;\n// saved');
+    await other.save();
+    await pause(6000);
+    const out = { changed: main.getText().includes('UNASKED'), saved: !other.isDirty };
+    await show('main.dart');
+    await call('workbench.action.files.revert');
+    return out;
+  },
   async reload() { await vs.workspace.saveAll(); setTimeout(() => call('workbench.action.reloadWindow'), 500); },
   async close() { await vs.workspace.saveAll(); setTimeout(() => call('workbench.action.closeWindow'), 500); },
 };

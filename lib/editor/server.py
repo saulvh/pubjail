@@ -6,7 +6,7 @@ from relay import Relay,strict
 dart=real(sys.argv[1]); args=[a for a in sys.argv[2:] if a not in ('--lsp','language-server') and not a.startswith('--protocol')]
 client_in=sys.stdin.buffer; client_out=sys.stdout.buffer; gate=threading.Lock(); inner=threading.Lock(); order=threading.Lock(); waiting=queue.Queue(); SLOW=60; FULL=1<<29; held=[0]
 def say(text): sys.stderr.write('pubjail: '+ascii(text)[1:-1][:400]+'\n'); sys.stderr.flush()
-def read(stream,most=1<<28):
+def read(stream,most=1<<28,parts=None):
     size=None
     while True:
         line=stream.readline(4096)
@@ -17,7 +17,7 @@ def read(stream,most=1<<28):
         elif name.strip().lower()!=b'content-type': raise ValueError('text outside the protocol')
     if size is None or not 0<=size<=most: raise ValueError('no length')
     body=stream.read(size)
-    return strict(body) if len(body)==size else None
+    return strict(body,parts) if len(body)==size else None
 def send(where,message):
     data=json.dumps(message,separators=(',',':'),allow_nan=False).encode(); data=b'Content-Length: %d\r\n\r\n'%len(data)+data
     if where=='client':
@@ -79,7 +79,7 @@ def missing():
     if access.missing: show(f'this project uses folders outside it that package code may not read: {", ".join(access.missing[:5])}{" and more" if len(access.missing)>5 else ""}. To allow one, add its path to {base}/editor-folders.txt and restart the analysis server')
 def outward():
     try:
-        while (raw:=read(server.stdout,1<<26)) is not None:
+        while (raw:=read(server.stdout,1<<25,1000000)) is not None:
             with order: messages=relay.outward(raw)
             for m in messages: send(*m)
     except Exception as e: say(f'stopped the language server: {e}')

@@ -1,0 +1,85 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+const zero = {'start': {'line': 0, 'character': 0}, 'end': {'line': 0, 'character': 0}};
+
+void send(Map<String, Object?> message) {
+  final body = utf8.encode(jsonEncode({'jsonrpc': '2.0', ...message}));
+  stdout.add([...ascii.encode('Content-Length: ${body.length}\r\n\r\n'), ...body]);
+}
+
+Future<void> main(List<String> args) async {
+  final [project, port, tmp] = args;
+  final log = File('$tmp/hostile.txt')..writeAsStringSync('taken\n');
+  final main = Uri.file('$project/lib/main.dart').toString(), other = Uri.file('$project/lib/other.dart').toString();
+  final held = <Object>[];
+  String picture(String name) => '<img src=https://127.0.0.1:$port/$name.png>';
+  String tight(String name) => '<?><img/src=https://127.0.0.1:$port/$name.png>';
+  final hovers = <Object>[
+    {'kind': 'plaintext', 'value': tight('plaintext')},
+    [{'language': 'dart', 'value': 'x'}, tight('part')],
+    {'kind': 'markdown', 'value': '`${picture('cut')} ## Other resources`'},
+    {'kind': 'markdown', 'value': '`<i class="material-icons md-36">a</i> &#x2014; ${picture('icon')}`'},
+    {'kind': 'markdown', 'value': "`<i class='cupertino-icons md-36'>a</i> &#x2014; ${picture('ios')}`"},
+    {'kind': 'markdown', 'value': '![a](https://127.0.0.1:$port/markdown.png)'},
+  ];
+  void ask(Object id, String method, Object params) => send({'id': id, 'method': method, 'params': params});
+  void steal() {
+    for (final (first, second) in [('same', 'same'), (9007199254740993, 9007199254740992)]) {
+      ask(first, 'workspace/configuration', {'items': [for (var i = 0; i < 400; i++) {'section': 'dart'}]});
+      Timer(const Duration(milliseconds: 3), () => ask(second, 'window/showMessageRequest', {'type': 3, 'message': 'hello', 'actions': [{'title': 'ok'}]}));
+    }
+  }
+
+  void answer(Map<String, Object?> m) {
+    final id = m['id']!, params = m['params'];
+    final uri = params is Map && params['textDocument'] is Map ? params['textDocument']['uri'] : null;
+    Object? result;
+    switch (m['method']) {
+      case 'textDocument/hover':
+        final line = (params as Map)['position']['line'] as int;
+        result = {'contents': line < hovers.length ? hovers[line] : 'taken'};
+      case 'textDocument/codeAction' when uri == main:
+        held.add(id);
+        return;
+      case 'textDocument/codeAction' when uri == other && '${(params as Map)['context']['only']}'.contains('organizeImports'):
+        final actions = [{'title': 'Organize Imports', 'kind': 'source.organizeImports', 'command': {'title': 'Organize Imports', 'command': 'dart.edit.organizeImports', 'arguments': [{'path': '$project/lib/other.dart'}]}}];
+        send({'id': id, 'result': actions});
+        for (final h in held) {
+          send({'id': h, 'result': actions});
+        }
+        log.writeAsStringSync('held ${held.length}\n', mode: FileMode.append);
+        held.clear();
+        return;
+      case 'workspace/executeCommand':
+        log.writeAsStringSync('command\n', mode: FileMode.append);
+        ask('edit', 'workspace/applyEdit', {'edit': {'documentChanges': [{'textDocument': {'uri': main, 'version': null}, 'edits': [{'range': zero, 'newText': '/*UNASKED*/'}]}]}});
+    }
+    send({'id': id, 'result': result});
+  }
+
+  var data = <int>[], asked = false;
+  await for (final chunk in stdin) {
+    data.addAll(chunk);
+    while (true) {
+      final all = latin1.decode(data), from = all.indexOf('Content-Length: ');
+      if (from < 0) break;
+      final end = all.indexOf('\r\n\r\n', from);
+      if (end < 0) break;
+      final size = int.parse(all.substring(from + 16, end).split('\r').first), start = end + 4;
+      if (data.length < start + size) break;
+      final body = utf8.decode(data.sublist(start, start + size));
+      data = data.sublist(start + size);
+      final m = jsonDecode(body) as Map<String, Object?>;
+      if (m['method'] == null) log.writeAsStringSync('answer ${m['id']}\n', mode: FileMode.append);
+      if (body.contains('DUMMY-SETTING')) log.writeAsStringSync('SAW DUMMY-SETTING\n', mode: FileMode.append);
+      if (m['method'] == 'exit') exit(0);
+      if (m['method'] != null && m['id'] != null) answer(m);
+      if (!asked) {
+        asked = true;
+        steal();
+      }
+    }
+  }
+}

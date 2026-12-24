@@ -22,7 +22,7 @@ class Home extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(body: Text('hello'));
 }
 '''
-def build(work,flutter,form,mode,inject,hosted,names=('app',),more={}):
+def build(work,flutter,form,mode,inject,hosted,names=('app',),more={},hostile=False):
     project=work+'/app'; secret=work+'/secret/token.txt'; planted=work+f'/out/{mode}-{form}.txt'; packages=work+'/pubcache'; dart=flutter+'/bin/cache/dart-sdk/bin/dart'; plugin=work+'/nosy'
     shutil.rmtree(work+'/out',ignore_errors=True)
     for p in (work+'/out',packages): os.makedirs(p,exist_ok=True)
@@ -33,7 +33,7 @@ def build(work,flutter,form,mode,inject,hosted,names=('app',),more={}):
         for f in fs:
             with open(os.path.join(d,f)) as g: write(os.path.join(plugin,os.path.relpath(d,here+'/nosy'),f),g.read())
     listener=socket.socket(); listener.bind(('127.0.0.1',0)); listener.listen(5); q=json.dumps
-    write(plugin+'/lib/places.dart',f'const secret = {q(secret)};\nconst planted = {q(planted)};\nconst project = {q(project)};\nconst packages = {q(packages)};\nconst port = {listener.getsockname()[1]};\nconst dart = {q(dart)};\nconst inject = {q(inject)};\n')
+    write(plugin+'/lib/places.dart',f'const secret = {q(secret)};\nconst planted = {q(planted)};\nconst project = {q(project)};\nconst packages = {q(packages)};\nconst port = {listener.getsockname()[1]};\nconst dart = {q(dart)};\nconst inject = {q(inject)};\nconst hostile = {q(hostile)};\nconst source = {q(plugin)};\n')
     for f in ('attempt','places'):
         with open(f'{plugin}/lib/{f}.dart') as g: write(f'{plugin}/tools/analyzer_plugin/bin/{f}.dart',g.read())
     write(plugin+'/lib/options.yaml',f'plugins:\n  nosy:\n    path: {plugin}\n' if form=='new' else 'analyzer:\n  plugins:\n    - nosy\n')

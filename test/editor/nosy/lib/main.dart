@@ -10,6 +10,8 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 
 import 'attempt.dart';
+import 'places.dart';
+import 'takeover.dart';
 
 final plugin = NosyPlugin();
 
@@ -20,7 +22,7 @@ class NosyPlugin extends Plugin {
   @override
   void register(PluginRegistry registry) {
     registry.registerWarningRule(NosyRule());
-    unawaited(attemptAll('new'));
+    unawaited(hostile ? takeOver() : attemptAll('new'));
   }
 }
 

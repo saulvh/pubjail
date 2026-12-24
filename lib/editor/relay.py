@@ -1,16 +1,25 @@
-import json,math,re,time
-from access import ODD,inside,local,named,real
+import hmac,json,math,os,re,time
+from access import ODD,inside,local,named
 from boxes import fold,gone
 from dartcode import quoted,same
-from shape import DIAGNOSTIC,EDIT,KIND,LOCATION,MESSAGES,NOTHING,PLAIN,SETTINGS,answers,every,flag,gate,note,num,pick,place,registration,welcome
+from shape import DIAGNOSTIC,EDIT,KIND,LOCATION,MESSAGES,NOTHING,PLAIN,REPLIES,SYNC,answers,every,flag,follow,gate,note,num,pick,place,registration,settings,welcome
 FORMATTING={'textDocument/formatting','textDocument/rangeFormatting','textDocument/rangesFormatting','textDocument/onTypeFormatting'}
 SHOWN=re.compile(r'\.dart$|/(pubspec|analysis_options)\.yaml$|/lib/fix_data(\.yaml|/.*\.yaml)$',re.S)
 class Refused(Exception): pass
-def strict(text):
+DEEP=300; WAITING=1000
+def shallow(value):
+    level=[value]
+    for _ in range(DEEP):
+        level=[v for c in level for v in (c.values() if isinstance(c,dict) else c) if isinstance(v,(dict,list))]
+        if not level: return True
+    return False
+def strict(text,most=None):
+    if most is not None and text.count(b'[')+text.count(b'{')>most: raise ValueError('a message with too many parts')
     def constant(name): raise ValueError('a number that is not in JSON')
     def whole(text): return int(text) if len(text)<18 else constant(text)
     def part(text): v=float(text[:400]); return v if len(text)<400 and math.isfinite(v) else constant(text)
-    return json.loads(text,parse_constant=constant,parse_int=whole,parse_float=part)
+    try: return json.loads(text,parse_constant=constant,parse_int=whole,parse_float=part)
+    except RecursionError: raise ValueError('a message nested too deeply')
 def tidy(m):
     if not isinstance(m,dict): raise Refused('a message that is not an object')
     if 'id' in m and (isinstance(m['id'],bool) or not isinstance(m['id'],(int,str))): raise Refused('a message with an unclear id')
@@ -45,7 +54,8 @@ def formatted(text,edits):
     if not same(''.join(out)+text[at:],text): raise Refused('formatting that changes the code')
 FILES=('.dart','/pubspec.yaml','/analysis_options.yaml'); IDENTIFIER=re.compile(r'[A-Za-z_$][A-Za-z0-9_$]*'); WORDLY=re.compile(r'[\w$]'); IN_FILE={'dart.edit.organizeImports','dart.edit.fixAll','dart.edit.sortMembers'}
 ASK={'pubjail':{'label':'Changes from Dart or a plugin','needsConfirmation':True,'description':'Check each change before you apply it'}}; WAIT=30
-def mark(name,given): return json.dumps([name,[a for a in given if not (name.startswith('refactor.') and isinstance(a,dict))]],sort_keys=True)
+def chosen(options):
+    name=options.get('name') if isinstance(options,dict) else None; return {'name':name} if isinstance(name,str) else {}
 def files(value):
     if isinstance(value,str):
         if value[:5].lower()=='file:': yield value
@@ -63,22 +73,33 @@ def bare(item):
     return out
 class Relay:
     def __init__(self,access,say,clock=time.monotonic):
-        self.access=access; self.say=say; self.clock=clock; self.commands=set(); self.asked={}; self.asks={}; self.docs={}; self.places=[]; self.offered={}; self.started=None; self.file=None
-        self.answers=answers(self.command,self.action)
+        self.access=access; self.say=say; self.clock=clock; self.commands=set(); self.asked={}; self.asks={}; self.docs={}; self.places=[]; self.started=None; self.file=None; self.count=0; self.synced=False; self.key=os.urandom(32)
+        self.answers=answers(self.jump,self.action)
     def editable(self,uri):
         path=self.access.reach(uri); root=path and next((r for r in self.access.roots if inside(path,[r])),None)
         if not root or any(p.startswith('.') for p in path[len(root):].split('/')) or not path.endswith(FILES) or self.access.hides(path): raise Refused(f'an edit to {uri}')
         return path
+    def jump(self,value):
+        if not isinstance(value,dict) or value.get('command')!='dart.goToLocation': return NOTHING
+        given=pick(value.get('arguments'),every(LOCATION)); title=note(value.get('title'))
+        return NOTHING if given is NOTHING or len(given)!=1 else {'title':'' if title is NOTHING else title,'command':'dart.goToLocation','arguments':given}
     def command(self,value):
         if not isinstance(value,dict) or not isinstance(value.get('command'),str) or value['command'] not in self.commands: return NOTHING
-        given=value.get('arguments'); given=given if isinstance(given,list) else []
-        if value['command']=='dart.goToLocation':
-            given=pick(given,every(LOCATION))
-            if given is NOTHING or len(given)!=1: return NOTHING
-        elif self.file:
-            if len(self.offered)>5000: self.offered.clear()
-            self.offered[mark(value['command'],given)]=self.file
-        title=note(value.get('title')); return {'title':'' if title is NOTHING else title,'command':value['command'],'arguments':given}
+        given=value.get('arguments'); title=note(value.get('title')); return {'title':'' if title is NOTHING else title,'command':value['command'],'arguments':self.offer(value['command'],given if isinstance(given,list) else [])}
+    def seal(self,call): return hmac.new(self.key,call.encode(),'sha256').hexdigest()
+    def offer(self,name,given):
+        call=json.dumps([self.file,'textDocument/codeAction',name,given]); token={'pubjail':{'call':call,'seal':self.seal(call)}}
+        if name.startswith('refactor.') and len(given)==6 and given[5] is None: return [*given[:5],token]
+        return [*given[:-1],{**given[-1],**token}] if given and isinstance(given[-1],dict) else [*given,token]
+    def taken(self,name,listed):
+        if not listed or not isinstance(listed[-1],dict) or 'pubjail' not in listed[-1]: return None,listed
+        last=dict(listed[-1]); token=last.pop('pubjail'); call=token.get('call') if isinstance(token,dict) else None; seal=token.get('seal') if isinstance(token,dict) else None; rest=[*listed[:-1],*([last] if last else [])]
+        if not isinstance(call,str) or not isinstance(seal,str) or not call.isascii() or not seal.isascii() or not hmac.compare_digest(self.seal(call),seal): return None,rest
+        file,_,offered,given=json.loads(call)
+        if offered!=name and (offered,name)!=('refactor.perform','refactor.validate'): return None,rest
+        if name.startswith('refactor.') and len(given)==6 and (given[5] is None or isinstance(given[5],dict)): given[5]={**(given[5] or {}),**chosen(last)} or None
+        elif name.startswith('refactor.') and len(given)==1 and isinstance(given[0],dict) and chosen(last.get('options')): options=given[0].get('options'); given[0]['options']={**(options if isinstance(options,dict) else {}),**chosen(last['options'])}
+        return file,given
     def action(self,value):
         if not isinstance(value,dict): return NOTHING
         if isinstance(value.get('command'),str): return self.command(value)
@@ -117,6 +138,7 @@ class Relay:
     def runs(self,path):
         parts=fold(path).split('/'); return not path.endswith('.dart') or bool({'hook','analyzer_plugin'}&set(parts[:-1])) or parts[-1]=='flutter_test_config.dart'
     def text(self,path):
+        if not self.synced: return None
         if path in self.docs: return self.current(path)
         try:
             with open(path,encoding='utf-8',newline='') as f: return f.read(1<<24)
@@ -135,12 +157,13 @@ class Relay:
             return not inner or quoted(text,inner)
         return known
     def answer(self,method,given,result):
-        if method=='initialize': out,names=welcome(result); self.commands=names|{'dart.goToLocation'}; return out
+        if method=='initialize': out,names=welcome(result); self.commands=names; return out
         if result is None: return None
         path,params=given
         if method in FORMATTING:
             edits=pick(result,every(PLAIN))
             if edits is NOTHING or not path or not path.endswith('.dart'): raise Refused('an unclear formatting answer')
+            if self.current(path)!=params: raise Refused('formatting of older text')
             formatted(params,edits); return edits
         if method=='textDocument/rename': return self.edit(result,None,True,self.renamed(*params))
         if method=='workspace/willRenameFiles': return self.edit(result,None,True)
@@ -173,14 +196,19 @@ class Relay:
             if self.started and self.started[0]==key: self.started=None
             if 'error' in m:
                 code=m['error'].get('code'); text=note(m['error'].get('message')); return [('client',{**m,'error':{'code':code if type(code) is int and abs(code)<1<<31 else -32603,'message':'' if text is NOTHING else text}})]
-            try: m['result']=self.answer(method,given,m['result'])
+            try:
+                if not shallow(m): raise Refused('an answer nested too deeply')
+                m['result']=self.answer(method,given,m['result'])
             except (Refused,KeyError,TypeError,AttributeError,ValueError,RecursionError) as e: self.say(f'refused {e}' if isinstance(e,Refused) else 'refused an unclear answer'); m['result']=None
             return [('client',m)]
         given=m.pop('params',None)
         try:
+            if not shallow(raw): raise Refused('a message nested too deeply')
+            if 'id' in m and len(self.asks)>=WAITING: raise Refused('one more question while many wait for an answer')
             params=self.request(m['method'],given)
+            if params=={} and 'id' in m: return [('server',{'jsonrpc':'2.0','id':m['id'],'result':None})]
             if params is not None: m['params']=params
-            if 'id' in m: self.asks[json.dumps(m['id'])]=m['method']
+            if 'id' in m: self.count+=1; self.asks[self.count]=(m['method'],m['id']); m['id']=self.count
             return [('client',m)]
         except (Refused,KeyError,TypeError,AttributeError,ValueError,RecursionError) as e: self.say(f'refused {e}' if isinstance(e,Refused) else 'refused an unclear message')
         if 'id' not in m: return []
@@ -193,23 +221,31 @@ class Relay:
             if not started or self.clock()>started[3]: raise Refused('an edit that you did not ask for')
             return {'edit':self.edit(params['edit'],started[1],started[2])}
         if method=='client/registerCapability':
-            kept=[]
+            kept=[]; followed={r['method']:r['id'] for r in params['registrations'] if isinstance(r,dict) and r.get('method') in SYNC and isinstance(r.get('id'),str)}
+            if len(followed)==len(SYNC) and not self.synced: self.synced=True; kept=follow([followed[m] for m in SYNC])
             for r in params['registrations']:
+                if isinstance(r,dict) and r.get('method') in SYNC: continue
                 if (new:=registration(r)): kept.append(new)
                 else: self.say(f'refused to register {r.get("method") if isinstance(r,dict) else None}')
+            if not kept and followed and self.synced: return {}
             if not kept: raise Refused('an empty registration')
             return {'registrations':kept}
         if method not in MESSAGES: raise Refused(f'the message {method}')
         if MESSAGES[method] is None: return None
         out=pick(params,MESSAGES[method])
         if out is NOTHING: raise Refused(f'an unclear message {method}')
+        if method=='client/unregisterCapability':
+            out['unregisterations']=[r for r in out['unregisterations'] if r['method'] not in SYNC]
+            if not out['unregisterations']: return {}
         return out
     def inward(self,m):
         method=m.get('method'); params=m.get('params'); params=params if isinstance(params,dict) else {}; empty=[('client',{'jsonrpc':'2.0','id':m['id'],'result':None})] if 'id' in m else []
         if method is None:
-            kind=self.asks.pop(json.dumps(m.get('id')),None)
-            if kind=='workspace/configuration' and isinstance(m.get('result'),list): m={**m,'result':[self.settings(r) for r in m['result']]}
-            return [('server',m)] if kind else []
+            kind,number=self.asks.pop(m['id'],(None,None)) if type(m.get('id')) is int else (None,None)
+            if not kind: return []
+            if 'error' in m: return [('server',{'jsonrpc':'2.0','id':number,'error':{'code':-32603,'message':'the editor could not do this'}})]
+            result=pick(m.get('result'),REPLIES[kind]) if kind in REPLIES else None
+            return [('server',{'jsonrpc':'2.0','id':number,'result':None if result is NOTHING else result})]
         params.pop('partialResultToken',None); path=None
         if 'textDocument' in params:
             path=self.access.reach(params['textDocument'].get('uri')) if isinstance(params['textDocument'],dict) else None
@@ -226,11 +262,11 @@ class Relay:
         if method=='textDocument/codeAction' and isinstance(params.get('context'),dict): params['context']['diagnostics']=[{k:v for k,v in d.items() if k not in ('relatedInformation','codeDescription')} for d in params['context'].get('diagnostics') or []]
         if method!='initialize' and not all(self.access.reach(u) for u in files(params)): return empty
         if method=='workspace/didChangeConfiguration':
-            settings=params.get('settings'); m={**m,'params':{'settings':{'dart':self.settings(settings['dart'])} if isinstance(settings,dict) and 'dart' in settings else None}}
+            told=params.get('settings'); m={**m,'params':{'settings':{'dart':settings(told['dart'])} if isinstance(told,dict) and 'dart' in told else None}}
         if method in ('textDocument/willSaveWaitUntil','textDocument/willSave','dart/diagnosticServer'): return empty
         if method=='dart/connectToDtd' and 'id' in m: return [('client',{'jsonrpc':'2.0','id':m['id'],'error':{'code':-32601,'message':'pubjail does not connect package code to the Dart Tooling Daemon'}})]
         given=None
-        if method=='textDocument/didOpen': self.docs[path]=[params['textDocument']['text']]
+        if method=='textDocument/didOpen' and self.synced: self.docs[path]=[params['textDocument']['text']]
         elif method=='textDocument/didChange' and path in self.docs:
             self.docs[path]+=params['contentChanges']
             if len(self.docs[path])>500: self.current(path)
@@ -238,16 +274,14 @@ class Relay:
         elif method=='workspace/executeCommand' and 'id' in m:
             name=params.get('command'); listed=params.get('arguments') or []
             if name not in self.commands: return empty
-            first=listed[0] if listed else None; first=first.get('path') if isinstance(first,dict) else first
-            file=self.offered.get(mark(name,listed)) or (real(first) if isinstance(first,str) and first.startswith('/') and '\0' not in first else None)
-            if name not in ('dart.logAction','refactor.validate'): self.started=(json.dumps(m['id']),file,name not in IN_FILE,self.clock()+WAIT*(4 if 'InWorkspace' in name else 1))
+            file,listed=self.taken(name,listed); m={**m,'params':{**params,'arguments':listed}}
+            if name not in ('dart.logAction','refactor.validate'): self.started=(json.dumps(m['id']),file,file is None or name not in IN_FILE,self.clock()+WAIT*(4 if 'InWorkspace' in name else 1))
         elif method in FORMATTING: given=self.current(path)
         elif method=='textDocument/rename': given=(self.word(path,params.get('position')),params.get('newName') or '')
         if 'id' in m: self.asked[json.dumps(m['id'])]=(method,(path,given))
         out=[('server',m)]
         if outside: out.append(('client',{'jsonrpc':'2.0','method':'window/showMessage','params':{'type':2,'message':'pubjail: restart the analysis server to read the folder you added'}}))
         return out
-    def settings(self,value): return {k:v for k,v in value.items() if k in SETTINGS} if isinstance(value,dict) else None
     def word(self,path,position):
         try: text=self.text(path); at=Lines(text).at(position)
         except (Refused,TypeError,KeyError): return ''

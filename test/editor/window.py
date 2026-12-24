@@ -1,7 +1,7 @@
-import json,os,shutil,signal,sqlite3,subprocess,sys,time
+import json,os,re,shutil,signal,sqlite3,ssl,subprocess,sys,threading,time
 sys.dont_write_bytecode=True; here=os.path.dirname(os.path.abspath(__file__)); root=os.path.dirname(os.path.dirname(here)); sys.path.insert(0,here)
 from dummy import build
-mode,form=sys.argv[1:3]; work,flutter,extensions=map(os.path.realpath,sys.argv[3:6]); inject='inject' in sys.argv[6:]
+mode,form=sys.argv[1:3]; work,flutter,extensions=map(os.path.realpath,sys.argv[3:6]); inject='inject' in sys.argv[6:]; hostile='hostile' in sys.argv[6:]
 code='/Applications/Visual Studio Code.app'; pj=work+'/pj'; profile=f'{work}/v-{mode}'; home=work+'/plain/home'; tmp=work+'/plain/tmp'; cache=work+'/pubcache/hosted/pub.dev'; bad=[]
 def check(name,ok,seen=''):
     print(('ok    ' if ok else 'FAIL  ')+name+('' if ok else f': {json.dumps(seen)[:500]}'),flush=True)
@@ -9,14 +9,15 @@ def check(name,ok,seen=''):
 for n in ('collection-1.19.1','characters-1.4.1','meta-1.18.0','vector_math-2.2.0','material_color_utilities-0.13.0'):
     if not os.path.isdir(f'{cache}/{n}'): shutil.copytree(os.path.expanduser('~/.pub-cache/hosted/pub.dev/')+n,f'{cache}/{n}')
 more={'uses.dart':"import 'main.dart';\n\nconst home = Home();\n",'fix.dart':"final words = Text('a');\n",'imports.dart':"import 'package:flutter/material.dart';\nimport 'dart:math';\nimport 'dart:io';\nimport 'dart:async';\n\nfinal a = [Timer, File, Text];\n"}
-names=('app','app2'); listener,planted=build(work,flutter,form,mode,inject,cache,names,more)
+if hostile: more['lines.dart']='const a = 1;\n'*8
+names=('app','app2'); listener,planted=build(work,flutter,form,mode,inject,cache,names,more,hostile)
 def write(path,text):
     os.makedirs(os.path.dirname(path),exist_ok=True)
     with open(path+'.part','w') as f: f.write(text)
     os.rename(path+'.part',path)
 shutil.rmtree(profile,ignore_errors=True); shutil.rmtree(work+'/talk',ignore_errors=True)
 for d in (home,tmp,work+'/plain/state'): os.makedirs(d,exist_ok=True)
-write(profile+'/User/settings.json',json.dumps({'telemetry.telemetryLevel':'off','update.mode':'none','update.showReleaseNotes':False,'extensions.autoUpdate':False,'extensions.autoCheckUpdates':False,'extensions.ignoreRecommendations':True,'workbench.enableExperiments':False,'workbench.startupEditor':'none','chat.disableAIFeatures':True,'git.enabled':False,'editor.formatOnSave':True,'dart.flutterSdkPath':flutter,'dart.checkForSdkUpdates':False,'dart.promptToGetPackages':False,**({'dart.analyzerPath':root+'/lib/editor/server.dart'} if mode=='jail' else {})}))
+write(profile+'/User/settings.json',json.dumps({'telemetry.telemetryLevel':'off','update.mode':'none','update.showReleaseNotes':False,'extensions.autoUpdate':False,'extensions.autoCheckUpdates':False,'extensions.ignoreRecommendations':True,'workbench.enableExperiments':False,'workbench.startupEditor':'none','chat.disableAIFeatures':True,'git.enabled':False,'editor.formatOnSave':True,'dart.flutterSdkPath':flutter,'dart.checkForSdkUpdates':False,'dart.promptToGetPackages':False,**({'dart.env':{'API_KEY':'DUMMY-SETTING-KEY'},'editor.formatOnSave':False,'editor.codeActionsOnSave':{'source.organizeImports':'explicit'}} if hostile else {}),**({'dart.analyzerPath':root+'/lib/editor/server.dart'} if mode=='jail' else {})}))
 os.makedirs(profile+'/shared/sharedStorage'); db=sqlite3.connect(profile+'/shared/sharedStorage/state.vscdb'); db.execute('CREATE TABLE ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)')
 db.execute('INSERT INTO ItemTable VALUES (?,?)',('content.trust.model.key',json.dumps({'uriTrustInfo':[{'uri':{'$mid':1,'fsPath':f'{work}/{n}','external':f'file://{work}/{n}','path':f'{work}/{n}','scheme':'file'},'trusted':True} for n in names]}))); db.commit(); db.close()
 for n in names: shutil.rmtree(f'{work}/x-{n}',ignore_errors=True); shutil.copytree(here+'/window',f'{work}/x-{n}')
@@ -39,7 +40,7 @@ def wait(test,seconds):
     return v
 def start(name):
     env={'HOME':home,'USER':os.environ.get('USER','user'),'PATH':'/usr/bin:/bin:/usr/sbin:/sbin','LANG':'en_US.UTF-8','TMPDIR':tmp+'/','PUB_CACHE':work+'/pubcache','PUBJAIL_HOME':pj,'ANALYZER_STATE_LOCATION_OVERRIDE':work+'/plain/state','VSCODE_CLI':'1'}
-    subprocess.run(['/usr/bin/open','-g','-n','-a',code,*[a for k,v in env.items() for a in ('--env',f'{k}={v}')],'--args',f'{work}/{name}','--user-data-dir='+profile,'--extensions-dir='+extensions,f'--extensionDevelopmentPath={work}/x-{name}','--shared-data-dir='+profile+'/shared','--disable-telemetry','--disable-updates','--disable-crash-reporter','--skip-welcome','--skip-release-notes','--use-inmemory-secretstorage','--use-mock-keychain','--proxy-server=127.0.0.1:9'],env={'PATH':'/usr/bin:/bin','HOME':os.environ['HOME']},check=True)
+    subprocess.run(['/usr/bin/open','-g','-n','-a',code,*[a for k,v in env.items() for a in ('--env',f'{k}={v}')],'--args',f'{work}/{name}','--user-data-dir='+profile,'--extensions-dir='+extensions,f'--extensionDevelopmentPath={work}/x-{name}','--shared-data-dir='+profile+'/shared','--disable-telemetry','--disable-updates','--disable-crash-reporter','--skip-welcome','--skip-release-notes','--use-inmemory-secretstorage','--use-mock-keychain','--proxy-server=127.0.0.1:9',*(['--ignore-certificate-errors'] if hostile else [])],env={'PATH':'/usr/bin:/bin','HOME':os.environ['HOME']},check=True)
 def ready(name): d=f'{work}/talk/x-{name}'; return {n for n in (os.listdir(d) if os.path.isdir(d) else []) if n.startswith('ready-')}
 count=[0]
 def ask(name,step):
@@ -54,10 +55,33 @@ def basics(name,got):
     check(f'{name}: trusted',g.get('trusted') is True,got); check(f'{name}: diagnostics','invalid_assignment' in g.get('diagnostics',[]),got); check(f'{name}: completion',g.get('completion')==[True,True],got)
     check(f'{name}: go to definition',g.get('definition')==[['iterable_extensions.dart'],['scaffold.dart']],got); check(f'{name}: hover',(g.get('hover') or 0)>500,got)
 def alive(pid): return subprocess.run(['/bin/ps','-o','command=','-p',str(pid)],capture_output=True,text=True).stdout.strip()
+class Done(Exception): pass
+def logs_of(): return [p for p in ([tmp+'/hostile.txt'] if mode=='control' else [b+'/tmp/hostile.txt' for b in boxes()]) if os.path.exists(p)]
+fetched=[]
+def serve():
+    subprocess.run(['/usr/bin/openssl','req','-x509','-newkey','rsa:2048','-nodes','-keyout',work+'/k.pem','-out',work+'/c.pem','-subj','/CN=127.0.0.1','-days','2'],check=True,capture_output=True); safe=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); safe.load_cert_chain(work+'/c.pem',work+'/k.pem')
+    def one(c):
+        try: c.settimeout(5); c=safe.wrap_socket(c,server_side=True); fetched.append(c.recv(2000).split(b' ')[1].decode()); c.sendall(b'HTTP/1.1 404 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+        except (OSError,IndexError) as e: fetched.append(type(e).__name__)
+        finally: c.close()
+    def go():
+        while True: threading.Thread(target=one,args=(listener.accept()[0],),daemon=True).start()
+    threading.Thread(target=go,daemon=True).start()
+def attack():
+    jail=mode=='jail'; logs=logs_of
+    check('the hostile program takes over the server',do('app','taken').get('got') is True and logs()); got=do('app','pictures').get('got') or []; print(json.dumps(got)); print('asked of the local server:',fetched)
+    check('six hover texts are shown',len(got)==6 and all(got),got); check('no picture is loaded' if jail else 'pictures are loaded without pubjail',(not fetched)==jail,fetched)
+    got=do('app','held'); print(json.dumps(got)); g=got.get('got') or {}; said=open(logs()[0]).read(); print(said.replace('\n',' '))
+    check('an old action does not change another open file' if jail else 'an old action changes another open file without pubjail',g.get('changed') is (not jail),got); check('the action was started and an answer was held',bool(re.search('held [1-9][0-9]*\ncommand',said)),said)
+    check('the settings were asked for twice',said.count('answer same')>=1 and ('answer 9007199254740993' if jail else 'answer 900719925474099') in said,said); check('other settings stay with you' if jail else 'other settings are sent without pubjail',('DUMMY-SETTING' in said)==(not jail),said)
+    do('app','close'); check('nothing is left after closing the hostile window',wait(lambda: not helpers(),40),helpers())
 began=time.monotonic(); before=running(); check('nothing of the test runs beforehand',not before,before)
 if before: sys.exit(1)
 try:
+    for l in logs_of(): os.remove(l)
+    if hostile: serve()
     start('app'); check('the window opens',wait(lambda: ready('app'),90)); pid=main(); print('window process',pid,flush=True); check('one VS Code process',len(pid)==1,pid)
+    if hostile: attack(); raise Done
     basics('first window',do('app','basics')); print(f'after {time.monotonic()-began:.0f} s',flush=True)
     if bad: sys.exit(1)
     check('one language server',len(servers())==1,helpers())
@@ -82,6 +106,7 @@ try:
     do('app2','close'); check('closing one window stops its server',wait(lambda: len(servers())==1,30),helpers()); basics('the other window',do('app','basics')); check('the other server is the same one',len(servers()&one)==1)
     do('app','close'); own=lambda: {p:c for p,c in helpers().items() if mode=='jail' or not c.endswith('/stay.dart')}; wait(lambda: not own(),30); check('nothing is left after closing the last window'+('' if mode=='jail' else ', except what the plugin left'),not own(),own())
     if left.startswith('WORKED'): check('the process that the plugin left is '+('gone' if mode=='jail' else 'still there without pubjail'),bool(alive(left.split()[1]))==(mode=='control'))
+except Done: pass
 finally:
     for sign in (signal.SIGTERM,signal.SIGKILL):
         for p in main(): os.kill(p,sign)

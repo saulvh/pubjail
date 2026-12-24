@@ -68,7 +68,7 @@ result,_=ask('initialize',{'processId':os.getpid(),'rootUri':uri(project),'works
 result=result if result and 'capabilities' in result else print(result)
 out['initialize']=round(time.monotonic()-began,1) if result else 'FAILED'
 if result:
-    send({'method':'initialized','params':{}}); send({'method':'textDocument/didOpen','params':{'textDocument':{'uri':main,'languageId':'dart','version':1,'text':MAIN}}})
+    send({'method':'initialized','params':{}}); wait(lambda: mode=='control' or 'textDocument/didOpen' in registered,240); send({'method':'textDocument/didOpen','params':{'textDocument':{'uri':main,'languageId':'dart','version':1,'text':MAIN}}})
     codes=lambda u: [str(d.get('code')) for d in diagnostics.get(u,([],0))[0]]
     wait(lambda: any('invalid_assignment' in c for c in codes(main)),240); out['own diagnostics after']=round(time.monotonic()-began,1); out['diagnostics']=codes(main)
     if not plain:

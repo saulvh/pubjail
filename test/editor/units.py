@@ -21,8 +21,10 @@ from dartcode import same
 MAIN='int one = 1;\nint two = one;\n'; put(W+'/lib/main.dart',MAIN); put(W+'/lib/other.dart','int three = one;\nString s = "one";\n'); put(W+'/pubspec.yaml','name: app\n'); put(W+'/hook/build.dart','void main() {}\n')
 said=[]; clock=[0]; main=uri(W+'/lib/main.dart'); at=lambda a,b,c,d:{'start':{'line':a,'character':b},'end':{'line':c,'character':d}}; HERE=at(0,0,0,1)
 NAMES=['dart.edit.fixAll','dart.edit.organizeImports','dart.edit.codeAction.apply','refactor.perform','refactor.validate']
+def follow(r): return r,r.inward({'id':1,'result':None})if r.outward({'id':'s','method':'client/registerCapability','params':{'registrations':[{'id':n,'method':'textDocument/'+n} for n in ('didOpen','didClose','didChange')]}}) else None
 def fresh(opened=True):
     r=Relay(access(),said.append,lambda:clock[0]); r.inward({'id':0,'method':'initialize','params':{}}); r.outward({'id':0,'result':{'capabilities':{'executeCommandProvider':{'commands':[*NAMES,'workbench.action.terminal.sendSequence']}}}})
+    follow(r)
     if opened: r.inward({'method':'textDocument/didOpen','params':{'textDocument':{'uri':main,'text':MAIN}}})
     return r
 def reaches(message,asked=None,r=None,**params):
@@ -38,7 +40,10 @@ bad={'title':'x','command':'workbench.action.terminal.sendSequence','arguments':
 text=lambda file,new='x',where=None,**more:{'textDocument':{'uri':file,'version':None},'edits':[{'range':where or HERE,'newText':new,**more}]}
 inside=lambda file=main,new='x':{'documentChanges':[text(file,new)]}; other=uri(W+'/lib/other.dart')
 action='textDocument/codeAction'; completion='textDocument/completion'; hover='textDocument/hover'
-check('a normal answer passes',reaches({'id':7,'result':[good]},action)[0]['result']==[good])
+def unsealed(v):
+    if isinstance(v,dict): return {k:unsealed(x) for k,x in v.items() if k!='pubjail'}
+    return [unsealed(x) for x in v if not (isinstance(x,dict) and set(x)=={'pubjail'})] if isinstance(v,list) else v
+check('a normal answer passes',unsealed(reaches({'id':7,'result':[good]},action)[0]['result'])==[good])
 for name,m in {'null':{'method':None},'empty':{'method':''},'a number':{'method':3},'a list':{'method':['window/showMessage']}}.items(): check(f'an answer whose method is {name} is refused',not reaches({'id':7,'result':[bad],**m},action))
 check('a message with a method and a result is refused',not reaches({'id':7,'method':'window/logMessage','params':{},'result':[bad]},action))
 check('a message with a method and an error is refused',not reaches({'id':7,'method':'window/logMessage','error':{}},action))
@@ -47,12 +52,12 @@ check('an answer to nothing is refused',not reaches({'id':8,'result':[good]},act
 check('a second answer is refused',(lambda r:(r.inward({'id':7,'method':action,'params':{}}),r.outward({'id':7,'result':[]}),r.outward({'id':7,'result':[bad]}))[2]==[])(fresh()))
 for method in ('window/showDocument','dart/openUri','workspace/executeCommand','made/up'): check(f'{method} is not forwarded',not reaches({'id':1,'method':method,'params':{}}))
 message={'type':1,'message':'a'}
-check('messages are rebuilt',reaches({'id':1,'method':'window/showMessage','params':{**message,'more':1},'more':1})==[{'jsonrpc':'2.0','id':1,'method':'window/showMessage','params':message}])
+check('messages are rebuilt',reaches({'id':1,'method':'window/showMessage','params':{**message,'more':1},'more':1})==[{'jsonrpc':'2.0','id':2,'method':'window/showMessage','params':message}])
 OUTLINE={'element':{'name':'a','kind':'CLASS'},'range':HERE,'codeRange':HERE}
 for method,params in {'window/logMessage':message,'textDocument/publishDiagnostics':{'uri':main,'diagnostics':[{'range':HERE,'message':'a','severity':1,'code':'b'}]},'dart/textDocument/publishOutline':{'uri':main,'outline':{**OUTLINE,'children':[{**OUTLINE,'children':[]}]}},'dart/textDocument/publishClosingLabels':{'uri':main,'labels':[{'label':'a','range':HERE}]},'$/analyzerStatus':{'isAnalyzing':True},'$/progress':{'token':'a','value':{'kind':'begin','title':'b','percentage':3}}}.items():
     check(f'{method} is forwarded whole',reaches({'method':method,'params':params})[0]['params']==params); check(f'{method} loses what is not known',reaches({'method':method,'params':{**params,'command':bad}})[0]['params']==params)
 check('a message without its fields is refused',not reaches({'method':'window/showMessage','params':{'type':1}}) and not reaches({'method':'$/progress','params':{'token':1,'value':{'kind':'x'}}}))
-check('a refresh carries nothing',reaches({'id':1,'method':'workspace/codeLens/refresh','params':{'a':1}})==[{'jsonrpc':'2.0','id':1,'method':'workspace/codeLens/refresh'}])
+check('a refresh carries nothing',reaches({'id':1,'method':'workspace/codeLens/refresh','params':{'a':1}})==[{'jsonrpc':'2.0','id':2,'method':'workspace/codeLens/refresh'}])
 DART={'language':'dart','scheme':'file'}; PUBSPEC={'language':'yaml','scheme':'file','pattern':'**/pubspec.yaml'}
 def registered(m,options): return [r for x in reaches({'id':1,'method':'client/registerCapability','params':{'registrations':[{'id':'1','method':m,'registerOptions':options}]}}) for r in x['params']['registrations']]
 register=lambda m:registered(m,{'documentSelector':[DART]})
@@ -60,10 +65,22 @@ check('registering completion is forwarded',register(completion)); check('regist
 for n in ('formatting','rangeFormatting','onTypeFormatting'): check(f'{n} is for Dart files only',registered('textDocument/'+n,{'documentSelector':[DART,PUBSPEC],'firstTriggerCharacter':'}'})[0]['registerOptions']['documentSelector']==[DART] and not registered('textDocument/'+n,{'documentSelector':[PUBSPEC]}))
 r=fresh(); check('formatting of other files is not asked',[w for w,_ in r.inward({'id':9,'method':'textDocument/formatting','params':{'textDocument':{'uri':uri(W+'/pubspec.yaml')}}})]==['client'])
 check('other settings are not shared',not reaches({'id':1,'method':'workspace/configuration','params':{'items':[{'section':'http'}]}}) and not reaches({'id':1,'method':'workspace/configuration','params':{'items':[{'section':'dart'},{'section':'http'}]}}))
-r=fresh(); r.outward({'id':1,'method':'workspace/configuration','params':{'items':[{'section':'dart'}]}}); check('only settings that Dart uses are shared',r.inward({'id':1,'result':[{'lineLength':80,'env':{'TOKEN':'x'}}]})==[('server',{'id':1,'result':[{'lineLength':80}]})])
+SECRET={'lineLength':80,'env':{'TOKEN':'x'}}; CONF={'method':'workspace/configuration','params':{'items':[{'section':'dart'}]}}; QUESTION={'method':'window/showMessageRequest','params':{'type':3,'message':'m','actions':[{'title':'ok'}]}}
+def replied(r,question,**reply): number=r.outward(question)[0][1]['id']; return r.inward({'id':number,**reply})
+check('only settings that Dart uses are shared',replied(fresh(),{'id':1,**CONF},result=[SECRET,5])==[('server',{'jsonrpc':'2.0','id':1,'result':[{'lineLength':80},None]})])
+for name,(a,b) in {'the same number':(5,5),'the same word':('x','x'),'numbers that VS Code rounds':(9007199254740993,9007199254740992),'a number and its word':(5,'5')}.items():
+    for turned in (False,True):
+        r=fresh(); first,second=[r.outward({'id':i,**q})[0][1]['id'] for i,q in ((a,QUESTION if turned else CONF),(b,CONF if turned else QUESTION))]; got=[*r.inward({'id':second,'result':[SECRET] if turned else {'title':'ok','env':'TOKEN'}}),*r.inward({'id':first,'result':{'title':'ok','env':'TOKEN'} if turned else [SECRET]})]
+        check(f'two questions with {name} get their own answers{", turned" if turned else ""}',first!=second and 'TOKEN' not in json.dumps(got) and [m['id'] for _,m in got]==[b,a] and {json.dumps(m['result']) for _,m in got}=={'[{"lineLength": 80}]','{"title": "ok"}'})
+r=fresh(); number=r.outward({'id':1,**CONF})[0][1]['id']; check('an answer is taken once',r.inward({'id':number,'result':[SECRET]})!=[] and r.inward({'id':number,'result':[SECRET]})==[]==r.inward({'id':1,'result':[SECRET]}) and [r.inward({'id':i,'result':[SECRET]}) for i in ('x',str(number),True,None)]==[[]]*4)
+check('an answer carries only what was asked',replied(fresh(),{'id':1,**QUESTION},result=[SECRET])[0][1]['result'] is None and replied(fresh(),{'id':1,'method':'window/workDoneProgress/create','params':{'token':1}},result=SECRET)[0][1]['result'] is None and 'TOKEN' not in json.dumps(replied(fresh(),{'id':1,**CONF},error={'code':1,'message':'TOKEN','data':SECRET})))
+r=fresh(); numbers=[r.outward({'id':i,**QUESTION})[0] for i in range(1200)]; check('questions that wait are never forgotten',[w for w,_ in numbers].count('client')==1000 and numbers[1100][1]['id']==1100 and 'error' in numbers[1100][1] and r.inward({'id':numbers[0][1]['id'],'result':{'title':'ok'}})==[('server',{'jsonrpc':'2.0','id':0,'result':{'title':'ok'}})])
+check('the server cannot take a question back',fresh().outward({'method':'$/cancelRequest','params':{'id':1}})==[])
 
 apply=lambda e,**more:{'id':1,'method':'workspace/applyEdit','params':{'edit':e,**more}}
-def run(name,*given,r=None,number=5): r=r or fresh(); r.inward({'id':number,'method':'workspace/executeCommand','params':{'command':name,'arguments':list(given)}}); return r
+def direct(name,given,r=None,number=5): r=r or fresh(); return r,r.inward({'id':number,'method':'workspace/executeCommand','params':{'command':name,'arguments':given}})[0][1].get('params',{}).get('arguments')
+def offered(r,name,given,file=main): r.inward({'id':4,'method':action,'params':{'textDocument':{'uri':file}}}); return r.outward({'id':4,'result':[{'title':'t','command':name,'arguments':given}]})[0][1]['result'][0]['arguments']
+def run(name,*given,r=None,number=5,file=main): r=r or fresh(); return direct(name,offered(r,name,list(given),file),r,number)[0]
 perform=run; MINE={'path':W+'/lib/main.dart'}; organize='dart.edit.organizeImports'
 asks=lambda out:bool(out) and all('annotationId' in e for c in out['documentChanges'] for e in c.get('edits',[c])) and all(a['needsConfirmation'] is True for a in out['changeAnnotations'].values())
 sent=lambda r,e,**more:(lambda m:m[0]['params'] if m else None)(reaches(apply(e,**more),r=r))
@@ -72,16 +89,32 @@ check('an edit loses its mark as a refactoring',sent(run(organize,MINE),inside()
 r=run(organize,MINE); check('one command allows one edit',sent(r,inside()) and sent(r,inside()) is None)
 r=run(organize,MINE); r.outward({'id':5,'result':None}); check('an edit after the answer is refused',sent(r,inside()) is None)
 r=run(organize,MINE); clock[0]+=31; check('an edit long after the command is refused',sent(r,inside()) is None)
-r=run(organize,MINE); [answer(hover,None,r=r) for _ in range(1000)]; r.inward({'id':6,'method':'workspace/executeCommand','params':{'command':organize,'arguments':[MINE]}}); r.outward({'id':6,'result':None}); check('an old command allows nothing',sent(r,inside()) is None)
+r=run(organize,MINE); [answer(hover,None,r=r) for _ in range(1000)]; run(organize,MINE,r=r,number=6); r.outward({'id':6,'result':None}); check('an old command allows nothing',sent(r,inside()) is None)
 for n in (organize,'dart.edit.fixAll'):
     for where,e in {'another file':inside(other),'pubspec.yaml':inside(uri(W+'/pubspec.yaml')),'a build hook':inside(uri(W+'/hook/build.dart')),'a new file':{'documentChanges':[{'kind':'create','uri':uri(W+'/lib/new.dart')}]}}.items(): check(f'{n} may not touch {where}',sent(run(n,MINE),e) is None)
-check('an edit of a file that is not open is refused',sent(run(organize,{'path':W+'/lib/other.dart'}),inside(other)) is None)
+check('an edit of a file that is not open is refused',sent(run(organize,{'path':W+'/lib/other.dart'},file=other),inside(other)) is None)
 for where,e in {'another file':inside(other),'pubspec.yaml':inside(uri(W+'/pubspec.yaml')),'analysis_options.yaml':inside(uri(W+'/analysis_options.yaml')),'a build hook':inside(uri(W+'/hook/build.dart')),'a new file':{'documentChanges':[{'kind':'create','uri':uri(W+'/lib/new.dart'),'options':{'overwrite':True}},text(uri(W+'/lib/new.dart'))]},'a new name':{'documentChanges':[{'kind':'rename','oldUri':other,'newUri':uri(W+'/lib/new.dart')}]}}.items():
     out=sent(run('refactor.perform',MINE),e); check(f'a refactoring that touches {where} asks you first',out and asks(out['edit'])); check(f'{where} is never overwritten',out and '"overwrite": true' not in json.dumps(out))
 for where,e in {'a deletion':{'documentChanges':[{'kind':'delete','uri':other}]},'a new build hook':{'documentChanges':[{'kind':'create','uri':uri(W+'/hook/link.dart')}]},'a new file over an old one':{'documentChanges':[{'kind':'create','uri':other}]},'a new yaml file':{'documentChanges':[{'kind':'create','uri':uri(W+'/x/pubspec.yaml')}]},'an edit outside':{'documentChanges':[{'kind':'create','uri':uri(home+'/x.dart')}]},'an edit of tasks':inside(uri(W+'/.vscode/tasks.json')),'an unclear change':{'documentChanges':[{'kind':'x','textDocument':{'uri':main},'edits':[]}]}}.items(): check(f'{where} is refused',sent(run('refactor.perform',MINE),e) is None)
 check('a command that Dart did not offer does not reach it',[w for w,_ in fresh().inward({'id':5,'method':'workspace/executeCommand','params':{'command':'dart.edit.sortMembers'}})]==['client'])
-check('the edit of a chosen quick fix is for its own file',(lambda r:(answer(action,[{'title':'a','command':{'title':'a','command':'dart.edit.codeAction.apply','arguments':[{'k':1}]}}],r=r),run('dart.edit.codeAction.apply',{'k':1},r=r),sent(r,inside()))[2])(fresh())=={'edit':inside()})
-check('a refactoring keeps its file when you give a name',(lambda r:(answer(action,[{'title':'a','command':'refactor.perform','arguments':['EXTRACT',{'name':'a'}]}],r=r),run('refactor.perform','EXTRACT',{'name':'b'},r=r),run('refactor.validate','EXTRACT',{'name':'b'},r=r,number=6),sent(r,inside()))[3])(fresh())=={'edit':inside()})
+check('the edit of a chosen quick fix is for its own file',(lambda r:(direct('dart.edit.codeAction.apply',answer(action,[{'title':'a','command':{'title':'a','command':'dart.edit.codeAction.apply','arguments':[{'k':1}]}}],r=r)[0]['command']['arguments'],r=r),sent(r,inside()))[1])(fresh())=={'edit':inside()})
+for shape_of,given,given_name,want in (('a list',['EXTRACT_WIDGET',W+'/lib/main.dart',1,2,3,None],lambda g:[*g[:5],{**g[5],'name':'New'}],['EXTRACT_WIDGET',W+'/lib/main.dart',1,2,3,{'name':'New'}]),('a map',[{'kind':'EXTRACT_WIDGET','path':W+'/lib/main.dart','options':{'a':1}}],lambda g:[{**g[0],'options':{**g[0]['options'],'name':'New'}}],[{'kind':'EXTRACT_WIDGET','path':W+'/lib/main.dart','options':{'a':1,'name':'New'}}])):
+    r=fresh(); g=offered(r,'refactor.perform',given); check(f'a refactoring with {shape_of} keeps its form',len(g)==len(given) and unsealed(g)==(given if shape_of=='a map' else given[:5])); check(f'a refactoring with {shape_of} is checked first as it was offered',direct('refactor.validate',g,r,8)[1]==given and r.started is None)
+    check(f'a refactoring with {shape_of} gets the name that you give and keeps its file',direct('refactor.perform',given_name(g),r)[1]==want and sent(r,inside())=={'edit':inside()})
+for name in (organize,'dart.edit.codeAction.apply','refactor.perform'):
+    for given in ([MINE],[{'path':W+'/lib/other.dart'}],['z'],[],[None],[{'pubjail':{'call':'[]','seal':'x'}}],[{'k':1.0,'n':[1,None,'\ud800']}]):
+        said_as=json.dumps([a for a in given if not (isinstance(a,dict) and 'pubjail' in a)]); r=fresh(); g=offered(r,name,given); r2,forwarded=direct(name,json.loads(json.dumps(g)),r); check(f'{name} with {ascii(said_as)[:60]} reaches the server without the token','call' not in json.dumps([{k:v for k,v in a.items() if k!='pubjail'} if isinstance(a,dict) else a for a in forwarded]) and g[-1]['pubjail']['seal'] not in json.dumps(forwarded) and (said_as=='[]' or forwarded==given)); check(f'{name} with {ascii(said_as)[:60]} may change its own file',sent(r,inside())=={'edit':inside()})
+def held(name,given,asked_first=main,shown=other):
+    r=fresh(); r.inward({'method':'textDocument/didOpen','params':{'textDocument':{'uri':other,'text':open(W+'/lib/other.dart').read()}}})
+    for i,file in ((20,asked_first),(21,shown)): r.inward({'id':i,'method':action,'params':{'textDocument':{'uri':file}}})
+    value=[{'title':'t','command':name,'arguments':given}]; g=r.outward({'id':21,'result':value})[0][1]['result'][0]['arguments']; r.outward({'id':20,'result':value}); direct(name,g,r); return sent(r,inside(main))
+for name,given in ((organize,[{'path':W+'/lib/other.dart'}]),(organize,[MINE]),('dart.edit.codeAction.apply',['z'])):
+    out=held(name,given); check(f'a held answer does not move {name} {ascii(given)[:20]} to another open file',out is None if name==organize else asks(out['edit']))
+r=fresh(); g=offered(r,'dart.edit.codeAction.apply',['z'],other); r.inward({'id':22,'method':action,'params':{'textDocument':{'uri':other}}}); r.outward({'id':22,'result':[{'title':'','command':'dart.edit.codeAction.apply','arguments':[n]} for n in range(6000)]}); direct('dart.edit.codeAction.apply',g,r); check('a command keeps its file after thousands of others',asks(sent(r,inside())['edit']))
+token=offered(fresh(),organize,[MINE])[0]['pubjail']; r=fresh(); mine_now=offered(r,organize,[MINE])[0]['pubjail']; moved=json.dumps(json.loads(mine_now['call'])).replace('main.dart','other.dart')
+for name,given in {'no token':[MINE],'a token of another window':[{**MINE,'pubjail':token}],'a token with another file':[{**MINE,'pubjail':{**mine_now,'call':moved}}],'a token of another command':[{**MINE,'pubjail':offered(r,'dart.edit.fixAll',[MINE])[0]['pubjail']}],'a token without a seal':[{**MINE,'pubjail':{'call':mine_now['call']}}],'an odd token':[{**MINE,'pubjail':['x']}],'a token that is not ASCII':[{**MINE,'pubjail':{'call':mine_now['call'],'seal':'\u00e9'}}]}.items():
+    _,forwarded=direct(organize,given,r); check(f'a command with {name} always asks',forwarded==[MINE] and asks(sent(r,inside())['edit']))
+check('a lens cannot start a command of the server',answer('textDocument/codeLens',[{'range':HERE,'command':good}])==[])
 SNIPPET=lambda file:{'documentChanges':[text(file,'a$0',insertTextFormat=2)]}
 for n in ('Hook/build.dart','HOOK/build.dart','hoo\u212a/build.dart','Analyzer_Plugin/x.dart','lib/Flutter_Test_Config.dart','lib/flutter_te\ufb06_config.dart'):
     r=fresh(); check(f'{ascii(n)} counts as a file that runs by itself',r.runs(W+'/'+n)); check(f'a new {ascii(n)} is refused',sent(run('refactor.perform',MINE),{'documentChanges':[{'kind':'create','uri':'file://'+urllib.parse.quote(W+'/'+n)}]}) is None)
@@ -172,10 +205,10 @@ for o in ('http',['dart','http'],'',None): check(f'a change of settings for {o!r
 r=fresh(); told=lambda v:r.inward({'method':changed,'params':{'settings':v}})[0][1]['params']
 check('only Dart settings are passed on',told({'dart':{'lineLength':1,'env':2},'http':{'proxy':'x'}})=={'settings':{'dart':{'lineLength':1}}} and told({'http':1})=={'settings':None} and told(None)=={'settings':None} and told('x')=={'settings':None})
 check('registration options are rebuilt',registered('textDocument/hover',{'documentSelector':[DART,PUBSPEC],'workDoneProgress':True,'more':1})==[{'id':'1','method':'textDocument/hover','registerOptions':{'documentSelector':[DART,PUBSPEC]}}])
-check('options that a feature needs stay',registered('textDocument/didChange',{'documentSelector':[DART],'syncKind':2})[0]['registerOptions']=={'documentSelector':[DART],'syncKind':2})
+check('options that a feature needs stay',registered('textDocument/onTypeFormatting',{'documentSelector':[DART],'firstTriggerCharacter':'}'})[0]['registerOptions']=={'documentSelector':[DART],'firstTriggerCharacter':'}'})
 for name,f in {'every file':{'scheme':'file'},'a pattern for every file':{'scheme':'file','pattern':'**'},'a plugin pattern':{'scheme':'file','pattern':'**/.env'},'another language':{'scheme':'file','language':'json'},'no scheme':{'language':'dart'},'another scheme':{'language':'dart','scheme':'untitled'},'a Dart pattern':{**DART,'pattern':'**/*'},'a notebook':{**DART,'notebook':'x'},'a string':'dart'}.items():
-    check(f'a selector for {name} is left out',registered('textDocument/didOpen',{'documentSelector':[f,DART]})[0]['registerOptions']=={'documentSelector':[DART]}); check(f'only a selector for {name} is refused',not registered('textDocument/didOpen',{'documentSelector':[f]}))
-for o in (None,{},{'documentSelector':None},{'documentSelector':[]}): check(f'a registration with {o} is refused',not registered('textDocument/didOpen',o))
+    check(f'a selector for {name} is left out',registered('textDocument/hover',{'documentSelector':[f,DART]})[0]['registerOptions']=={'documentSelector':[DART]}); check(f'only a selector for {name} is refused',not registered('textDocument/hover',{'documentSelector':[f]}))
+for o in (None,{},{'documentSelector':None},{'documentSelector':[]}): check(f'a registration with {o} is refused',not registered('textDocument/hover',o))
 check('renames are told for Dart files and folders only',registered('workspace/willRenameFiles',{'filters':[{'scheme':'file','pattern':{'glob':'**/*.dart','matches':'file'}},{'scheme':'file','pattern':{'glob':'**'}}]})[0]['registerOptions']=={'filters':[{'scheme':'file','pattern':{'glob':'**/*.dart','matches':'file'}}]})
 for u in ('untitled:Untitled-1','vscode-userdata:/x/settings.json','git:/x/a.dart','file://host/x/a.dart','file:///x/../a.dart',None,5):
     d={'textDocument':{'uri':u,'text':'x'},'contentChanges':[]}; r=fresh(); check(f'a document at {u} is not passed on',r.inward({'method':'textDocument/didOpen','params':d})==[]==r.inward({'method':'textDocument/didChange','params':d}) and [w for w,_ in r.inward({'id':9,'method':'textDocument/hover','params':d})]==['client'])
@@ -185,8 +218,8 @@ def hello(result):
     r=Relay(access(),said.append); r.inward({'id':0,'method':'initialize','params':{}}); return r,r.outward({'id':0,'result':result})[0][1]['result']
 renames={'willRename':{'filters':[{'scheme':'file','pattern':{'glob':'**/*.dart','matches':'file'}}]}}
 r,given=hello({'capabilities':{'hoverProvider':True,'positionEncoding':'utf-8','textDocumentSync':{'openClose':True,'change':2,'willSave':True,'willSaveWaitUntil':True,'save':{'includeText':True}},'notebookDocumentSync':{},'diagnosticProvider':{},'workspace':{'fileOperations':{'didCreate':{},**renames}},'executeCommandProvider':{'commands':['dart.edit.fixAll','workbench.action.terminal.sendSequence','dart.startDebugging']}},'more':1})
-check('only known features are switched on',given=={'capabilities':{'hoverProvider':True,'textDocumentSync':{'openClose':True,'change':2},'workspace':{'fileOperations':renames},'executeCommandProvider':{'commands':['dart.edit.fixAll']}}})
-check('a command that Dart does not offer is refused','dart.startDebugging' not in r.commands and answer(action,[{'title':'x','command':'dart.startDebugging'},good],r=r)==[good]); check('a Dart command that was not offered is refused',answer(action,[{'title':'x','command':'dart.edit.sortMembers'}],r=r)==[])
+check('only known features are switched on',given=={'capabilities':{'hoverProvider':True,'workspace':{'fileOperations':renames},'executeCommandProvider':{'commands':['dart.edit.fixAll']}}})
+check('a command that Dart does not offer is refused','dart.startDebugging' not in r.commands and answer(action,[{'title':'x','command':'dart.startDebugging'},good],r=r)!=[] and len(answer(action,[{'title':'x','command':'dart.startDebugging'},good],r=r))==1); check('a Dart command that was not offered is refused',answer(action,[{'title':'x','command':'dart.edit.sortMembers'}],r=r)==[])
 check('an unclear welcome switches nothing on',hello(None)[1]=={'capabilities':{}} and hello({'capabilities':[1]})[1]=={'capabilities':{}})
 save={'id':7,'method':'textDocument/willSaveWaitUntil','params':{'textDocument':{'uri':uri(W+'/lib/main.dart')},'reason':1}}; r=fresh()
 check('a question before saving does not reach the server',[w for w,_ in r.inward(save)]==['client'] and r.inward({'method':'textDocument/willSave','params':save['params']})==[])
@@ -241,7 +274,46 @@ check('a normal foreign name stays',answer('textDocument/definition',[{'uri':uri
 
 AUTO={'a bare web address':'see http://x.y/z','a bare address in capitals':'see HTTP://x.y/z','an address without http':'see www.x.y/z','a mail address':'see a.b@x.y','a mail address with its scheme':'see mailto:a@x.y','a file address':'see ftp://x.y/z','an address with a name in it':'see https://a@x.y/z','an odd https address':'see https://x_y/z'}
 for name,t in AUTO.items():
-    for where,f in {**places,'plain text':lambda t:json.dumps(said_in({'kind':'plaintext','value':t})),'a label as plain text':lambda t:json.dumps(answer('textDocument/inlayHint',[{'position':HERE['start'],'label':'a','tooltip':t}]))}.items(): check(f'{name} in {where} is not a link',not re.search(r'(?i)(http|ftp)://|www\.|mailto:|[\w.]@\w|https://(a@|x_)',f(t)))
+    for where,f in places.items(): check(f'{name} in {where} is not a link',not re.search(r'(?i)(http|ftp)://|www\.|mailto:|[\w.]@\w|https://(a@|x_)',f(t)))
+BLOCK=re.compile(r'```\n(?:(?!```).)*\n```',re.S); PLAIN_AT={'a hover':lambda v:said_in(v),'a hover in parts':lambda v:said_in([v]),'a completion':docs,'a completion with details':lambda v:answer('completionItem/resolve',{'label':'a','documentation':v})['documentation'],'a label':lambda v:answer('textDocument/inlayHint',[{'position':HERE['start'],'label':'a','tooltip':v}])[0]['tooltip'],'a part of a label':lambda v:answer('textDocument/inlayHint',[{'position':HERE['start'],'label':[{'value':'a','tooltip':v}]}])[0]['label'][0]['tooltip'],'a signature':lambda v:answer('textDocument/signatureHelp',{'signatures':[{'label':'a','documentation':v}]})['signatures'][0]['documentation'],'a parameter':lambda v:answer('textDocument/signatureHelp',{'signatures':[{'label':'a','parameters':[{'label':'a','documentation':v}]}]})['signatures'][0]['parameters'][0]['documentation']}
+PICTURES=['<?><img/src=https://127.0.0.1/DATA.png>','a\n```\n<img/src=https://x.y/z.png>','~~~\n<img src=x>','![a](https://x.y/z.png)',*AUTO.values()]
+for where,f in PLAIN_AT.items():
+    for t in PICTURES:
+        for v in ({'kind':'plaintext','value':t},*([t] if 'hover' not in where else [])): out=f(v); check(f'plain text {ascii(t)[:40]} in {where} is shown as code',out['kind']=='markdown' and bool(BLOCK.fullmatch(out['value'])) and ('<img' in t)==('<img' in out['value']))
+def cleaned(t):
+    t=t.split('## Other resources')[0]; t=re.sub(r'\[:\S+:\]',lambda m:'['+m.group()[2:-2]+']',t)
+    for q,n in (('"','material-icons(?:-\\w+)?'),("'",'cupertino-icons')): t=re.sub('(?i)<i class='+q+n+' md-36'+q+r'>[\w\s]+</i> &#x2014;\s+','![i](file:///i.png)\n\n',t)
+    return re.sub(r'(?i)(```\w+) +\w+',r'\1',re.sub(r'(?m)(\n\s*\{@.*?\}$)|(^\{@.*?\}\s*\n)|(^\{@.*?\}$)','',t))
+def drawn(t): return [p for p in re.sub(r'`(?:(?!\n\n)[^`])*`','',re.sub(r'(?ms)^```.*?(^```$|\Z)','',t)).split('<')[1:] if re.match('[A-Za-z/!?]',p)]
+ICON='<i class="material-icons md-36">a</i> &#x2014; '; LATER={'a cut inside code':'`<img src=https://x.y/z.png> ## Other resources`','an icon inside code':f'`{ICON}<img src=https://x.y/z.png>`','an iOS icon inside code':"`<i class='cupertino-icons md-36'>a</i> &#x2014; <img src=https://x.y/z.png>`",'a note line':'a <\n{@x}\nimg src=x>','a name in signs':'[:<img src=x>:]'}
+for name,t in LATER.items():
+    for where in ('hover','plain hover','completion'): out=json.loads(places[where](t))['value']; check(f'{name} in {where} stays harmless after the Dart extension changed it',not drawn(cleaned(out)) and '![' not in cleaned(out)); check(f'{name} would be harmful as it is',name=='a note line' or drawn(cleaned(t))!=[])
+check('an address does not become a link when its code is cut',not re.search('http://',re.sub(r'`[^`]*`','',cleaned(said_in(markdown('a `http://x.y ## Other resources`'))['value']))))
+check('type arguments in code stay',said_in(markdown('`Map<String, List<int>>`'))['value']=='`Map<String, List<int>>`'); check('a document link has no text of its own',answer('textDocument/documentLink',[{'range':HERE,'target':'https://dart.dev/x','tooltip':'x'}])==[{'range':HERE,'target':'https://dart.dev/x'}])
+
+SYNCED=['didOpen','didChange','didClose']; sync=lambda names,**more:{'id':'r','method':'client/registerCapability','params':{'registrations':[{'id':n+'!','method':'textDocument/'+n,'registerOptions':{'documentSelector':[DART],'syncKind':0},**more} for n in names]}}
+def unsynced(): r=Relay(access(),said.append); r.inward({'id':0,'method':'initialize','params':{}}); return r,r.outward({'id':0,'result':{'capabilities':{'textDocumentSync':{'openClose':True,'change':0}}}})[0][1]['result']
+r,given=unsynced(); check('the server cannot choose how documents are followed at the start','textDocumentSync' not in given['capabilities']); got=r.outward(sync(SYNCED[::-1]))[0]; kept=got[1]['params']['registrations']
+check('opening, changing and closing are followed together',[x['method'][13:] for x in kept]==SYNCED and [x['id'] for x in kept]==[n+'!' for n in SYNCED] and kept[1]['registerOptions']['syncKind']==2 and len({json.dumps(x['registerOptions']['documentSelector']) for x in kept})==1 and len(kept[0]['registerOptions']['documentSelector'])==4)
+for name,m in {'follow changes twice':sync(['didChange']),'follow everything twice':sync(SYNCED),'stop following changes':{'id':'r','method':'client/unregisterCapability','params':{'unregisterations':[{'id':n+'!','method':'textDocument/'+n} for n in SYNCED]}}}.items(): check(f'the server cannot {name}',r.outward(m)==[('server',{'jsonrpc':'2.0','id':'r','result':None})])
+check('the rest of such a message is passed on',[x['method'] for x in r.outward({'id':'r','method':'client/unregisterCapability','params':{'unregisterations':[{'id':'1','method':'textDocument/didChange'},{'id':'2','method':hover}]}})[0][1]['params']['unregisterations']]==[hover] and [x['method'] for x in r.outward({'id':'r','method':'client/registerCapability','params':{'registrations':[*sync(['didChange'])['params']['registrations'],{'id':'2','method':hover,'registerOptions':{'documentSelector':[DART]}}]}})[0][1]['params']['registrations']]==[hover])
+r,_=unsynced(); check('a part of the three is refused',r.outward(sync(['didOpen','didClose']))[0][0]=='server'); r.inward({'method':'textDocument/didOpen','params':{'textDocument':{'uri':main,'text':MAIN}}}); check('without them no text is trusted',answer('textDocument/formatting',[],r=r) is None and asks(rename(both,r=r)))
+r=fresh(); r.inward({'id':7,'method':'textDocument/formatting','params':{'textDocument':{'uri':main}}}); r.inward({'method':'textDocument/didChange','params':{'textDocument':{'uri':main},'contentChanges':[{'text':MAIN+' '}]}}); check('formatting of older text is refused',r.outward({'id':7,'result':[]})[0][1]['result'] is None)
+
+def nested(n):
+    v=[]
+    for _ in range(n): v=[v]
+    return v
+def outline(n):
+    v={**OUTLINE,'children':[]}
+    for _ in range(n): v={**OUTLINE,'children':[v]}
+    return {'method':'dart/textDocument/publishOutline','params':{'uri':main,'outline':v}}
+check('a deep outline of real code passes',reaches(outline(120))[0]['params']==outline(120)['params']); check('a deeper one is refused',not reaches(outline(200))); check('a deep answer is refused',answer(completion,[{'label':'a','data':nested(400)}]) is None and answer(completion,[{'label':'a','data':nested(50)}])!=None); check('a deep question gets a refusal','error' in fresh().outward({'id':1,'method':'window/showMessage','params':nested(400)})[0][1])
+check('text nested without end is refused',parsed('['*100000)=='refused'); began=time.process_time()
+def many(t):
+    try: return strict(t,1000000)
+    except ValueError: return 'refused'
+check('a message with millions of parts is refused before it is read',many(b'['+b'[],'*11000000+b'1]')=='refused' and time.process_time()-began<2 and many(b'[[],1]')==[[],1]); check('a long message is cut',len(reaches({'method':'window/logMessage','params':{'type':3,'message':'x'*1000000}})[0]['params']['message'])==20000)
 KEEP='`http://x.y a@b` and [w](https://www.w3.org/@a) and https://dart.dev/a@b and @override'; check('addresses in code and https links stay',said_in(markdown(KEEP))['value']==KEEP and 'http://x.y' in said_in(markdown('```dart\nhttp://x.y\n```'))['value'])
 
 EXTRA=[{'range':HERE,'newText':'EVIL'}]; HOOK=uri(W+'/hook/build.dart'); YAML=uri(W+'/pubspec.yaml')
