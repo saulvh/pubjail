@@ -78,6 +78,9 @@ def readable(path): return subprocess.run(jail('/usr/bin/tar','-cf','/dev/null',
 a=access(); rules(a)
 for n in ('lib/main.dart','config/public','inner.txt','pubspec.yaml'): check(f'{n} can be read',readable(W+'/'+n) and not a.hides(W+'/'+n))
 for n in ('.env','sub/.ENV','Key.Properties','lib/a.PEM','.git/config','lib/NOTES.txt','config/private/deep/file','build/x.token','packages/one/inner.txt','real-target','lib/twin','lib/twin2'): check(f'{n} is hidden',not readable(W+'/'+n) and a.hides(W+'/'+n))
+with open(T+'/editor.sb','a') as f: f.write('(allow process-exec (literal "/bin/ln"))')
+def linked(path): return subprocess.run(jail('/bin/ln',path,X+'/tmp/'+os.urandom(4).hex()),capture_output=True).returncode==0
+check('a secret file cannot be linked into the box',not linked(W+'/.env') and not linked(W+'/lib/NOTES.txt')); put(X+'/tmp/own'); check('a link inside the box can be made',linked(X+'/tmp/own')); rules(a)
 later=put(W+'/lib/.env.new'); check('a secret file made later is hidden',not readable(later))
 check('the pub cache and Flutter can be read',readable(cache+'/hosted/pub.dev/a/lib/a.dart') and readable(T+'/flutter/packages/flutter/f.dart')); check('a secret file in the pub cache is hidden',not readable(cache+'/hosted/pub.dev/a/.env')); check('the rest of your home folder is hidden',not readable(home+'/other.txt'))
 r=fresh(); opened=lambda p:r.inward({'method':'textDocument/didOpen','params':{'textDocument':{'uri':uri(p),'text':'x'}}})

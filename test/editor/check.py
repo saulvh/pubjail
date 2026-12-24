@@ -49,6 +49,8 @@ hosted=cache+'/hosted/pub.dev/'
 places={'app':'../','flutter':flutter+'/packages/flutter','sky_engine':flutter+'/bin/cache/pkg/sky_engine','nosy':plugin,**{n:hosted+v for n,v in (('collection','collection-1.19.1'),('characters','characters-1.4.1'),('meta','meta-1.18.0'),('vector_math','vector_math-2.2.0'),('material_color_utilities','material_color_utilities-0.13.0'))}}
 write(project+'/.dart_tool/package_config.json',json.dumps({'configVersion':2,'packages':[{'name':n,'rootUri':p if n=='app' else 'file://'+p,'packageUri':'lib/','languageVersion':'3.10'} for n,p in places.items()]}))
 pj=work+'/pj'; env={**os.environ,'PUBJAIL_HOME':pj}; tail=['--client-id=VS-Code','--client-version=3.150.0']+(['--no-plugins'] if plain else [])
+shutil.rmtree(work+'/plain/state/.plugin_manager',ignore_errors=True)
+for n in os.listdir(pj+'/editor') if os.path.isdir(pj+'/editor') else []: shutil.rmtree(f'{pj}/editor/{n}/box/state/.plugin_manager',ignore_errors=True)
 if mode=='control':
     for d in ('home','tmp','state'): os.makedirs(f'{work}/plain/{d}',exist_ok=True)
     env={**os.environ,'HOME':work+'/plain/home','TMPDIR':work+'/plain/tmp/','ANALYZER_STATE_LOCATION_OVERRIDE':work+'/plain/state','PUB_CACHE':packages}
