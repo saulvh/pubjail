@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.0 (unreleased)
+
+**Linux**
+
+- `pubjail flutter run` works on an Android device or emulator, with hot reload and hot restart.
+- Packages with parts written in Rust now build.
+
+**Faster**
+
+- On a Mac, `git` starts directly instead of through Apple's launcher. Repeat builds of a small app went from 21 s to 16 s for Android, and from 30 s to 25 s for iPhone.
+
+**Also**
+
+- Packages that look for `cargo` before they choose a Rust version now find stable Rust.
+
 ## 0.6.0 (2026-12-23)
 
 **Security fixes.** Upgrade before you use `flutter run` on an iPhone again.

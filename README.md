@@ -127,7 +127,7 @@ Package code can't read those files, and they aren't copied into the build. Fold
 
 ## Linux
 
-On Linux, pubjail builds Android apps. It uses [bubblewrap](https://github.com/containers/bubblewrap), the sandbox tool that Flatpak uses.
+On Linux, pubjail builds Android apps and runs them on an Android device or emulator. It uses [bubblewrap](https://github.com/containers/bubblewrap), the sandbox tool that Flatpak uses.
 
 1. Install it. On Ubuntu and Debian: `sudo apt install bubblewrap`.
 2. Clone pubjail and run `make install`, as in the [quick start](#quick-start). Then run `pubjail doctor` in your project.
@@ -139,7 +139,7 @@ On Linux, pubjail builds Android apps. It uses [bubblewrap](https://github.com/c
    sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
    ```
 
-4. Build with `pubjail flutter build apk`, `appbundle` or `aar`.
+4. Build with `pubjail flutter build apk`, `appbundle` or `aar`, or start the app with `pubjail flutter run`. On hot reload, a separate helper copies your changed files in, so package code still never sees your real project.
 
 You also need Flutter from its own folder (not snap), the Android SDK and Java, on a 64-bit Intel or AMD machine.
 
@@ -152,7 +152,7 @@ You also need Flutter from its own folder (not snap), the Android SDK and Java, 
 | Your other programs | blocked, but their names can be seen | can't be seen |
 | Background services | Android: blocked. iPhone: warning | can't be reached |
 | Processes left after a build | stopped by pubjail | stopped by Linux itself |
-| `flutter run`, iPhone builds, Rust packages | yes | not yet |
+| iPhone builds | yes | no: they need a Mac |
 
 On both, a build can upload anything it can read to an allowed site, and pubjail doesn't check what the finished app does. On Linux, a flaw in the Linux kernel could let a package out. pubjail turns off the kernel features that such attacks often use.
 
@@ -236,7 +236,7 @@ The proxy's log of the last run is `~/.pubjail/state/proxy.log`.
 - **Separate projects:** each project gets its own copy of Flutter and its own package caches. On Linux, a package can change that project's copy, and the change stays until you run `pubjail clean`.
 - **Shared downloads:** Gradle and Android libraries are downloaded once and reused by your other pubjail projects. Only the proxy, outside the sandbox, can write to that store. It fetches each file itself over HTTPS from the listed site, so a build can ask for a file but can't change what another project gets. Your normal builds don't use the store.
 - **Swift packages:** the prebuilt parts of packages such as Firebase are downloaded through the same proxy, and Swift checks each one against the package's checksum.
-- **Rust:** some packages have parts written in Rust. If you have `rustup`, pubjail copies that program into the build folder and downloads Rust there for each project, so packages can't open your own Rust folders.
+- **Rust:** some packages have parts written in Rust. If you have `rustup`, pubjail copies that program into the build folder and downloads Rust there for each project, stable unless the package asks for another version, so packages can't open your own Rust folders.
 
 ## Commands
 
@@ -261,7 +261,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 | New Flutter app, Flutter 3.44.0 and 3.50.4 | the basics | built | built |
 | New app with `integration_test` | Flutter's own test package | built | built |
 | New app with Firebase, Firestore and Sentry | large prebuilt Swift packages | not tested | built |
-| New app with a Rust package | code compiled with `rustup` | built | not tested |
+| New app with a Rust package | code compiled with `rustup` | built, also on Linux | not tested |
 | [Wonderous](https://github.com/gskinnerTeam/flutter-wonderous-app) | a full open-source app | built | built |
 | [Zulip](https://github.com/zulip/zulip-flutter) | a full open-source app | built* | built* |
 | [Saber](https://github.com/saber-notes/saber) | Rust and a layered app icon | fails | built |
@@ -270,11 +270,11 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 
 - **Saber on Android** needs libraries from `jitpack.io` and from a site without HTTPS. pubjail doesn't allow either.
 - **Minimum iOS version:** Xcode 27.3 needs iOS 15 or later, so it was raised in most of the new apps and in some libraries of Wonderous and Zulip.
-- **Time:** in a test with new Android apps, the first build took 208 s before downloads were shared, and 108 s once another project had fetched the same files. Repeat builds of a small app took about 40 s.
+- **Time:** in a test with new Android apps, the first build took 208 s before downloads were shared, and 108 s once another project had fetched the same files. Repeat builds of a small app took 16 s for Android and 25 s for iPhone, on the Mac in the table.
 - **`pubjail flutter run`** was tested on one Android emulator with new apps. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
 - **`pubjail flutter run` on an iPhone** was tested on one iPhone 15 Pro with iOS 27.2.1, over Wi-Fi, with one new app. Install, logs, an edit with hot reload, hot restart and quit worked. The start took about 80 s.
 - **GitHub Actions:** on every push, the action builds an app with planted code that looks for a dummy key, on Ubuntu (Android) and Mac (Android and iPhone). The signing example above is tested on Ubuntu.
-- **Linux:** GitHub's Ubuntu 24.04 machines run 82 checks and build a new Flutter 3.44.0 app on every push. No other Linux version was tested.
+- **Linux:** GitHub's Ubuntu 24.04 machines run 90 checks and build a new Flutter 3.44.0 app on every push. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
 - **`make test`** on a Mac runs 340 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
