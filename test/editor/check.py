@@ -1,53 +1,11 @@
-import json,os,shutil,socket,subprocess,sys,threading,time
+import json,os,shutil,subprocess,sys,threading,time
+sys.dont_write_bytecode=True; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
+from dummy import MAIN,build,write
 mode,form,work,flutter=sys.argv[1:5]; inject='inject' in sys.argv[5:]; plain='no-plugins' in sys.argv[5:]
 here=os.path.dirname(os.path.abspath(__file__)); root=os.path.dirname(os.path.dirname(here))
 work=os.path.realpath(work); flutter=os.path.realpath(flutter); cache=os.path.expanduser('~/.pub-cache'); dart=flutter+'/bin/cache/dart-sdk/bin/dart'
-project=work+'/app'; secret=work+'/secret/token.txt'; planted=work+f'/out/{mode}-{form}.txt'; packages=work+'/pubcache'
-def write(path,text):
-    os.makedirs(os.path.dirname(path),exist_ok=True)
-    if os.path.exists(path) and open(path).read()==text: return
-    with open(path,'w') as f: f.write(text)
-shutil.rmtree(work+'/out',ignore_errors=True)
-for p in (work+'/out',packages): os.makedirs(p,exist_ok=True)
-for p in (project+'/lib/planted.dart',packages+'/planted'):
-    if os.path.exists(p): os.remove(p)
-write(secret,'dummy-secret'); write(project+'/.env','dummy-env'); write(project+'/.git/config','dummy-git'); write(project+'/.pubjailhide','private\n'); write(project+'/private/plan.txt','dummy-plan'); write(work+'/pj/editor-folders.txt',work+'/nosy\n')
-if not os.path.exists(project+'/lib/twin'): os.link(project+'/.env',project+'/lib/twin')
-MAIN='''import 'package:flutter/material.dart';
-import 'package:collection/collection.dart';
-
-Future<void> work() async {
-  await Future<void>.value();
-  final first = [3, 1].sorted((a, b) => a.compareTo(b)).firstOrNull;
-  print( first );
-  print(<String>[  'aaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'ccccccccccc']);
-  int wrong = 'text';
-}
-
-class Home extends StatelessWidget {
-  const Home({super.key});
-
-  @override
-  Widget build(BuildContext context) => Scaffold(body: Text('hello'));
-}
-'''
-write(project+'/lib/main.dart',MAIN); write(project+'/lib/other.dart','const int other = 1;\n')
-write(project+'/pubspec.yaml','name: app\nenvironment:\n  sdk: ^3.10.0\ndependencies:\n  flutter:\n    sdk: flutter\n  collection: any\n')
-plugin=work+'/nosy'
-for d,_,fs in os.walk(here+'/nosy'):
-    for f in fs:
-        with open(os.path.join(d,f)) as g: write(os.path.join(plugin,os.path.relpath(d,here+'/nosy'),f),g.read())
-listener=socket.socket(); listener.bind(('127.0.0.1',0)); listener.listen(5)
-q=json.dumps
-settings=f'const secret = {q(secret)};\nconst planted = {q(planted)};\nconst project = {q(project)};\nconst packages = {q(packages)};\nconst port = {listener.getsockname()[1]};\nconst dart = {q(dart)};\nconst inject = {q(inject)};\n'
-write(plugin+'/lib/places.dart',settings)
-for f in ('attempt','places'):
-    with open(f'{plugin}/lib/{f}.dart') as g: write(f'{plugin}/tools/analyzer_plugin/bin/{f}.dart',g.read())
-write(project+'/analysis_options.yaml','include: package:nosy/options.yaml\n')
-write(plugin+'/lib/options.yaml',f'plugins:\n  nosy:\n    path: {plugin}\n' if form=='new' else 'analyzer:\n  plugins:\n    - nosy\n')
-hosted=cache+'/hosted/pub.dev/'
-places={'app':'../','flutter':flutter+'/packages/flutter','sky_engine':flutter+'/bin/cache/pkg/sky_engine','nosy':plugin,**{n:hosted+v for n,v in (('collection','collection-1.19.1'),('characters','characters-1.4.1'),('meta','meta-1.18.0'),('vector_math','vector_math-2.2.0'),('material_color_utilities','material_color_utilities-0.13.0'))}}
-write(project+'/.dart_tool/package_config.json',json.dumps({'configVersion':2,'packages':[{'name':n,'rootUri':p if n=='app' else 'file://'+p,'packageUri':'lib/','languageVersion':'3.10'} for n,p in places.items()]}))
+project=work+'/app'; packages=work+'/pubcache'
+listener,planted=build(work,flutter,form,mode,inject,cache+'/hosted/pub.dev')
 pj=work+'/pj'; env={**os.environ,'PUBJAIL_HOME':pj}; tail=['--client-id=VS-Code','--client-version=3.150.0']+(['--no-plugins'] if plain else [])
 shutil.rmtree(work+'/plain/state/.plugin_manager',ignore_errors=True)
 for n in os.listdir(pj+'/editor') if os.path.isdir(pj+'/editor') else []: shutil.rmtree(f'{pj}/editor/{n}/box/state/.plugin_manager',ignore_errors=True)

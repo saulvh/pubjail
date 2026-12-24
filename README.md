@@ -91,6 +91,29 @@ $ pubjail flutter build apk
 - **IDE run buttons** still start a normal, unprotected `flutter run`. pubjail builds in a private copy of your project, which VS Code's debugger isn't set up for, so use the terminal.
 - If the app is already installed from a normal `flutter run`, Android refuses the new copy, because pubjail signs with its own debug key. pubjail tells you how to remove the old one.
 
+## Protect VS Code (Mac only)
+
+VS Code starts Dart's analysis server as soon as you open a project. That server runs the plugins named in `analysis_options.yaml`, without any build. pubjail can run the server and its plugins in a sandbox:
+
+1. Run `pubjail editor`. It prints one line with `dart.analyzerPath`.
+2. Add that line to your VS Code **user** settings.
+3. Restart VS Code.
+
+Problems, completion, hover, go to definition, rename, quick fixes, organize imports and format on save keep working.
+
+| A plugin in the sandbox can… | |
+|---|---|
+| read this project, Flutter and your downloaded packages | yes, except `.git`, `.env` files, keys and files you [hide](#hide-your-secret-files) |
+| read other files, or change your files directly | **blocked** |
+| connect to the internet | only to `pub.dev` |
+| open web pages, or read your other VS Code settings | **blocked** |
+| show false problems, or suggest bad code | yes, so read a fix before you accept it |
+
+- **Only the analysis server is protected.** Your other VS Code extensions, the run, debug and test buttons, and `flutter pub get` still run normally. So does the Dart MCP server, which AI assistants can start and which can start an analysis server of its own.
+- **Folders outside your project,** such as a shared package next to it, can't be read until you add them to `~/.pubjail/editor-folders.txt`. VS Code shows a message that names them.
+- **What you lose:** hover text shows no images, and Dart files that you haven't saved yet get no analysis. Hidden files get none either.
+- **The warning about editor plugins** before a build and in `pubjail doctor` still appears, because pubjail doesn't read your VS Code settings.
+
 ## Tested against an imitation of XCSSET
 
 In September 2026 the pub.dev package `universal_file_viewer` 0.1.5 [shipped the XCSSET malware](https://www.aikido.dev/blog/compromised-flutter-package-on-pub-dev-contains-xcsset-malware) in its example app. It ran from a Gradle hook and an Xcode build rule, then spread to other projects on the Mac.
@@ -245,8 +268,9 @@ The proxy's log of the last run is `~/.pubjail/state/proxy.log`.
 | `pubjail flutter build <target> [options]` | builds the project in this folder |
 | `pubjail flutter run [-d <device>]` | runs it on an Android device or an iPhone, with hot reload |
 | `pubjail doctor` | checks what builds need and says how to fix what is missing |
-| `pubjail clean` | deletes this project's build folder |
-| `pubjail clean --all` | deletes every project's build folder and the shared downloads |
+| `pubjail editor` | shows how to protect VS Code |
+| `pubjail clean` | deletes this project's build and editor folders |
+| `pubjail clean --all` | deletes every project's build and editor folders and the shared downloads |
 | `pubjail --help` | shows help |
 | `pubjail --version` | shows the version |
 
@@ -273,6 +297,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **Time:** in a test with new Android apps, the first build took 208 s before downloads were shared, and 108 s once another project had fetched the same files. Repeat builds of a small app took 16 s for Android and 25 s for iPhone, on the Mac in the table.
 - **`pubjail flutter run`** was tested on one Android emulator with new apps. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
 - **`pubjail flutter run` on an iPhone** was tested on one iPhone 15 Pro with iOS 27.2.1, over Wi-Fi, with one new app. Install, logs, an edit with hot reload, hot restart and quit worked. The start took about 80 s.
+- **VS Code:** a test drove real windows of VS Code 1.145.2 with the Dart extension 3.150.0 and Flutter 3.44.0, on one small dummy app. Everything listed under [Protect VS Code](#protect-vs-code-mac-only) worked, also after a window reload and with two windows open. A dummy plugin tried 12 ways to read, write, run or connect outside the sandbox. All were refused, and all worked without pubjail. Closing the windows stopped everything, including a program that the plugin had left running. To repeat it, see `test/editor/window.py`.
 - **GitHub Actions:** on every push, the action builds an app with planted code that looks for a dummy key, on Ubuntu (Android) and Mac (Android and iPhone). The signing example above is tested on Ubuntu.
 - **Linux:** GitHub's Ubuntu 24.04 machines run 101 checks and build a new Flutter 3.44.0 app on every push. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
 - **`make test`** on a Mac runs 364 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
@@ -281,7 +306,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 
 **What a bad package can still do**
 
-- Run through your editor, without any build. The Dart analyzer in VS Code and other editors runs outside pubjail. It loads the plugins named in your `analysis_options.yaml`, so a bad package named there can run code as soon as the project is open. pubjail warns you before each build, and in `pubjail doctor`, when it finds one or can't read the file. In a test, a dependency that wasn't named there was not loaded.
+- Run through your editor, without any build. The Dart analyzer runs outside pubjail, unless you [protect VS Code](#protect-vs-code-mac-only). In other editors it always does. It loads the plugins named in your `analysis_options.yaml`, so a bad package named there can run code as soon as the project is open. pubjail warns you before each build, and in `pubjail doctor`, when it finds one or can't read the file. In a test, a dependency that wasn't named there was not loaded.
 - Upload anything it can read to an allowed site such as `github.com`. That includes signing keys and `.env` files inside your project, unless you hide them.
 - Hide code in the finished app. pubjail doesn't check what the app does when you open it.
 - During iPhone builds, affect some of your Mac's background services. pubjail warns you when one was switched on or off during the build. Android builds are cut off from them.
@@ -335,6 +360,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 | [`lib/collect.py`](lib/collect.py) | checks the finished app and copies it back |
 | [`lib/changes.py`](lib/changes.py) | lists the files a build changed |
 | [`lib/notice.py`](lib/notice.py) | finds secret files and editor plugins, and reads `.pubjailhide` |
+| [`lib/editor`](lib/editor) | the sandbox for VS Code's analysis server, and the filter for its messages |
 | [`lib/cutoff.py`](lib/cutoff.py), [`lib/services.py`](lib/services.py) | cut Android builds off from background services, and watch those services during iPhone builds |
 | [`lib/screen.py`](lib/screen.py) | keeps the build away from your terminal |
 | [`lib/stop.py`](lib/stop.py), [`lib/clean.sb`](lib/clean.sb) | stop leftover processes and delete build folders safely |

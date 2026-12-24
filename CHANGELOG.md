@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0 (unreleased)
+
+**VS Code**
+
+- On a Mac, pubjail can run the Dart analysis server that VS Code starts, with its plugins, in a sandbox. Before, a bad package named in `analysis_options.yaml` could run code outside pubjail as soon as you opened the project. `pubjail editor` prints the setting to add. The README says what this doesn't protect.
+- `pubjail clean` also deletes the folders that this uses.
+
 ## 0.7.0 (unreleased)
 
 **Linux**
