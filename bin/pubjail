@@ -124,6 +124,10 @@ DEV=${DEV:A}
 PYTHON=$(/usr/bin/env DEVELOPER_DIR=$DEV /usr/bin/xcrun -f python3 2>/dev/null) || die "python3 not found in $DEV"
 GIT=$(/usr/bin/env DEVELOPER_DIR=$DEV /usr/bin/xcrun -f git 2>/dev/null) || die "git not found in $DEV"
 PYTHON=${PYTHON:A}; DEV=${DEV%/Contents/Developer}
+if [[ -n $IPHONE ]]; then
+  XV=$(/usr/bin/plutil -extract CFBundleShortVersionString raw $DEV/Contents/Info.plist 2>/dev/null)
+  [[ ${XV%%.*} != <-26> ]] || print -u2 -r -- "pubjail: WARNING: iPhone builds in pubjail need Xcode 27 or newer, and Xcode $XV is selected, so this build will probably fail"
+fi
 if /usr/bin/grep -qsF "$BASE/boxes/" .dart_tool/package_config.json; then
   die "this project was built with an older pubjail, which left files here that an editor could load. Run this once, then try again: rm -rf .dart_tool build && flutter pub get"
 fi

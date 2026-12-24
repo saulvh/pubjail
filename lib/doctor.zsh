@@ -52,10 +52,11 @@ else bad "no Android SDK at $SDK" "Open Android Studio once to install it, or se
 
 BAD=0
 print "\niPhone"
-XCODE=/Applications/Xcode.app
+XCODE=$(xcode-select -p 2>/dev/null); XCODE=${XCODE:A}; [[ $XCODE = *.app/Contents/Developer ]] && XCODE=${XCODE%/Contents/Developer} || XCODE=/Applications/Xcode.app
 if [[ -d $XCODE ]]; then
   if XV=$(DEVELOPER_DIR=$XCODE/Contents/Developer xcodebuild -version 2>/dev/null); then
-    XV=${${(f)XV}[1]}; good "$XV"
+    XV=${${(f)XV}[1]}
+    if (( ${${XV#Xcode }%%.*} >= 27 )); then good "$XV"; else bad "$XV is too old for iPhone builds in pubjail" "Install Xcode 27 or newer"; fi
     if [[ $(xcode-select -p 2>/dev/null) = $XCODE/* ]]; then good "Xcode is selected"
     else bad "another copy of the developer tools is selected" "Run: sudo xcode-select -s $XCODE"; fi
     if [[ -f ios/Runner.xcodeproj/project.pbxproj && $XV = "Xcode "<27-> ]] || [[ -f ios/Runner.xcodeproj/project.pbxproj && $XV = "Xcode "<27->.* ]]; then
