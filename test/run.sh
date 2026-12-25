@@ -451,6 +451,19 @@ O=$(near flutter build apk); load $O; check "outside packages: the next build st
 OUT=$({ for i in {1..200}; do grep -qs 'I/flutter' $T/home10/boxes/*/run/log(N) /dev/null && break; sleep 0.1; done; sleep 2; print two > $T/shared/ui/lib/a.dart; printf r; sleep 1 } | near flutter run); check "outside packages: hot reload uses your latest changes there" 1 $(print -r -- $OUT | grep -c '^live=two')
 inside() { /usr/bin/sandbox-exec -D W=$T/shared/app -D X=$T/fetch/x -D SDK=$T/hole -D SHIM=$T/hole -D DEV=$(/usr/bin/xcode-select -p) -D UT=$T/fetch/x -D ST=$T/fetch/x -D PROXY=1 -f $T/home10/state/sandbox.sb /bin/cat $1 2>/dev/null; }
 O=$(inside $T/shared/ui/lib/a.dart); mv $T/shared/ui $T/shared/old; ln -s private $T/shared/ui; check "outside packages: a folder swapped for a link during a build stays closed" "two " "$O $(inside $T/shared/ui/x)"; rm $T/shared/ui; mv $T/shared/old $T/shared/ui
+mkdir -p $T/lock/w $T/lock/x; print x > $T/lock/w/f; cat > $T/lock/p.c <<'X'
+#include <fcntl.h>
+#include <stdio.h>
+#include <sys/file.h>
+int main(int n, char **a) {
+  int f = open(a[1], O_RDONLY), o = open(a[2], O_RDWR | O_CREAT, 0644);
+  int real = flock(f, LOCK_EX | LOCK_NB), own = flock(o, LOCK_EX | LOCK_NB);
+  printf("%d %d %d %d\n", f >= 0, real, own, fcntl(f, 110, o));
+}
+X
+xcrun clang $T/lock/p.c -o $T/lock/x/p; locks() { "$@" $T/lock/x/p $T/lock/w/f $T/lock/x/own; }
+check "a program outside the sandbox can lock the test file and move its reserved space" "1 0 0 0" "$(locks env)"
+check "a build can't lock files outside its folder or move their reserved space" "1 -1 0 -1" "$(locks /usr/bin/sandbox-exec -D W=$T/lock/w -D X=$T/lock/x -D SDK=$T/hole -D SHIM=$T/hole -D DEV=$(/usr/bin/xcode-select -p) -D UT=$T/lock/x -D ST=$T/lock/x -D PROXY=1 -f ${0:A:h:h}/lib/sandbox.sb)"
 mkdir -p $T/outer/app/android $T/outer/app/.git $T/outer/.git $T/sdk12/bin $T/sdk12/packages/flutter_tools; print own > $T/outer/app/.git/HEAD; print outer > $T/outer/.git/HEAD; print 'name: outer' > $T/outer/pubspec.yaml; print 'name: app\ndependencies:\n  outer:\n    path: ..' > $T/outer/app/pubspec.yaml; print "#!/bin/sh\ncat '$T/outer/app/.git/HEAD' '$T/outer/.git/HEAD' 2>/dev/null; exit 0" > $T/sdk12/bin/flutter; chmod +x $T/sdk12/bin/flutter
 outer() { (cd $T/outer/app && PUBJAIL_HOME=$T/home12 PATH=$T/sdk12/bin:$PATH $TOOL "$@" 2>&1); }
 outer allow-folder .. >/dev/null; check "outside packages: a folder around the project keeps its .git closed, and the project's own stays open" own "$(outer flutter build apk | grep -xE 'own|outer')"

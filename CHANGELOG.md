@@ -10,6 +10,8 @@
 
 - A `.pubjailhide` in a folder of your project now counts for that folder. A `.pubjailhide` that is a link, or can't be read, now stops the build.
 - When pubjail is killed, its download proxy stops too.
+- **Mac:** a build can no longer lock files outside its own folder, which could make other programs wait, or change how much disk space is reserved for them.
+- Projects with thousands of hidden files now build on Linux too.
 
 ## 0.8.2 (2026-12-25)
 
