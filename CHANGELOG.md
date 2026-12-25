@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 (2026-12-25)
 
 **Packages outside the project folder**
 
-- Projects that use packages next to them, such as `path: ../../packages/ui`, and pub workspaces now build, once you allow each folder with `pubjail allow-folder <path>`. The build stops and gives you the exact command. pubjail copies those folders like the project itself: hidden files stay hidden, hot reload picks up your edits, and your real files are never changed. On Linux this is new and untested.
+- Projects that use packages next to them, such as `path: ../../packages/ui`, and pub workspaces now build, once you allow each folder with `pubjail allow-folder <path>`. The build stops and gives you the exact command. pubjail copies those folders like the project itself: hidden files stay hidden, hot reload picks up your edits, and your real files are never changed. On Linux it was only tested with a stand-in Flutter.
 
 **Also**
 
@@ -12,6 +12,7 @@
 - When pubjail is killed, its download proxy stops too.
 - **Mac:** a build can no longer lock files outside its own folder, which could make other programs wait, or change how much disk space is reserved for them.
 - Projects with thousands of hidden files now build on Linux too.
+- The README says how to build iPhone apps that use the `sqlite3` package.
 
 ## 0.8.2 (2026-12-25)
 

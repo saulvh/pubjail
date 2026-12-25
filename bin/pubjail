@@ -1,7 +1,7 @@
 #!/bin/zsh -f
 setopt no_unset pipe_fail
 
-VERSION=0.8.2
+VERSION=0.9.0
 ROOT=${0:A:h:h}
 if [[ ${GITHUB_ACTIONS:-} = true && -z ${PUBJAIL_FILTERED:-} ]]; then
   PUBJAIL_FILTERED=1 exec /usr/bin/python3 -I $ROOT/lib/screen.py whole /bin/zsh -f $ROOT/bin/pubjail "$@"
