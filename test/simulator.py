@@ -51,7 +51,9 @@ try:
     if not (ready and still): print('note  watchdog:',sim.holder.poll(),sim.holder.stdout.read().strip() if sim.holder.poll()==9 else '','main program:',bool(first) and simulator.alive(first[0]),flush=True)
     check('simulator: a program that owns the clipboard names gets nothing from your Mac '+' '.join(owned+taken),ready and still and len(owned)==2 and {l for l in taken if 'ARRIVED' in l}=={'ARRIVED id 102','ARRIVED id 103'})
     check('simulator: the clipboard cannot be sent in or read',all(r.returncode for r in given) and not any(b'dummy' in r.stdout for r in given))
-    left=simulator.host(sim.udid)-{'com.apple.metal.simulator','com.apple.metal.simulator.SpringBoard','com.apple.metal.simulator.backboardd','com.apple.metal.simulator.SBRendererService','com.apple.IOSurface.Remote','IndigoHIDRegistrationPort'}-set(sim.holder.args[4:])-set(names); check('simulator: no other connection to your Mac is open '+' '.join(left),not left)
+    try: linked=simulator.host(sim.udid)
+    except SystemExit: print('note  watchdog:',sim.holder.poll(),sim.holder.stdout.read().strip() if sim.holder.poll()==9 else '','main program:',simulator.alive(first[0]) if first else None,flush=True); raise
+    left=linked-{'com.apple.metal.simulator','com.apple.metal.simulator.SpringBoard','com.apple.metal.simulator.backboardd','com.apple.metal.simulator.SBRendererService','com.apple.IOSurface.Remote','IndigoHIDRegistrationPort'}-set(sim.holder.args[4:])-set(names); check('simulator: no other connection to your Mac is open '+' '.join(left),not left)
     reports=os.path.expanduser('~/Library/Logs/DiagnosticReports'); quiet=place+'/pubjail-crash-test'; shutil.copy(place+'/inside',quiet)
     crash=subprocess.run(['/usr/bin/xcrun','simctl','spawn',sim.udid,quiet,'crash'],stdin=subprocess.DEVNULL,capture_output=True,timeout=60).returncode
     killed=place+'/pubjail-kill-test'; shutil.copy(quiet,killed); mine=place+'/Containers/Bundle/Application/x'; os.makedirs(mine); name=f'pubjail-app-test{os.getpid()}'; shutil.copy(quiet,mine+'/'+name)
