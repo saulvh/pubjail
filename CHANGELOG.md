@@ -6,15 +6,16 @@
 
 - Projects that use packages next to them, such as `path: ../../packages/ui`, and pub workspaces now build, once you allow each folder with `pubjail allow-folder <path>`. The build stops and gives you the exact command. pubjail copies those folders like the project itself: hidden files stay hidden, hot reload picks up your edits, and your real files are never changed. On Linux this is new and untested.
 
-**Security fixes**
-
-- On a Mac with Latin-1 language settings, package code could read hidden files with an accent in their name.
-- A `build` folder that pubjail can't list now stops the build when you hide files. Before, hidden files in it stayed readable.
-
 **Also**
 
 - A `.pubjailhide` in a folder of your project now counts for that folder. A `.pubjailhide` that is a link, or can't be read, now stops the build.
 - When pubjail is killed, its download proxy stops too.
+
+## 0.8.1 (2026-12-24)
+
+**Security fixes for Macs.**
+
+- In two rare setups, package code could read files that you had hidden with `.pubjailhide`. The build now blocks them, or stops when pubjail can't look through a folder. Linux was not affected.
 
 ## 0.8.0 (2026-12-24)
 
