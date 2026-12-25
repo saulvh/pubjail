@@ -455,9 +455,9 @@ mkdir -p $T/outer/app/android $T/outer/app/.git $T/outer/.git $T/sdk12/bin $T/sd
 outer() { (cd $T/outer/app && PUBJAIL_HOME=$T/home12 PATH=$T/sdk12/bin:$PATH $TOOL "$@" 2>&1); }
 outer allow-folder .. >/dev/null; check "outside packages: a folder around the project keeps its .git closed, and the project's own stays open" own "$(outer flutter build apk | grep -xE 'own|outer')"
 print .git > $T/outer/app/.pubjailhide; check "outside packages: the project's own .git can still be hidden there" 0 $(outer flutter build apk | grep -cxE 'own|outer')
-LONG=${(l:200::long-:):-x}; for N in "300 pack quick" "500 $LONG large"; do set -- ${=N}; mkdir -p $T/many/app; /usr/bin/python3 -c 'import json,sys; print(json.dumps([[sys.argv[2]+"/"+sys.argv[3]+str(i),False,0,0] for i in range(int(sys.argv[1]))]))' $1 $T/many $2 > $T/many/plan; print '[]' > $T/many/hidden
-/usr/bin/python3 -I ${0:A:h:h}/lib/folders.py rules $T/many/app $T/home12 ${0:A:h:h}/lib/sandbox.sb $T/many/hidden $T/many/plan $T/hole > $T/many/rules
-O=$(perl -e 'alarm 15; exec @ARGV' /usr/bin/sandbox-exec -D W=$T/many/app -D X=$T/fetch/x -D SDK=$T/hole -D SHIM=$T/hole -D DEV=$(/usr/bin/xcode-select -p) -D UT=$T/fetch/x -D ST=$T/fetch/x -D PROXY=1 -f $T/many/rules /bin/echo quick 2>&1); [[ $O = *"profile too large"* ]] && O=large
+LONG=${(l:200::long-:):-x}; for N in "300 pack quick" "500 $LONG large"; do set -- ${=N}; mkdir -p $T/many/app; /usr/bin/python3 -c 'import json,sys; print(json.dumps([[sys.argv[2]+"/"+sys.argv[3]+str(i),False,0,0] for i in range(int(sys.argv[1]))]))' $1 /private/tmp/pubjail-many $2 > $T/many/plan; print '[]' > $T/many/hidden
+/usr/bin/python3 -I ${0:A:h:h}/lib/folders.py rules /private/tmp/pubjail-many/app $T/home12 ${0:A:h:h}/lib/sandbox.sb $T/many/hidden $T/many/plan $T/hole > $T/many/rules
+O=$(perl -e 'alarm 6; exec @ARGV' /usr/bin/sandbox-exec -D W=/private/tmp/pubjail-many/app -D X=$T/fetch/x -D SDK=$T/hole -D SHIM=$T/hole -D DEV=$(/usr/bin/xcode-select -p) -D UT=$T/fetch/x -D ST=$T/fetch/x -D PROXY=1 -f $T/many/rules /bin/echo quick 2>&1); [[ $O = *"profile too large"* ]] && O=large
 check "outside packages: many folders load quickly, or stop when the rules get too large ($3)" $3 "$O"; done
 { print 'name: app\ndependencies:'; for i in {1..500}; do mkdir -p $T/many/$LONG$i; print "name: p$i" > $T/many/$LONG$i/pubspec.yaml; print "  p$i:\n    path: ../$LONG$i"; done } > $T/many/app/pubspec.yaml; mkdir -p $T/many/app/android
 many() { (cd $T/many/app && PUBJAIL_HOME=$T/home13 PATH=$T/sdk12/bin:$PATH $TOOL "$@" 2>&1); }
