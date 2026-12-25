@@ -1,6 +1,7 @@
 import fcntl,fnmatch,itertools,json,os,pwd,re,shlex,stat,sys
 FILES=('pubspec.yaml','pubspec.lock','pubspec_overrides.yaml')
 KEPT=('build','.dart_tool','android/.gradle','android/app/.cxx','ios/Pods')
+for f in (sys.stdout,sys.stderr): f.reconfigure(encoding='utf-8',errors='surrogateescape' if f is sys.stdout else 'backslashreplace')
 class Unclear(Exception): pass
 class Cut(Unclear): pass
 def quoted(t,p):
@@ -207,7 +208,7 @@ def needed():
 def approved(place):
     out={}
     try:
-        with open(place) as f: lines=f.read().splitlines()
+        with open(place,encoding='utf-8') as f: lines=f.read().split('\n')
     except FileNotFoundError: return out
     except (OSError,ValueError) as e: fail(f'could not read {place}: {e}')
     for l in lines:
@@ -247,21 +248,22 @@ def allow(place,paths):
         new.append(p+'/pubspec.yaml' if only else p)
     os.makedirs(os.path.dirname(place),exist_ok=True); old=[]
     if os.path.exists(place):
-        with open(place) as f: old=[l for l in f.read().splitlines() if l.strip()]
-    with open(place+'.new','w') as f: f.writelines(l+'\n' for l in dict.fromkeys(old+new))
+        with open(place,encoding='utf-8') as f: old=[l for l in f.read().split('\n') if l.strip()]
+    with open(place+'.new','w',encoding='utf-8') as f: f.writelines(l+'\n' for l in dict.fromkeys(old+new))
     os.replace(place+'.new',place)
     for p in new: print(f'pubjail: builds of this project can now read {p}'+(' and the other pubspec files next to it' if p.endswith('/pubspec.yaml') and plain(p) else ''))
     print(f'pubjail: to undo this, remove the line from {place} and run pubjail clean')
+def exact(p): return ''.join(c if c.isalnum() and c.isascii() or c in '/_-' or ord(c)>127 else '.' if c in '"\\^]' else f'[{c}]' for c in p)
 def rules(base,hidden,plan):
     q=lambda p:'"'+os.path.normpath(p).replace('\\','\\\\').replace('"','\\"')+'"'
-    with open(base) as f: out=[f.read()]
+    with open(base,encoding='utf-8') as f: out=[f.read()]
     with open(hidden) as f: names=json.load(f)
     folders=[]
     if os.path.exists(plan):
         with open(plan) as f: folders=json.load(f)
     for p,only,*_ in folders:
         if only: out+=[f'(allow file-read* (literal {q(p+"/"+n)}))\n' for n in FILES]
-        else: out.append(f'(allow file-read* (subpath {q(p)}))\n(deny file-write* file-link (with no-report) (subpath {q(p)}))\n(deny file-read-data (with no-report) (subpath {q(p+"/.git")}))\n')
+        else: out.append(f'(allow file-read* (subpath {q(p)}))\n(deny file-write* file-link (with no-report) (subpath {q(p)}))\n(deny file-read* (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git/"))\n(deny file-read-data (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git$"))\n')
     out+=[f'(deny file-read* (with no-report) (subpath {q(os.path.join(project,n))}))\n' for n in names]
     if names: out+=[f'(deny file-read-data (with no-report) (subpath {q(os.path.join(p,n))}))\n' for p in [project]+[p for p,only,*_ in folders if not only] for n in KEPT]
     print(''.join(out))

@@ -64,6 +64,35 @@ try:
     D=T+'/changes'; go=lambda *a:subprocess.run([sys.executable,'-I',root+'/lib/changes.py',a[0],C+Q,T+'/before.json',*a[1:],C,P],capture_output=True,text=True); go('before'); put(C+P+'/lib/p.dart','evil'); put(C+R+'/new.sh'); put(C+P+'/build/x'); out=go('after',D).stdout; check('folders: changed files there are listed and marked','changed ../lib/p.dart  (other folder)' in out and 'added   ../../new.sh  (other folder)' in out and 'build/x' not in out,out)
     go('before'); shutil.move(C+T,C+'/kept'); os.symlink(T,C+T); r=go('after',D); check('folders: a copy swapped for your real folders is not listed',r.returncode==1 and 'replaced its private copy' in r.stderr,r.stderr)
     import time
+    H=T+'/deep'; I=H+'/apps/one'; O=H+'/apps/other'; put(I+'/pubspec.yaml','name: one\n'); put(O+'/pubspec.yaml','name: other\n'); put(O+'/.env','s'); put(H+'/keys/k.pem','s'); os.link(H+'/keys/k.pem',O+'/twin.txt'); put(O+'/real.txt','s'); os.symlink('../apps/other/real.txt',H+'/keys/link'); put(H+'/.pubjailhide','keys/k.pem\nkeys/link\n'); wrong=[]
+    def outcome(w,*allowed):
+        forget(); allow(*allowed,w=w); plan=ask(w)[1]; r=subprocess.run([sys.executable,'-I',root+'/lib/notice.py',w,T+'/hidden.json',PLAN],capture_output=True,text=True)
+        if r.returncode: return r,set(),set()
+        names=json.load(open(T+'/hidden.json')); K=T+'/kept'; shutil.rmtree(K,ignore_errors=True); os.mkdir(K); s=subprocess.run([sys.executable,'-I',root+'/lib/run/sync.py',w,K+'/tree',K+'/j',json.dumps({'hidden':names,'folders':plan})],capture_output=True,text=True)
+        return s,set(names),{os.path.relpath(os.path.join(d,f),K+'/tree'+T) for d,_,fs in os.walk(K+'/tree'+T) for f in fs}
+    for line in ('../other/.env','../../apps/other/.env'):
+        for a in ('../other','../..'):
+            put(I+'/.pubjailhide',line+'\n'); r,names,copied=outcome(I,a)
+            if r.returncode or '../other/.env' not in names or 'deep/apps/other/.env' in copied or 'deep/apps/other/pubspec.yaml' not in copied: wrong.append((line,a,names))
+    check('folders: a hide line works however its path is written',not wrong,wrong)
+    check('folders: a second name of a hidden file is not copied',not copied&{'deep/apps/other/twin.txt','deep/apps/other/real.txt','deep/keys/k.pem','deep/keys/link'},copied)
+    put(I+'/sub/.pubjailhide','own.txt\n'); put(I+'/sub/own.txt','s'); put(I+'/own.txt','s'); put(O+'/deps/x/.git/config','s'); put(O+'/cl\u00e9.txt','s'); put(I+'/.pubjailhide','cle\u0301.txt\n'); r,names,copied=outcome(I,'../..')
+    check('folders: a .pubjailhide in a folder of the project counts',{'sub/own.txt'}==names&{'sub/own.txt','own.txt'} and 'deep/apps/one/sub/own.txt' not in copied,names); check('folders: accents match in both ways of writing them',any(n.endswith('.txt') and 'cl' in n for n in names),names)
+    check('folders: nested git folders are not copied',not any('.git' in p.split('/') for p in copied),copied); late=O+'/late/.git/config'; put(late,'s'); names=json.load(open(T+'/hidden.json')); s=subprocess.run([sys.executable,'-I',root+'/lib/run/sync.py',I,T+'/kept/tree',T+'/kept/j',json.dumps({'hidden':names,'folders':json.load(open(PLAN))})],capture_output=True,text=True); check('folders: a git folder that appears later is not copied either',s.returncode==0 and not os.path.lexists(T+'/kept/tree'+late),s.stderr)
+    base2=T+'/base.sb'; put(base2,'(version 1)\n(allow default)\n(deny file-read* (subpath "/nowhere"))\n'); lines=[subprocess.run([sys.executable,'-I',root+'/lib/folders.py','rules',I,B,base2,T+'/hidden.json',PLAN],capture_output=True,env={**os.environ,'LC_ALL':l}).stdout for l in ('en_US.UTF-8','en_US.ISO8859-1','C')]; check('folders: the rules do not depend on the language settings',lines[0]==lines[1]==lines[2] and 'cl\u00e9.txt'.encode() in lines[0],lines)
+    if sys.platform=='darwin': put(T+'/base/late.sb'); open(T+'/base/late.sb','wb').write(lines[0]); got=[subprocess.run(['/usr/bin/sandbox-exec','-f',T+'/base/late.sb','/bin/cat',p],capture_output=True).returncode for p in (late,O+'/pubspec.yaml',O+'/cl\u00e9.txt')]; check('folders: the sandbox closes git folders that appear later',got==[1,0,1],got)
+    L=T+'/plain'; put(L+'/pubspec.yaml','name: p\n'); put(L+'/vendor/.git/token','s'); os.link(L+'/vendor/.git/token',L+'/twin'); put(L+'/.pubjailhide','vendor\n'); forget(); os.path.exists(PLAN) and os.remove(PLAN); r=subprocess.run([sys.executable,'-I',root+'/lib/notice.py',L,T+'/hidden.json'],capture_output=True,text=True); check('hidden: a second name of a file in a hidden git folder is hidden too','twin' in json.load(open(T+'/hidden.json')),r.stdout+r.stderr)
+    put(L+'/build/.env','s'); os.chmod(L+'/build',0o311); r=subprocess.run([sys.executable,'-I',root+'/lib/notice.py',L,T+'/hidden.json'],capture_output=True,text=True); os.chmod(L+'/build',0o755); check('hidden: a folder that cannot be listed stops the build',r.returncode==1 and 'could not look for hidden files in build' in r.stderr,r.stderr)
+    put(L+'/other','s'); os.remove(L+'/.pubjailhide'); os.symlink('other',L+'/.pubjailhide'); r=subprocess.run([sys.executable,'-I',root+'/lib/notice.py',L,T+'/hidden.json'],capture_output=True,text=True); check('hidden: a .pubjailhide that is a link is refused',r.returncode==1 and 'must be a normal file' in r.stderr,r.stderr); os.remove(L+'/.pubjailhide')
+    put(T+'/sites','x'); x=subprocess.Popen(['/bin/sh','-c','"$0" -I "$1" "$2" "$2" "$3/log" "$3/port" "$3/store" & echo $!; wait',sys.executable,root+'/lib/proxy.py',T+'/sites',T],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True); pid=int(x.stdout.readline()); end=time.time()+20
+    while not os.path.exists(T+'/port') and time.time()<end: time.sleep(.1)
+    def lives():
+        try: os.kill(pid,0); return True
+        except OSError: return False
+    began=lives(); x.kill(); x.wait(); end=time.time()+15
+    while lives() and time.time()<end: time.sleep(.2)
+    check('the download proxy stops when pubjail is killed',began and not lives(),(began,lives()))
+    [put(f'{L}/many/{i}.pem') for i in range(3001)]; put(L+'/.pubjailhide','*.pem\n'); r=subprocess.run([sys.executable,'-I',root+'/lib/notice.py',L,T+'/hidden.json'],capture_output=True,text=True); check('hidden: too many hidden files stop the build with a clear message',r.returncode==1 and 'Hide their folders instead' in r.stderr,r.stderr)
     def notice(w): r=subprocess.run([sys.executable,'-I',root+'/lib/notice.py',w,T+'/hidden.json',PLAN],capture_output=True,text=True); return r,set(json.load(open(T+'/hidden.json'))) if not r.returncode else set()
     V=T+'/nest'; N=V+'/apps/one'; put(N+'/pubspec.yaml','name: one\ndependencies:\n  all:\n    path: ../../packages\n'); put(V+'/packages/pubspec.yaml','name: all\n'); put(V+'/packages/ui/pubspec.yaml','name: ui\n'); put(V+'/packages/ui/.pubjailhide','notes.txt\nsub/deep.txt\n')
     for n in ('notes.txt','sub/deep.txt','sub/notes.txt','open.txt','sub/.git/config','build/notes.txt'): put(V+'/packages/ui/'+n,'x')

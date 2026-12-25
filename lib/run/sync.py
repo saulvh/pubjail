@@ -47,22 +47,23 @@ def sync(reset):
     folder(copy)
     for top,only,*known in ROOTS:
         base=''
+        if top!=source and os.path.relpath(top,source) in HIDDEN: continue
         if tree:
             s=os.lstat(top); base=top[1:]+'/'; at=''
             if top!=source and (not stat.S_ISDIR(s.st_mode) or [s.st_dev,s.st_ino]!=known): raise OSError(f'{top!r} was replaced after pubjail checked it')
             for part in top[1:].split('/'): at=os.path.join(at,part); folders.add(at); folder(os.path.join(copy,at))
-        away='' if top==source else os.path.relpath(top,source)+'/'
+        away=lambda p:os.path.relpath(p,source) in HIDDEN
         for d,ds,fs in [(top,[],[n for n in FILES if os.path.isfile(os.path.join(top,n)) and not os.path.islink(os.path.join(top,n))])] if only else os.walk(top,onerror=fail):
             rel=os.path.relpath(d,top); names=set(fs); keep=[]
             for n in ds:
                 l=os.path.normpath(os.path.join(rel,n)); r=base+l
-                if os.path.normpath(away+l) in HIDDEN or skipped(l,n,names) or tree and os.path.join(d,n)==source: continue
+                if away(os.path.join(d,n)) or top!=source and n=='.git' or skipped(l,n,names) or tree and os.path.join(d,n)==source: continue
                 if os.path.islink(os.path.join(d,n)): fs.append(n)
                 else: keep.append(n); folders.add(r); folder(os.path.join(copy,r))
             ds[:]=keep
             for n in fs:
                 l=os.path.normpath(os.path.join(rel,n)); r=base+l; a=os.path.join(d,n); b=os.path.join(copy,r)
-                if l=='.git' or os.path.normpath(away+l) in HIDDEN: continue
+                if l=='.git' or away(a): continue
                 m=mark(a)
                 if m is None or not (stat.S_ISREG(m[0]) or stat.S_ISLNK(m[0])): continue
                 o=old.get(r)

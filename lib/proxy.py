@@ -89,6 +89,10 @@ else:
     s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(256)
     with open(port_file+'.new','w') as f: f.write(str(s.getsockname()[1]))
 os.rename(port_file+'.new',port_file)
+def leave(up):
+    while os.getppid()==up: time.sleep(2)
+    os._exit(0)
+threading.Thread(target=leave,args=(os.getppid(),),daemon=True).start()
 while True:
     try: c,_=s.accept(); threading.Thread(target=h,args=(c,),daemon=True).start()
     except (OSError,RuntimeError): time.sleep(0.1)

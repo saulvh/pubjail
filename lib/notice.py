@@ -1,4 +1,5 @@
-import fnmatch,json,os,re,stat,subprocess,sys,urllib.parse
+import fnmatch,json,os,re,stat,subprocess,sys,unicodedata,urllib.parse
+for f in (sys.stdout,sys.stderr): f.reconfigure(errors='backslashreplace')
 project=sys.argv[1]; rules=sys.argv[2] if len(sys.argv)>2 else None; tops=[project]; single=[]
 if len(sys.argv)>3 and os.path.exists(sys.argv[3]):
     with open(sys.argv[3]) as f: plan=json.load(f)
@@ -65,13 +66,14 @@ def hides(top):
     p=os.path.join(top,'.pubjailhide')
     if not os.path.lexists(p): return []
     try:
-        with os.fdopen(os.open(p,os.O_RDONLY|os.O_NONBLOCK),'rb') as f:
+        with os.fdopen(os.open(p,os.O_RDONLY|os.O_NONBLOCK|os.O_NOFOLLOW),'rb') as f:
             t=f.read((1<<20)+1) if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else None
     except OSError: t=None
-    if t is None or len(t)>1<<20: sys.exit(f'pubjail: could not read {show([os.path.relpath(p,project)])}, so the files it hides are not known')
+    if t is None or len(t)>1<<20: sys.exit(f'pubjail: could not read {show([os.path.relpath(p,project)])}, so the files it hides are not known. It must be a normal file')
     return [l.strip().strip('/') for l in t.decode('utf-8-sig','replace').splitlines() if l.strip() and not l.strip().startswith('#')]
+missed=[]
 def walk(top):
-    for d,ds,fs in os.walk(top):
+    for d,ds,fs in os.walk(top,onerror=lambda e:missed.append(e.filename)):
         if top!=project:
             ds[:]=[n for n in ds if os.path.join(d,n)!=project and (d!=top or n!='.git')]
         yield d,ds,fs
@@ -83,16 +85,21 @@ def outer(t):
     out=[]; d=t
     for n in os.path.relpath(project,t).split('/'): out=scope(d,out); d=os.path.join(d,n)
     return out
+def same(a,p): return fnmatch.fnmatchcase(unicodedata.normalize('NFC',a),unicodedata.normalize('NFC',p))
+def match(full,s,p):
+    if '/' not in p: return same(os.path.basename(full),p)
+    parts=os.path.normpath(p).split('/')
+    while parts and parts[0]=='..': s=os.path.dirname(s); parts=parts[1:]
+    s=s.rstrip('/')+'/'; return bool(parts) and full.startswith(s) and same(full[len(s):],'/'.join(parts))
 around=[x for t in tops[1:] if project.startswith(t+'/') for x in outer(t)]
 hidden=[]; secret=[]; plugins=set(); packages=installed()
 for top,d,ds,fs in ((t,*w) for t in tops for w in walk(t)):
-    if d==top: away=os.path.relpath(top,project)
-    scopes[d]=around if top==project else scope(d,[] if d==top else scopes[os.path.dirname(d)]); patterns=own+[p for _,x in scopes[d] for p in x]; shared=top!=project
+    scopes[d]=(around if top==project else scope(d,[])) if d==top else scope(d,scopes[os.path.dirname(d)]); patterns=own+[p for _,x in scopes[d] for p in x]; shared=top!=project
     rel=os.path.relpath(d,top); keep=[]; inside=bool(SKIP&set(rel.split('/')))
     if inside and not patterns and not shared: ds[:]=[]; continue
     for n in ds+fs:
-        l=os.path.normpath(os.path.join(rel,n)); r=os.path.normpath(os.path.join(away,l))
-        hit=[p for p in own if fnmatch.fnmatchcase(l,p) or fnmatch.fnmatchcase(r,p)]+[p for s,x in scopes[d] for p in x if fnmatch.fnmatchcase(os.path.relpath(os.path.join(d,n),s),p)]+[p for p in patterns if '/' not in p and fnmatch.fnmatchcase(n,p)]
+        full=os.path.join(d,n); r=os.path.relpath(full,project)
+        hit=[p for p in own if match(full,project,p) or match(full,top,p)]+[p for s,x in scopes[d] for p in x if match(full,s,p)]
         if hit or shared and n=='.git' and n in ds:
             used.update(hit); hidden.append(r); true=os.path.realpath(os.path.join(d,n)); real=os.path.relpath(true,os.path.realpath(project))
             if real!=r and covered(true): hidden.append(real)
@@ -102,11 +109,12 @@ for top,d,ds,fs in ((t,*w) for t in tops for w in walk(t)):
         elif like(n,SECRET) and not like(n,SAMPLE): secret.append(r)
         elif n=='analysis_options.yaml' and top==project: plugins|=options(os.path.join(d,n),packages,set())
     ds[:]=keep
+if missed and (own or every): sys.exit(f'pubjail: could not look for hidden files in {show([os.path.relpath(p,project) for p in missed])}')
 for p,where in [(p,'.pubjailhide') for p in own]+sorted(every):
     if p not in used: print(f'pubjail: WARNING: nothing matches {p!r} in {where}')
-def files(p):
+def files(p,look=os.walk):
     if not os.path.isdir(p): return [p]
-    return [os.path.join(d,f) for d,_,fs in walk(p) for f in fs]
+    return [os.path.join(d,f) for d,_,fs in look(p) for f in fs]
 def number(p):
     try: s=os.lstat(p)
     except OSError: return None
@@ -114,7 +122,7 @@ def number(p):
 twice={number(f) for h in hidden for f in files(os.path.join(project,h))}-{None}; stuck=[]
 if twice:
     known=set(hidden)
-    for f in [f for t in tops for f in files(t)]+single:
+    for f in [f for t in tops for f in files(t,walk)]+single:
         r=os.path.relpath(f,project)
         if number(f) in twice and not any(r==h or r.startswith(h+'/') for h in known): (stuck if r.startswith('.git/') else hidden).append(r)
 if stuck: print(f'pubjail: WARNING: these hidden files have a second name (a hard link) in your .git folder, and package code may read them there: {show(stuck)}')
@@ -162,5 +170,6 @@ if any(not h.startswith('../') for h in hidden) and os.path.lexists(os.path.join
     if saved: print(f'pubjail: WARNING: package code can still read these hidden files in your .git folder: {show(set(saved))}')
 if unclear: print(f'pubjail: WARNING: could not check these files for packages that your editor would run outside pubjail: {show(unclear)}')
 if plugins: print(f'pubjail: WARNING: your editor runs these packages outside pubjail, because analysis_options.yaml names them: {show(plugins)}')
+if len(hidden)>3000: sys.exit(f'pubjail: {len(hidden)} files are hidden one by one, which is too many. Hide their folders instead')
 if rules:
     with open(rules,'w') as f: json.dump(hidden,f)
