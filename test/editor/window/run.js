@@ -58,13 +58,13 @@ async function perform(found) {
   if (command) await call(command.command, ...(command.arguments ?? []));
   return true;
 }
-async function rename(doc, place, name) {
+async function rename(doc, place, name, preview) {
   vs.window.activeTextEditor.selection = new vs.Selection(place, place);
   await call('workbench.action.focusActiveEditorGroup');
   call('editor.action.rename').then(undefined, () => {});
   if (!await until(() => page(`!!document.activeElement?.classList.contains('rename-input')`), 30)) return false;
   await drive('Input.insertText', { text: name });
-  for (const type of ['keyDown', 'keyUp']) await drive('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r', unmodifiedText: '\r' } : {}) });
+  for (const type of [preview ? 'rawKeyDown' : 'keyDown', 'keyUp']) await drive('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, ...(preview ? { modifiers: 4 } : type === 'keyDown' ? { text: '\r', unmodifiedText: '\r' } : {}) });
   return true;
 }
 const keys = (...more) => require('child_process').spawn(process.execPath, [path.join(__dirname, 'keys.mjs'), path.join(process.env.TEST_PROFILE, 'DevToolsActivePort'), ...more], { stdio: 'ignore', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
@@ -97,7 +97,7 @@ async function confirmed(work, dialog, name) {
   const out = { dialog: !dialog }, task = Promise.resolve(work());
   if (dialog) out.dialog = !!(await until(() => press('.monaco-dialog-box .monaco-button', 'Preview'), 30));
   out.unticked = !!(await until(() => page(`document.querySelectorAll('.edit-checkbox[aria-checked=false]').length`), 30));
-  out.waits = !fs.existsSync(file(name).fsPath);
+  out.waits = typeof name === 'function' ? name() : !fs.existsSync(file(name).fsPath);
   for (let i = 0; i < 10 && await press('.edit-checkbox[aria-checked=false]', ''); i++) await pause(300);
   await call('refactorPreview.apply');
   out.applied = await Promise.race([task.then(() => true), pause(30000).then(() => 'late')]);
@@ -110,7 +110,9 @@ const steps = {
   codes: async () => codes('main.dart'),
   async edits() {
     const out = {}, main = await show('main.dart');
-    out.rename = [await rename(main, at(main, 'class Home', 7), 'House'), !!(await until(() => main.getText().includes('class House'), 30)), !!(await until(async () => (await vs.workspace.openTextDocument(file('uses.dart'))).getText().includes('= House()'), 15))];
+    const before = main.getText();
+    out.asked = await confirmed(() => rename(main, at(main, 'class Home', 7), 'House'), false, () => main.getText() === before && disk('uses.dart').includes('= Home()'));
+    out.rename = [!!(await until(() => main.getText().includes('class House'), 30)), !!(await until(async () => (await vs.workspace.openTextDocument(file('uses.dart'))).getText().includes('= House()'), 15))];
     await vs.workspace.saveAll();
     out.format = [fs.readFileSync(main.uri.fsPath, 'utf8').includes('  print(first);'), !main.isDirty];
     const loose = await show('ranges.dart');
@@ -405,11 +407,29 @@ const steps = {
     await pause(10000);
     clearInterval(beat);
     other.kill();
-    Object.assign(out, { worst, renamed: doc.getText(), stale: stale.getText() });
+    Object.assign(out, { worst, renamed: doc.getText(), stale: stale.getText(), waiting: await page(`document.querySelectorAll('.edit-checkbox[aria-checked=false]').length`) });
+    if (out.waiting) await call('refactorPreview.discard');
     await change(doc, doc.getText(), plain);
     await change(stale, stale.getText(), old);
     await vs.workspace.saveAll();
     await call('workbench.action.joinAllGroups');
+    return out;
+  },
+  async look() {
+    const out = {}, boxes = () => page(`document.querySelectorAll('.edit-checkbox').length`), other = () => vs.workspace.textDocuments.find((d) => d.uri.path.endsWith('/unseen.dart'))?.getText() ?? disk('unseen.dart');
+    for (const [key, name, preview, off] of [['many', 'look.dart', true], ['plain', 'look.dart', false], ['off', 'look.dart', false, true], ['one', 'one.dart', true], ['single', 'one.dart', false]]) {
+      if (off) await set({ 'editor.rename.enablePreview': false });
+      const doc = await show(name), place = new vs.Position(0, 6), got = { asked: await rename(doc, place, 'allow', preview) };
+      got.shown = !!(await until(boxes, 8));
+      got.before = [doc.getText(), other(), disk(name), disk('unseen.dart')];
+      for (let i = 0; i < 10 && await press('.edit-checkbox[aria-checked=false]', ''); i++) await pause(300);
+      if (got.shown) await call('refactorPreview.apply');
+      await pause(2000);
+      got.after = [doc.getText(), other()];
+      for (const n of [name, 'unseen.dart']) { const d = await vs.workspace.openTextDocument(file(n)); await change(d, d.getText(), 'void guard() {}\n'); await d.save(); }
+      if (off) await set({ 'editor.rename.enablePreview': undefined });
+      out[key] = got;
+    }
     return out;
   },
   async guard() {
@@ -462,7 +482,8 @@ const steps = {
       const uri = vs.Uri.joinPath(folder.uri, 'lib', 'main.dart'), doc = await vs.workspace.openTextDocument(uri);
       await vs.window.showTextDocument(doc, { preview: false });
       const problems = !!(await until(() => vs.languages.getDiagnostics(uri).some((d) => String(d.code?.value ?? d.code) === 'invalid_assignment'), 120));
-      await until(() => call('vscode.executeDocumentRenameProvider', uri, at(doc, 'wrong', 1), 'right').then(() => true, () => false), 60);
+      const edit = await until(() => call('vscode.executeDocumentRenameProvider', uri, at(doc, 'wrong', 1), 'right').then((e) => e?.size && e, () => null), 60);
+      if (edit) await vs.workspace.applyEdit(edit);
       const renamed = !!(await until(() => doc.getText().includes('int right'), 30));
       if (renamed) await change(doc, 'int right', 'int wrong');
       await doc.save();

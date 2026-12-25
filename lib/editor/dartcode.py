@@ -3,7 +3,8 @@ OPEN={'(':')','[':']','{':'}'}
 SPACE=re.compile(r'[ \t\r\n]+'); WORD=re.compile(r'[A-Za-z_$][A-Za-z0-9_$]*'); QUOTE=re.compile(r"r?('''|\"\"\"|'|\")"); LINE=re.compile(r'//[^\r\n]*'); EDGE=re.compile(r'/\*|\*/')
 NUMBER=re.compile(r'0[xX][0-9a-fA-F_]+|(?:\d[\d_]*(?:\.\d[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?')
 SIGN=re.compile(r'\.\.\.\?|\.\.\.|\?\?=|\?\?|\?\.\.|\?\.|\.\.|\+\+|--|\+=|-=|\*=|~/=|~/|/=|%=|&&=|&&|\|\|=|\|\||&=|\|=|\^=|==|!=|=>|<<=|<<|<=|[()\[\]{};,.:?!<>=+\-*/%&|^~@#]')
-BEFORE_RECORD={'return','await','yield','throw','case','in','else','when','is','as','var','final','const','late','required','covariant','typedef','static','external'}
+BEFORE_TYPE={'case','is','as','var','final','const','late','required','covariant','typedef','static','external','abstract','augment','on','extends','implements','with'}
+BEFORE_RECORD={'return','await','yield','throw','in','else','when','do',*BEFORE_TYPE}; CONTROL={'if','for','while','switch','catch'}; NO_TYPE={'as','await','case','const','else','false','final','if','in','is','new','null','super','switch','this','throw','true','var','when'}
 class Unclear(Exception): pass
 def comment(text,at):
     if text.startswith('//',at): return LINE.match(text,at).end()
@@ -57,23 +58,43 @@ def found(text):
     return out
 def tokens(text): return trailing([t for t in found(text) if t[0]!='end'])
 def trailing(found):
-    drop=set(); stack=[]
-    real=[i for i,t in enumerate(found) if t[0]!='comment']
+    drop=set(); typed=set(); opened={}; stack=[['',-1,0,0,[]]]; real=[i for i,t in enumerate(found) if t[0]!='comment']
+    def at(n): return found[real[n]] if 0<=n<len(real) else ('end','')
+    def noted(n):
+        while at(n)[0]=='word' and at(n-1)==('sign','.'): n-=2
+        return at(n-1)==('sign','@')
+    def called(n):
+        kind,value=at(n)
+        if kind=='word': return value not in BEFORE_RECORD
+        if value==')': m=opened[n]-1; return at(m)[0]=='word' and at(m)[1] not in CONTROL and not noted(m)
+        return value==']' or value=='>' and n in typed or value=='!' and (at(n-1)==('sign',']') or at(n-1)==('sign',')') and at(opened[n-1]-1)[1] not in CONTROL or at(n-1)[0]=='word' and at(n-1)[1] not in BEFORE_RECORD)
+    def body(n): return at(n)==('sign','{') or at(n)[0]=='word' and at(n)[1] in ('async','sync') and at(n+1) in (('sign','{'),('sign','*'),('sign','=>'))
     for n,i in enumerate(real):
-        kind,value=found[i]
-        if kind!='sign': continue
-        if value in OPEN: stack.append([value,found[real[n-1]] if n else ('sign',''),0])
+        kind,value=found[i]; frame=stack[-1]
+        if kind=='word':
+            if value in NO_TYPE or at(n-1)[0]=='word' and value not in ('Function','extends') and at(n-1)[1]!='extends': frame[4]=[]
+        elif kind!='sign': frame[4]=[]
+        elif value in OPEN:
+            if at(n-1)!=('word','Function'): frame[4]=[]
+            stack.append([value,n,0,0,[]])
         elif value in OPEN.values():
-            if not stack or OPEN[stack.pop()[0]]!=value: raise Unclear
+            if OPEN.get(frame[0])!=value: raise Unclear
+            opened[n]=frame[1]; stack.pop()
+        elif value=='<': frame[3]+=1; frame[4].append(n)
+        elif value=='>':
+            frame[3]=max(0,frame[3]-1)
+            if frame[4]: frame[4].pop(); typed.add(n)
         elif value==',':
-            if stack: stack[-1][2]+=1
-            after=found[real[n+1]] if n+1<len(real) else None
-            if after and after[0]=='sign' and after[1] in (')',']','}','>',';'):
-                if after[1]==')' and stack and stack[-1][2]==1:
-                    kind,before=stack[-1][1]; follows=found[real[n+2]] if n+2<len(real) else None
-                    if follows not in (('sign','{'),('word','async'),('word','sync')) and not (kind=='word' and before not in BEFORE_RECORD or before in (')',']','>','!')): continue
-                drop.add(i)
-    if stack: raise Unclear
+            after=at(n+1)
+            if after==('sign',')') and frame[0]=='(' and not frame[2]:
+                before=at(frame[1]-1)
+                if not called(frame[1]-1) and (before[0]=='word' and before[1] in BEFORE_TYPE or not body(n+2)): continue
+            if after[0]=='sign' and after[1] in (')',']','}','>',';'): drop.add(i)
+            elif not frame[3]: frame[2]+=1
+        elif value=='?':
+            if at(n+1) not in (('sign',','),('sign','>'),('word','Function')): frame[4]=[]
+        elif value!='.': frame[4]=[]
+    if len(stack)>1: raise Unclear
     return [t for i,t in enumerate(found) if i not in drop]
 def same(a,b):
     try: return tokens(a)==tokens(b)

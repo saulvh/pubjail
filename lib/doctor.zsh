@@ -35,8 +35,7 @@ if [[ -f pubspec.yaml ]]; then
   [[ -z $PLUGINS ]] || note "your editor runs these packages outside pubjail, because analysis_options.yaml names them: $PLUGINS"
 fi
 if [[ $OSTYPE = darwin* ]]; then
-  FOUND=(); LISTS=(); TOPS=($W $PWD)
-  for D in $W/.flutter $W/vendor/flutter $W/bin/flutter; do [[ ! -e $D && ! -L $D ]] || note "unless dart.flutterSdkPath is in your VS Code settings, VS Code can use $D as Flutter, and then nothing in it runs in pubjail"; done
+  FOUND=(); LISTS=(); MORE=(); TOPS=($W $PWD)
   for D in $TOPS; do
     while true; do
       [[ ! -f $D/WORKSPACE || ! -e $D/dart/config/ide/flutter.json ]] || FOUND+=${D%/}/dart/config/ide/flutter.json
@@ -46,17 +45,37 @@ if [[ $OSTYPE = darwin* ]]; then
       D=${D:h}
     done
   done
-  LISTS+=(${(0)"$(/usr/bin/python3 -I -c '
-import os,sys
-todo=sys.argv[1:]; seen=0; found=[]
+  MORE=(${(0)"$(/usr/bin/python3 -I -c '
+import os,re,sys
+todo=sys.argv[1:]; tops=set(todo); seen=0; found=[]; copies=[]; above=set()
+def changes(path):
+    try:
+        if not os.path.isfile(path): return False
+        with open(path,"rb") as f: text=f.read().replace(b"\0",b"")
+        return b"dart.analyzerPath" in re.sub(rb"\\u00([0-9A-Fa-f]{2})",lambda m:bytes([int(m[1],16)]),text)
+    except OSError: return False
+def settings(d):
+    path=os.path.join(d,".vscode/settings.json")
+    if changes(path): found.append("s"+path)
+for d in tops:
+    while d!=os.path.dirname(d): d=os.path.dirname(d); above.add(d)
+for d in sorted(above-tops): settings(d)
 for d in todo:
     seen+=1
     if seen>20000: found.append("more"); break
-    if os.path.basename(d)==".dart_code" and os.path.lexists(d+"/autolaunch.json"): found.append(d+"/autolaunch.json")
+    if os.path.basename(d)==".dart_code" and os.path.lexists(d+"/autolaunch.json"): found.append("l"+d+"/autolaunch.json")
+    settings(d)
+    if d in tops or os.path.lexists(d+"/pubspec.yaml"):
+        for n in (".flutter","vendor/flutter","bin/flutter"):
+            path=os.path.join(d,n)
+            if os.path.lexists(path) and not any(path.startswith(c+"/") for c in copies): copies.append(path); found.append("f"+path)
     try: todo+=sorted(e.path for e in os.scandir(d) if e.is_dir(follow_symlinks=False))
     except OSError: pass
 sys.stdout.write("\0".join(found))' ${(u)TOPS} 2>/dev/null)"})
-  [[ ${LISTS[-1]-} != more ]] || { LISTS[-1]=(); note "only the first 20000 folders of this project were searched for .dart_code/autolaunch.json"; }
+  [[ ${MORE[-1]-} != more ]] || { MORE[-1]=(); note "only the first 20000 folders of this project were searched for files that change what VS Code starts"; }
+  for D in ${(u)${(M)MORE:#f*}#f}; do note "unless dart.flutterSdkPath is in your VS Code settings, VS Code can use $D as Flutter, and then nothing in it runs in pubjail"; done
+  for D in ${(u)${(M)MORE:#s*}#s}; do note "$D names dart.analyzerPath. If you open its folder in VS Code and trust it, that setting is used instead of yours, and the analysis can run outside pubjail"; done
+  LISTS+=(${${(M)MORE:#l*}#l})
   for D in ${(u)LISTS}; do note "VS Code starts the programs listed in $D by itself once you trust its folder, and they run outside pubjail"; done
   for D in ${(u)FOUND}; do note "because of $D, VS Code can use another Flutter or Dart for this project, also when dart.flutterSdkPath is in your settings, and then nothing in it runs in pubjail"; done
 fi

@@ -69,7 +69,7 @@ def formatted(text,edits,asked):
     if not same(''.join(out)+text[at:],text): raise Refused('formatting that changes the code')
     return [{'range':{'start':a,'end':b},'newText':''.join(parts)} for a,b,parts in made]
 FILES=('.dart','/pubspec.yaml','/analysis_options.yaml'); IDENTIFIER=re.compile(r'[A-Za-z_$][A-Za-z0-9_$]*'); WORDLY=re.compile(r'[\w$]'); IN_FILE={'dart.edit.organizeImports','dart.edit.fixAll','dart.edit.sortMembers'}
-ASK={'pubjail':{'label':'Changes from Dart or a plugin','needsConfirmation':True,'description':'Check each change before you apply it'}}; WAIT=30
+ASK={'pubjail':{'label':'Changes from Dart or a plugin','needsConfirmation':True,'description':'Check each change before you apply it'}}; WAIT=30; LOOK='editor.rename.enablePreview'
 def spelled(uri):
     try: path=urllib.parse.unquote(uri[7:],errors='strict'); return path if uri[:8]=='file:///' and '\0' not in path else None
     except UnicodeDecodeError: return None
@@ -97,9 +97,15 @@ def bare(item):
     label=re.split(r'[({\n\u2026]',item['label'])[0]
     if not label.strip() or len(label)>100 or ODD.search(label): return NOTHING
     out={k:v for k,v in item.items() if k not in ('additionalTextEdits','insertTextMode')}; out['insertTextFormat']=1; out.update({'textEdit':{**out['textEdit'],'newText':label}} if 'textEdit' in out else {'insertText':label}); return out
+def asking(changes):
+    for c in changes:
+        for e in c.get('edits',[c]):
+            if e.get('insertTextFormat')==2: raise Refused('a snippet outside the open file')
+            e['annotationId']='pubjail'
+    return {'documentChanges':changes,'changeAnnotations':ASK}
 class Relay:
     def __init__(self,access,say,clock=time.monotonic):
-        self.access=access; self.say=say; self.clock=clock; self.commands=set(); self.asked={}; self.asks={}; self.docs={}; self.versions={}; self.opened={}; self.marked=set(); self.places=[]; self.started=None; self.file=None; self.count=0; self.synced=False; self.top=(None,None); self.key=os.urandom(32); self.queue=None; self.begun=self.stopped=False; self.ran={}
+        self.access=access; self.say=say; self.clock=clock; self.commands=set(); self.asked={}; self.asks={}; self.docs={}; self.versions={}; self.opened={}; self.marked=set(); self.places=[]; self.started=None; self.file=None; self.count=0; self.synced=False; self.top=(None,None); self.key=os.urandom(32); self.queue=None; self.begun=self.stopped=False; self.ran={}; self.renames={}
         self.answers=answers(self.jump,self.action)
     def mine(self,found): return found.own and bool(found.rest) and (found.file or found.number is None) and not any(p.startswith('.') for p in found.rest)
     def single(self,found):
@@ -170,11 +176,7 @@ class Relay:
             out.append({'textDocument':{'uri':address(path),'version':None if version is NOTHING else version},'edits':edits})
         if not confirm: return {'documentChanges':out}
         if not ask: raise Refused('an edit to another file')
-        for c in out:
-            for e in c.get('edits',[c]):
-                if e.get('insertTextFormat')==2: raise Refused('a snippet outside the open file')
-                e['annotationId']='pubjail'
-        return {'documentChanges':out,'changeAnnotations':ASK}
+        return asking(out)
     def runs(self,path):
         if path not in self.ran: found=path and self.access.walk(address(path),True); self.ran[path]=not found or any(self.fires(p) for p in (path,found.path))
         return self.ran[path]
@@ -209,7 +211,7 @@ class Relay:
             text,asked=params
             if self.current(path)!=text: raise Refused('formatting of older text')
             return formatted(text,edits,asked)
-        if method=='textDocument/rename': return self.edit(result,None,True,self.renamed(*params))
+        if method=='textDocument/rename': return self.edit(result,None,True,self.renamed(*params)) if params else None
         if method=='workspace/willRenameFiles': return self.edit(result,None,True)
         if method not in self.answers: raise Refused('an answer to an unknown question')
         self.file=path
@@ -218,6 +220,12 @@ class Relay:
         if method=='textDocument/completion': return self.completed(path,params,out)
         if method=='completionItem/resolve': self.importing(path,out,params['data']['line'] if path else 0); return {**params,**{k:out[k] for k in ('detail','documentation','additionalTextEdits') if k in out}}
         return out
+    def seen(self,path,edit): return path in self.opened.values() and all('textDocument' in c and c['textDocument']['uri']==address(path) for c in edit['documentChanges'])
+    def looked(self,key,told):
+        edit=self.renames.pop(key,None)
+        if edit is None: return []
+        off=isinstance(told,list) and len(told)==2 and told[0] is False and 'enablePreview' not in json.dumps(told[1])
+        return [('client',{'jsonrpc':'2.0','id':json.loads(key),'result':{'documentChanges':[]}})]+self.question('rename',0,'workspace/applyEdit',{'edit':edit if off else asking(edit['documentChanges']),'metadata':{'isRefactoring':True}})
     def importing(self,path,item,line):
         edits=item.get('additionalTextEdits')
         if edits is None: return
@@ -256,7 +264,8 @@ class Relay:
                 if not shallow(m) or not sound(m): raise Refused('an answer nested too deeply or with half a letter')
                 m['result']=self.answer(method,given,m['result'])
             except (Refused,KeyError,TypeError,AttributeError,ValueError,RecursionError): self.say('refused'); m['result']=None
-            if method=='textDocument/rename' and m['result']: edit=m['result']; m['result']={'documentChanges':[]}; return [('client',m)]+self.question('rename',0,'workspace/applyEdit',{'edit':edit,'metadata':{'isRefactoring':True}})
+            if method=='textDocument/rename' and m['result'] and not self.seen(given[0],m['result']):
+                self.renames[key]=m['result']; where=address(given[0]); return self.question('look',key,'workspace/configuration',{'items':[{'scopeUri':where,'section':n} for n in (LOOK,'[dart]')]})
             return [('client',m)]
         given=m.pop('params',None)
         try:
@@ -301,7 +310,7 @@ class Relay:
     def question(self,kind,number,method,params): self.count+=1; self.asks[self.count]=(kind,number); return [('client',{'jsonrpc':'2.0','id':self.count,'method':method,'params':params})]
     def preview(self): items=[*({'section':'dart','scopeUri':address(n)} for n in self.access.names),{'section':'dart'}]; return self.question('preview',len(items),'workspace/configuration',{'items':items})
     def stop(self):
-        self.stopped=True; self.queue=None; self.say('preview'); waiting=[('client',{'jsonrpc':'2.0','id':json.loads(k),'result':None}) for k in self.asked]; self.asked={}
+        self.stopped=True; self.queue=None; self.say('preview'); waiting=[('client',{'jsonrpc':'2.0','id':json.loads(k),'result':None}) for k in (*self.asked,*self.renames)]; self.asked={}; self.renames={}
         return [('client',{'jsonrpc':'2.0','method':'window/showMessage','params':{'type':1,'message':PREVIEW}}),*waiting,*[('client',{'jsonrpc':'2.0','method':'textDocument/publishDiagnostics','params':{'uri':address(n),'diagnostics':[]}}) for n in sorted(self.marked)],('stop',None)]
     def inward(self,m):
         method=m.get('method'); self.ran={}
@@ -314,6 +323,7 @@ class Relay:
         if method is None:
             kind,number=self.asks.pop(m['id'],(None,None)) if type(m.get('id')) is int else (None,None)
             if not kind or kind in ('register','rename'): return []
+            if kind=='look': return self.looked(number,m.get('result'))
             if kind=='preview':
                 told=m.get('result')
                 if not isinstance(told,list) or len(told)!=number or not all(isinstance(v,dict) and v.get('flutterWidgetPreview')=='disabled' for v in told): return self.stop()
@@ -321,6 +331,10 @@ class Relay:
             if 'error' in m: return [('server',{'jsonrpc':'2.0','id':number,'error':{'code':-32603,'message':'the editor could not do this'}})]
             result=pick(m.get('result'),REPLIES[kind]) if kind in REPLIES else None
             return [('server',{'jsonrpc':'2.0','id':number,'result':None if result is NOTHING else result})]
+        if method=='$/cancelRequest':
+            key=json.dumps(params.get('id'))
+            if self.renames.pop(key,None): return [('client',{'jsonrpc':'2.0','id':params['id'],'result':None})]
+            if key in self.asked and self.asked[key][0]=='textDocument/rename': self.asked[key]=('textDocument/rename',(self.asked[key][1][0],None))
         params.pop('partialResultToken',None); path=None; given=None
         document=params.get('textDocument'); where=document.get('uri') if isinstance(document,dict) else None; held=False
         if method=='textDocument/didOpen' and isinstance(where,str) and where[:5].lower()=='file:': self.opened[where]=spelled(where)

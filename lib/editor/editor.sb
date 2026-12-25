@@ -26,3 +26,5 @@
 (allow file-write-data (require-all (subpath (param "X")) (regex #"/\.CFUserTextEncoding$")))
 (deny file-write-create (with no-report) (prefix "/cores/"))
 (deny file-clone (with no-report) (require-all (vnode-type DIRECTORY) (require-not (subpath (param "X")))))
+(deny file-lock (with no-report) (require-not (subpath (param "X"))))
+(deny system-fcntl (with no-report) (fcntl-command 110))

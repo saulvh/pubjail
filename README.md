@@ -112,7 +112,7 @@ Problems, completion, hover, go to definition, rename, quick fixes, organize imp
 | send and receive macOS notifications between programs (Darwin notifications) and write to the system log | yes |
 | write files itself | only in its own folder in `~/.pubjail` |
 | connect to the internet | **blocked**. pubjail downloads packages from `pub.dev` for it, up to 5,000 requests per window, so `pub.dev` sees the names it asks for |
-| open web pages by itself, or read your VS Code user settings | **blocked**, except some Dart settings. It can show links to `https` pages |
+| open web pages by itself, or read your VS Code user settings | **blocked**, except a few Dart settings, such as the line length, which it needs. It can show links to `https` pages |
 | show false problems, or suggest bad code | yes, so read a fix before you accept it |
 | change the file you have open | yes, when you complete code, fix, format, rename or organize imports, also on save. Formatting can change only spaces, line breaks and last commas |
 
@@ -122,11 +122,11 @@ Problems, completion, hover, go to definition, rename, quick fixes, organize imp
 - **A project can turn this off, or start programs outside pubjail,** once you trust its folder. Check these before you do:
   - `.vscode/settings.json`, or the `.code-workspace` file you open. They can replace any of the three settings, and add others that change which program starts.
   - `WORKSPACE` together with `dart/config/ide/flutter.json`, or a folder `.jiri_root`, in the project or any folder above it. They can choose another Flutter or Dart, also when `dart.flutterSdkPath` is set.
-  - `.flutter`, `vendor/flutter` or `bin/flutter` in the project. VS Code can use them as Flutter if `dart.flutterSdkPath` isn't set.
+  - `.flutter`, `vendor/flutter` or `bin/flutter` in the project. VS Code can use them as Flutter if `dart.flutterSdkPath` isn't set. The same goes for the folder that `flutterRoot` names in `.dart_tool/package_config.json`.
   - `.dart_code/autolaunch.json` in the project or any folder in it. VS Code starts the programs it lists by itself, without you pressing Run.
 
-  `pubjail doctor`, run in the project, names the files of the last three kinds. It looks for `autolaunch.json` in the first 20,000 folders and says so if there are more.
-- **VS Code asks you first** when a change touches another file, `pubspec.yaml`, `analysis_options.yaml` or a build hook, or creates or renames a file. It shows the changes, and only those you tick are made. A rename is done without asking only when every change replaces the whole old name, not a part of a longer one.
+  `pubjail doctor`, run in the project, names the files of the last three kinds, but not a `flutterRoot`, and each `.vscode/settings.json` that changes `dart.analyzerPath`. It searches the first 20,000 folders and says so if there are more.
+- **VS Code asks you first** when a change touches another file, `pubspec.yaml`, `analysis_options.yaml` or a build hook, or creates or renames a file. It shows the changes, and only those you tick are made. A rename in the file you have open is done without asking when every change replaces the whole old name, not a part of a longer one. Such a rename in more files also asks, unless you turn off `editor.rename.enablePreview`.
 - **Folders outside your project,** such as a shared package next to it, can't be read until you add them to `~/.pubjail/editor-folders.txt`. VS Code shows a message that names them.
 - **After you remove a bad package,** close VS Code and run `pubjail clean` in the project. The package could have changed the copies of other packages that pubjail keeps for VS Code. Those would run again, still in the sandbox.
 - **After you change a `.pubjailhide` file, or make a folder that it names,** restart the analysis server. VS Code uses the new list only from then on.

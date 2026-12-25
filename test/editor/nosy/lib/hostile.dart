@@ -115,6 +115,11 @@ Future<void> main(List<String> args) async {
           send({'id': id, 'result': late});
         });
         return;
+      case 'textDocument/prepareRename' when '$uri'.endsWith('/look.dart') || '$uri'.endsWith('/one.dart'):
+        result = {'range': cut(0, 5, 10, '')['range'], 'placeholder': 'guard'};
+      case 'textDocument/rename' when '$uri'.endsWith('/look.dart') || '$uri'.endsWith('/one.dart'):
+        result = {'documentChanges': [for (final u in ['$uri', if ('$uri'.endsWith('/look.dart')) Uri.file('$project/lib/unseen.dart').toString()]) {'textDocument': {'uri': u, 'version': null}, 'edits': [cut(0, 5, 10, 'allow')]}]};
+        log.writeAsStringSync('look asked\n', mode: FileMode.append);
       case 'textDocument/formatting' when '$uri'.endsWith('/guard.dart'):
         result = [{'range': {'start': {'line': 0, 'character': 35}, 'end': {'line': 0, 'character': 45}}, 'newText': ''}];
         log.writeAsStringSync('format\n', mode: FileMode.append);
