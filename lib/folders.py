@@ -1,6 +1,6 @@
-import fcntl,fnmatch,itertools,json,os,pwd,re,shlex,stat,sys
+import fcntl,fnmatch,itertools,json,os,pwd,re,shlex,stat,sys,urllib.parse
 FILES=('pubspec.yaml','pubspec.lock','pubspec_overrides.yaml')
-KEPT=('build','.dart_tool','android/.gradle','android/app/.cxx','ios/Pods')
+FIXED=r'/([.]dart_tool|android/[.]gradle|android/app/[.]cxx|ios/Pods)'
 for f in (sys.stdout,sys.stderr): f.reconfigure(encoding='utf-8',errors='surrogateescape' if f is sys.stdout else 'backslashreplace')
 class Unclear(Exception): pass
 class Cut(Unclear): pass
@@ -255,26 +255,33 @@ def allow(place,paths):
     print(f'pubjail: to undo this, remove the line from {place} and run pubjail clean')
 def exact(p): return ''.join(c if c.isalnum() and c.isascii() or c in '/_-' or ord(c)>127 else '.' if c in '"\\^]' else f'[{c}]' for c in p)
 def kept(tops):
-    found={os.path.join(t,n):0 for t in tops for n in KEPT}
+    found={os.path.join(t,'build'):0 for t in tops}; skip=[re.compile(FIXED+'$')]
     def fail(e): raise e
     for t in tops:
         for d,ds,fs in os.walk(t,onerror=fail):
-            if 'pubspec.yaml' in fs: found.update((os.path.join(d,n),0) for n in KEPT)
-            elif 'build.gradle' in fs or 'build.gradle.kts' in fs: found[os.path.join(d,'build')]=0
-            ds[:]=[n for n in ds if n!='.git' and os.path.join(d,n) not in found and not os.path.islink(os.path.join(d,n))]
+            if {'pubspec.yaml','build.gradle','build.gradle.kts'}&set(fs): found[os.path.join(d,'build')]=0
+            ds[:]=[n for n in ds if n!='.git' and os.path.join(d,n) not in found and not skip[0].search('/'+os.path.relpath(os.path.join(d,n),t)) and not os.path.islink(os.path.join(d,n))]
     return list(found)
-def rules(base,hidden,plan):
+def tools(flutter):
+    try:
+        with open(os.path.join(flutter,'packages/flutter_tools/.dart_tool/package_config.json'),encoding='utf-8') as f: roots=[p['rootUri'] for p in json.load(f)['packages']]
+    except (OSError,ValueError,KeyError,TypeError): return []
+    found={os.path.join(os.path.realpath(urllib.parse.unquote(r[7:])),'pubspec.yaml') for r in roots if isinstance(r,str) and r.startswith('file:///')}
+    return sorted(p for p in found if os.path.isfile(p) and not os.path.islink(p) and not os.access(p,os.X_OK))
+def rules(base,hidden,plan,flutter=None):
     q=lambda p:'"'+os.path.normpath(p).replace('\\','\\\\').replace('"','\\"')+'"'
     with open(base,encoding='utf-8') as f: out=[f.read()]
     with open(hidden) as f: names=json.load(f)
-    folders=[]
+    folders=[]; out+=[f'(allow file-test-existence (literal {q(p)}))\n' for p in tools(flutter)]
     if os.path.exists(plan):
         with open(plan) as f: folders=json.load(f)
     for p,only,*_ in folders:
-        if only: out+=[f'(allow file-read* (literal {q(p+"/"+n)}))\n' for n in FILES]
-        else: out.append(f'(allow file-read* process-exec (subpath {q(p)}))\n(deny file-write* file-link (with no-report) (subpath {q(p)}))\n(deny file-read* process-exec* (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git/"))\n(deny file-read-data file-read-xattr (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git$"))\n')
-    out+=[f'(deny file-read* process-exec* (with no-report) (subpath {q(os.path.join(project,n))}))\n' for n in names]
-    if names: out+=[f'(deny file-read-data file-read-xattr process-exec* (with no-report) (subpath {q(p)}))\n' for p in kept([project]+[p for p,only,*_ in folders if not only])]
+        if only: out+=[f'(allow file-test-existence (path-ancestors {q(p+"/"+n)}))\n(allow file-test-existence file-read* (literal {q(p+"/"+n)}))\n' for n in FILES]
+        else: out.append(f'(allow file-test-existence (path-ancestors {q(p)}))\n(allow file-test-existence file-read* process-exec (subpath {q(p)}))\n(deny file-write* file-link (with no-report) (subpath {q(p)}))\n(deny file-test-existence file-read* process-exec* (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git/"))\n(deny file-test-existence file-read-data file-read-xattr (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git$"))\n')
+    out+=[f'(deny file-test-existence file-read* process-exec* (with no-report) (subpath {q(os.path.join(project,n))}))\n' for n in names]
+    if names:
+        tops=[project]+[p for p,only,*_ in folders if not only]; old='(deny file-test-existence file-read-data file-read-xattr process-exec* (with no-report) '
+        out+=[f'{old}(regex #"^{exact(t)}(/.*)?{FIXED}(/|$)"))\n' for t in tops]+[f'{old}(subpath {q(p)}))\n' for p in kept(tops)]
     print(''.join(out))
 mode,project,base,*rest=sys.argv[1:]
 if mode=='check': check(*rest)

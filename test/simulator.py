@@ -22,7 +22,7 @@ def probe(command,first,mac=''):
     r=subprocess.run([*command,F,str(port),str(other),lan,f'/.vol/{st.st_dev}/{st.st_ino}',os.ttyname(s),str(victim.pid),str(first),'/'+shared,service,mac],stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=120); return dict(l.split('=',1) for l in r.stdout.split('\n') if '=' in l)
 sim=None; helper=victim
 try:
-    service=f'com.apple.lsd.pubjail{os.getpid()}'; helper=subprocess.Popen([T+'/mac','offer',service]); time.sleep(1); free_run=probe([T+'/mac'],0); check('simulator: without the sandbox, every probe gets through '+' '.join(k for k,v in free_run.items() if v!='yes'),len(free_run)==35 and {k for k,v in free_run.items() if v!='yes'}<=({'send_to_group'} if os.environ.get('GITHUB_ACTIONS') else set()))
+    service=f'com.apple.lsd.pubjail{os.getpid()}'; helper=subprocess.Popen([T+'/mac','offer',service]); time.sleep(1); free_run=probe([T+'/mac'],0); check('simulator: without the sandbox, every probe gets through '+' '.join(k for k,v in free_run.items() if v!='yes'),len(free_run)==38 and {k for k,v in free_run.items() if v!='yes'}<=({'send_to_group'} if os.environ.get('GITHUB_ACTIONS') else set()))
     os.makedirs(T+'/state'); os.makedirs(T+'/work'); sim=simulator.Simulator(*simulator.choose(''),T+'/state'); sim.boot(T+'/work')
     place=os.path.join(simulator.FOLDER,sim.udid,'incoming'); os.makedirs(place); shutil.copy(T+'/inside',place); shutil.copy(T+'/mac',place); first=simulator.programs(sim.udid)[0][0]
     r=probe(['/usr/bin/xcrun','simctl','spawn',sim.udid,place+'/inside'],first,place+'/mac')

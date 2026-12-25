@@ -161,7 +161,7 @@ DART=$FLUTTER/bin/cache/dart-sdk
 KIND=android; [[ -n $IPHONE ]] && KIND=ios
 NOTE=$BASE/flutter-copies/${KEY[1,16]}; mkdir -p ${NOTE:h}
 /usr/bin/python3 -I $ROOT/lib/notice.py $W $STATE/hidden.json $STATE/folders.json >&2 || die "could not check the project"
-/usr/bin/python3 -I $ROOT/lib/folders.py rules $W $BASE $ROOT/lib/sandbox.sb $STATE/hidden.json $STATE/folders.json > $STATE/sandbox.sb || die "could not write the sandbox rules"
+/usr/bin/python3 -I $ROOT/lib/folders.py rules $W $BASE $ROOT/lib/sandbox.sb $STATE/hidden.json $STATE/folders.json $FLUTTER > $STATE/sandbox.sb || die "could not write the sandbox rules"
 HID=$BASE/hidden/${KEY[1,16]}; mkdir -p ${HID:h}
 if /usr/bin/python3 -I -c 'import json,sys
 def read(p):
