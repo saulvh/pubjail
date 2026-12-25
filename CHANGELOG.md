@@ -6,6 +6,13 @@
 
 - Projects that use packages next to them, such as `path: ../../packages/ui`, and pub workspaces now build, once you allow each folder with `pubjail allow-folder <path>`. The build stops and gives you the exact command. pubjail copies those folders like the project itself: hidden files stay hidden, hot reload picks up your edits, and your real files are never changed. On Linux this is new and untested.
 
+**Security fixes**
+
+- **Mac:** package code could start compiled programs that it wasn't allowed to read, such as a hidden one, and read their contents from memory. It can now only start programs that it may read, in the iPhone simulator too. Only programs were affected, not text files such as `.env`.
+- When you hide files, the build folders of packages inside your project are now blocked too. They can hold old copies.
+- `a/**/name` in `.pubjailhide` now also hides `a/name`.
+- **Mac:** package code could change the protection class of files that it could only read. It can't any more.
+
 **Also**
 
 - A `.pubjailhide` in a folder of your project now counts for that folder. A `.pubjailhide` that is a link, or can't be read, now stops the build.
