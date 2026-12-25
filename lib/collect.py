@@ -93,7 +93,7 @@ for w in wanted:
             finally: wipe(b,part)
             print(f'pubjail: copied {(rel if rel.isprintable() else ascii(rel)).replace("##[","# #[")} into your project')
         except (Refused,OSError,RecursionError) as e:
-            failed=1; print(f'pubjail: WARNING: did not copy {rel!r}: {e}. It is still in {base}/boxes/{place}',file=sys.stderr)
+            failed=1; print(f'pubjail: WARNING: did not copy {rel!r}: {e}. It is still in {base}/boxes/{place}. If this happens again, run pubjail clean',file=sys.stderr)
         finally:
             for f in (a,b):
                 if f>=0: os.close(f)

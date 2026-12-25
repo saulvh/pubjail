@@ -1,5 +1,5 @@
 import ctypes,filecmp,json,os,select,shutil,signal,stat,subprocess,sys
-source,copy,state=sys.argv[1:4]; given=json.loads(sys.argv[4]); command=sys.argv[5:]; tree=isinstance(given,dict)
+source,copy,state=sys.argv[1:4]; given=sys.argv[4]; given=json.load(open(given[1:])) if given[:1]=='@' else json.loads(given); command=sys.argv[5:]; tree=isinstance(given,dict)
 HIDDEN=set(given['hidden'] if tree else given); ROOTS=[[source,False,0,0]]+(given['folders'] if tree else []); FILES=('pubspec.yaml','pubspec.lock','pubspec_overrides.yaml')
 TOPS=sorted(((p[1:],only) for p,only,*_ in ROOTS),key=lambda t:-len(t[0])) if tree else []
 SKIP={'.git','build','android/.gradle','android/.kotlin','android/app/.cxx','ios/Pods','ios/.symlinks','ios/Flutter/ephemeral'}

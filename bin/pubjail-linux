@@ -64,6 +64,7 @@ class Box:
         if port: a+=['--ro-bind',f'{BASE}/state/app','/run/pubjail/app']
         if self.rustup and trusted: a+=['--ro-bind',self.rustup,'/run/pubjail/rustup']
         if whole:
+            a+=['--ro-bind-data',str(self.text(self.given)),'/run/pubjail/given']
             for p in sorted([self.w,*(f[0] for f in self.folders)],key=len): a+=['--ro-bind',p,p]
         elif '.git' not in self.hidden and os.path.isdir(self.w+'/.git') and not os.path.islink(self.w+'/.git'):
             a+=['--dir',self.w+'/.git']
@@ -164,7 +165,7 @@ def build(args):
             outputs.append(v)
     state=BASE+'/state'; hidden=f'{state}/hidden.json'; note=f'{BASE}/flutter-copies/{b.key}'
     if subprocess.run(['/usr/bin/python3','-I',ROOT+'/lib/notice.py',b.w,hidden,plan],stdout=sys.stderr,env={**os.environ,'LC_ALL':'C.UTF-8'}).returncode: die('could not check the project')
-    names=b.hidden=json.load(open(hidden)); given=json.dumps({'hidden':names,'folders':b.folders} if b.folders else names); old=f'{BASE}/hidden/{b.key}'; os.makedirs(os.path.dirname(old),exist_ok=True); os.makedirs(os.path.dirname(note),exist_ok=True)
+    names=b.hidden=json.load(open(hidden)); b.given=json.dumps({'hidden':names,'folders':b.folders} if b.folders else names); given='@/run/pubjail/given'; old=f'{BASE}/hidden/{b.key}'; os.makedirs(os.path.dirname(old),exist_ok=True); os.makedirs(os.path.dirname(note),exist_ok=True)
     try: before=set(json.load(open(old)))
     except (OSError,ValueError): before=set()
     stamp=source+'\n'+''.join(open(p).read() for p in (source+'/bin/internal/engine.version',source+'/bin/cache/flutter.version.json',source+'/bin/cache/engine.stamp') if os.path.isfile(p))

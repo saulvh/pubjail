@@ -139,7 +139,7 @@ pubjail allow-folder ../../packages/ui
 - **Pub workspaces:** `pubjail allow-folder ../pubspec.yaml` opens only the root's `pubspec.yaml`, `pubspec.lock` and `pubspec_overrides.yaml`. The packages in the workspace are allowed one by one, and the rest of the repository stays closed.
 - **Treated like your project:** the folders are copied, and changes stay in the copy. Your project's `.pubjailhide` works there too, also with paths such as `../ui/.env`, and so does every `.pubjailhide` inside the folder. Hot reload picks up your edits. In the list of changed files they are marked `(other folder)`.
 - **Never allowed:** your home folder and the folders above it, the whole disk, and pubjail's own folder.
-- **Look before you allow.** A bad pull request can name any package folder on your computer, and package code can read everything in a folder you allow. It is copied whole, except `.git` folders.
+- **Look before you allow.** A bad pull request can name any package folder on your computer, and package code can read everything in a folder you allow. Its `.git` folders stay closed, and build folders such as `build`, `.dart_tool` and `ios/Pods` are not copied.
 - **To undo it,** remove the line from the file in `~/.pubjail/folders` that pubjail names, and run `pubjail clean`.
 
 A path in `pubspec.yaml` that is written in full or goes through a link is refused. Other files outside the project that a package needs, such as a folder with Rust code, are not found for you: allow that folder yourself.
@@ -298,7 +298,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **GitHub Actions:** before every release, the action builds an app with planted code that looks for a dummy key, on Ubuntu (Android) and Mac (Android and iPhone). The signing example above is tested on Ubuntu.
 - **Linux:** GitHub's Ubuntu 24.04 machines run 197 checks and build a new Flutter 3.44.0 app before every release. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
 - **The iPhone simulator** was tested with Xcode 27.3 and iOS 27.0: one new app with an edit, hot reload, hot restart and quit, and one app with seven common plugins. `make simulator` tries 42 ways out of the simulator with harmless files. It first checks that 38 of them work without the sandbox; the other four only exist inside a simulator.
-- **`make test`** on a Mac runs 546 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
+- **`make test`** on a Mac runs 551 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
 

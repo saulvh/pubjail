@@ -221,7 +221,10 @@ prepare() {
 }
 package() { sandbox; /usr/bin/python3 -I $ROOT/lib/screen.py $KEYS $SANDBOX "$@"; }
 
-jail /bin/sh -c 'cd "$1" && mkdir -p home tmp config android gradle pub pods-home pods-cache modcache spm-cache dd && mkdir -p "$2" && chmod 700 "$2" && for d in flutter_tools/gradle integration_test/android; do rm -rf flutter/packages/$d/.gradle flutter/packages/$d/.kotlin flutter/packages/$d/build || exit 1; done' sh $X $UT || die "could not prepare $X"
+jail /bin/sh -c 'cd "$1" && mkdir -p home tmp config android gradle pub pods-home pods-cache modcache spm-cache dd && mkdir -p "$2" && chmod 700 "$2" && for d in flutter_tools/gradle integration_test/android; do rm -rf flutter/packages/$d/.gradle flutter/packages/$d/.kotlin flutter/packages/$d/build || exit 1; done' sh $X $UT || {
+  [[ "$(jail /usr/bin/true 2>&1)" = *"profile too large"* ]] && die "there are too many folders or hidden files for the Mac sandbox, or their names are too long. Allow one parent folder instead of each package"
+  die "could not prepare $X"
+}
 jail /bin/sh -c 'rm -f "$1" && cat > "$1"' sh $X/gradle/gradle.properties <<PROPS || die "could not write Gradle settings"
 android.builder.sdkDownload=false
 systemProp.https.proxyHost=127.0.0.1

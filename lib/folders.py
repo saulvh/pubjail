@@ -275,9 +275,12 @@ def rules(base,hidden,plan,flutter=None):
     folders=[]; out+=[f'(allow file-test-existence (literal {q(p)}))\n' for p in tools(flutter)]
     if os.path.exists(plan):
         with open(plan) as f: folders=json.load(f)
+    closed=[]
     for p,only,*_ in folders:
         if only: out+=[f'(allow file-test-existence (path-ancestors {q(p+"/"+n)}))\n(allow file-test-existence file-read* (literal {q(p+"/"+n)}))\n' for n in FILES]
-        else: out.append(f'(allow file-test-existence (path-ancestors {q(p)}))\n(allow file-test-existence file-read* process-exec (subpath {q(p)}))\n(deny file-write* file-link (with no-report) (subpath {q(p)}))\n(deny file-test-existence file-read* process-exec* (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git/"))\n(deny file-test-existence file-read-data file-read-xattr (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git$"))\n')
+        else: out.append(f'(allow file-test-existence (path-ancestors {q(p)}))\n(allow file-test-existence file-read* process-exec (subpath {q(p)}))\n'); closed.append(f'(deny file-write* file-link (with no-report) (subpath {q(p)}))\n(deny file-test-existence file-read* process-exec* (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git/"))\n(deny file-test-existence file-read-data file-read-xattr (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git$"))\n')
+    out+=closed
+    if any(not only and project.startswith(p+'/') for p,only,*_ in folders): out.append(f'(allow file-test-existence file-read* (regex #"^{exact(project)}/(.*/)?[.]git(/|$)"))\n')
     out+=[f'(deny file-test-existence file-read* process-exec* (with no-report) (subpath {q(os.path.join(project,n))}))\n' for n in names]
     if names:
         tops=[project]+[p for p,only,*_ in folders if not only]; old='(deny file-test-existence file-read-data file-read-xattr process-exec* (with no-report) '
