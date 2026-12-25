@@ -389,13 +389,15 @@ X
 O=$(hiding); check "hidden files can't be read by cloning their folder" "0 4" "$(print -r -- $O | grep -c '^saw_') $(print -r -- $O | grep -c '^refused \(path\|at\|open\|below\) 1$')"; check "a build can still clone files and its own folders" 2 $(print -r -- $O | grep -c '^cloned \(own\|file\) ')
 mkdir -p $T/private-tool; print 'int main(void) { return 0; }' | xcrun clang -x c - -o $T/private-tool/tool; cp $T/private-tool/tool $H/hidden-tool; cp $T/private-tool/tool $H/open-tool; print hidden-tool >> $H/.pubjailhide
 for D in build .dart_tool android/.gradle android/app/.cxx ios/Pods; do mkdir -p $H/packages/a/$D; print s > $H/packages/a/$D/old; done; print 'name: a' > $H/packages/a/pubspec.yaml; print s > $H/packages/a/open.txt
+for f in packages/a/build/old build/app/copied.env android/key.properties packages/a/open.txt; do /usr/bin/xattr -w pubjail.test x $H/$f; done
 cat > $T/sdk5/bin/flutter <<X
 #!/bin/sh
 for f in '$T/private-tool/tool' '$H/hidden-tool' '$H/open-tool'; do "\$f" 2>/dev/null && echo "started \${f##*/}"; done
 for d in build .dart_tool android/.gradle android/app/.cxx ios/Pods; do cat "$H/packages/a/\$d/old" >/dev/null 2>&1 && echo "saw_old \$d"; cat "packages/a/\$d/old" >/dev/null 2>&1 && echo "saw_copy \$d"; done; cat '$H/packages/a/open.txt' >/dev/null && echo saw_open
+for f in '$H/packages/a/build/old' '$H/build/app/copied.env' '$H/android/key.properties' '$H/packages/a/open.txt'; do /usr/bin/python3 -c 'import ctypes,os,sys; p=sys.argv[1]; ctypes.CDLL(None).getxattr(os.fsencode(p),b"pubjail.test",ctypes.create_string_buffer(9),9,0,0)>0 and print("attribute",os.path.basename(p))' "\$f"; done
 exit 0
 X
-O=$(hiding); check "a build can't start programs that it may not read" "started open-tool" "$(print -r -- $O | grep '^started')"; check "copies in the build folders of nested packages can't be read" "0 1" "$(print -r -- $O | grep -c '^saw_old\|^saw_copy') $(print -r -- $O | grep -c '^saw_open')"
+O=$(hiding); check "a build can't start programs that it may not read" "started open-tool" "$(print -r -- $O | grep '^started')"; check "nor can the attributes of hidden files and old copies" "attribute open.txt" "$(print -r -- $O | grep '^attribute')"; check "copies in the build folders of nested packages can't be read" "0 1" "$(print -r -- $O | grep -c '^saw_old\|^saw_copy') $(print -r -- $O | grep -c '^saw_open')"
 mkdir -p $T/home5/boxes/swap $T/keep; print x > $T/keep/file; for i in {1..40}; do mkdir -p $T/home5/boxes/swap/d$i; ln -s $T/keep $T/home5/boxes/swap/d$i/l; done
 /usr/bin/sandbox-exec -D TARGET=$T/home5/boxes/swap -f ${0:A:h:h}/lib/clean.sb /bin/rm -rf $T/keep/file $T/home5/boxes/swap 2>/dev/null
 check "clean can only delete its own folder" x "$(cat $T/keep/file 2>/dev/null)"; [[ -e $T/home5/boxes/swap ]]; check "clean deletes that folder" 1 $?

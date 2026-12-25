@@ -17,7 +17,7 @@
   (subpath "/private/etc") (literal "/private/var/db/xcode_select_link") (subpath "/private/var/db/timezone") (subpath "/private/var/db/DarwinDirectory") (subpath "/private/var/db/nsurlstoraged") (subpath "/private/var/db/mds") (subpath "/private/var/db/oah") (subpath "/private/var/select") (literal "/dev") (literal "/dev/null") (literal "/dev/zero") (literal "/dev/random") (literal "/dev/urandom") (literal "/dev/stdin") (literal "/dev/stdout") (literal "/dev/stderr") (subpath "/dev/fd") (literal "/dev/dtracehelper")
   (subpath "/Applications/Xcode.app") (subpath "/Applications/Android Studio.app")
   (literal "/Applications") (literal "/Users") (literal "/private") (literal "/private/var") (literal "/private/tmp") (literal "/private/var/run/resolv.conf"))
-(deny file-read-data process-exec* (with no-report) (subpath "/System/Volumes/Data") (subpath "/Library/Keychains") (subpath "/Library/Application Support") (subpath "/Library/Logs") (subpath "/opt/homebrew/var") (subpath "/opt/homebrew/etc") (subpath "/usr/local/var") (subpath "/usr/local/etc"))
+(deny file-read-data file-read-xattr process-exec* (with no-report) (subpath "/System/Volumes/Data") (subpath "/Library/Keychains") (subpath "/Library/Application Support") (subpath "/Library/Logs") (subpath "/opt/homebrew/var") (subpath "/opt/homebrew/etc") (subpath "/usr/local/var") (subpath "/usr/local/etc"))
 (allow file-read-data (regex #"^/usr/local/etc/(openssl(@[0-9.]+)?|ca-certificates)(/|$)"))
 (allow file-read-data (regex #"^/opt/homebrew/etc/openssl(@[0-9.]+)?(/|$)") (subpath "/opt/homebrew/etc/ca-certificates"))
 (allow file-read* (subpath (param "SDK")) (subpath (param "SHIM")) (subpath (param "DEV")))

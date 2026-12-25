@@ -272,9 +272,9 @@ def rules(base,hidden,plan):
         with open(plan) as f: folders=json.load(f)
     for p,only,*_ in folders:
         if only: out+=[f'(allow file-read* (literal {q(p+"/"+n)}))\n' for n in FILES]
-        else: out.append(f'(allow file-read* process-exec (subpath {q(p)}))\n(deny file-write* file-link (with no-report) (subpath {q(p)}))\n(deny file-read* process-exec* (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git/"))\n(deny file-read-data (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git$"))\n')
+        else: out.append(f'(allow file-read* process-exec (subpath {q(p)}))\n(deny file-write* file-link (with no-report) (subpath {q(p)}))\n(deny file-read* process-exec* (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git/"))\n(deny file-read-data file-read-xattr (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git$"))\n')
     out+=[f'(deny file-read* process-exec* (with no-report) (subpath {q(os.path.join(project,n))}))\n' for n in names]
-    if names: out+=[f'(deny file-read-data process-exec* (with no-report) (subpath {q(p)}))\n' for p in kept([project]+[p for p,only,*_ in folders if not only])]
+    if names: out+=[f'(deny file-read-data file-read-xattr process-exec* (with no-report) (subpath {q(p)}))\n' for p in kept([project]+[p for p,only,*_ in folders if not only])]
     print(''.join(out))
 mode,project,base,*rest=sys.argv[1:]
 if mode=='check': check(*rest)
