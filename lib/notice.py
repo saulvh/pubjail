@@ -1,4 +1,4 @@
-import fnmatch,json,os,re,stat,subprocess,sys,urllib.parse
+import fnmatch,functools,json,os,re,stat,subprocess,sys,urllib.parse
 project=sys.argv[1]; rules=sys.argv[2] if len(sys.argv)>2 else None
 SKIP={'.git','build','.dart_tool','Pods','.symlinks','node_modules','.gradle','ephemeral'}
 SECRET=('.env','.env.*','key.properties','*.jks','*.keystore','*.p12','*.p8','*.pem','*.mobileprovision','gha-creds-*.json','*service-account*.json','*service_account*.json','.netrc','.npmrc','id_rsa','id_ed25519')
@@ -60,7 +60,14 @@ def installed():
     return found
 patterns=[l.strip().strip('/') for l in lines(os.path.join(project,'.pubjailhide')) if l.strip() and not l.strip().startswith('#')]
 hidden=[]; secret=[]; plugins=set(); packages=installed(); missed=[]
-def hit(r,p): return any(fnmatch.fnmatchcase(r,w) or '/' not in w and fnmatch.fnmatchcase(os.path.basename(r),w) for w in {p,p.replace('**/','')})
+@functools.lru_cache(None)
+def ways(p):
+    found={p}
+    for _ in range(p.count('**/')):
+        found|={w[:m.start(1)]+w[m.end(1):] for w in found for m in re.finditer(r'(?:^|(?<=/))(\*\*/)',w)}
+        if len(found)>256: sys.exit(f'pubjail: {show([p])} in .pubjailhide has too many ** parts')
+    return tuple(found)
+def hit(r,p): return any(fnmatch.fnmatchcase(r,w) or '/' not in w and fnmatch.fnmatchcase(os.path.basename(r),w) for w in ways(p))
 for d,ds,fs in os.walk(project,onerror=lambda e:missed.append(e.filename)):
     rel=os.path.relpath(d,project); keep=[]; inside=bool(SKIP&set(rel.split('/')))
     if inside and not patterns: ds[:]=[]; continue
