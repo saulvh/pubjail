@@ -22,8 +22,8 @@ def exact(c,n):
         if not d: raise OSError('closed early')
         b+=d
     return b
-def hello(c):
-    raw=body=b''
+def hello(c,first=b''):
+    raw=first; body=first[5:]
     while len(body)<4 or len(body)<4+int.from_bytes(body[1:4],'big'):
         head=exact(c,5); size=int.from_bytes(head[3:5],'big')
         if head[0]!=22 or not 0<size<=16640 or len(body)>65536: raise ValueError('not TLS')
@@ -47,12 +47,11 @@ def pipe(a,b,host):
                 kind=a.recv(1,socket.MSG_PEEK)
                 if not kind: break
                 if kind not in (b'\x14',b'\x15',b'\x16',b'\x17'): raise OSError('not TLS')
-                size=int.from_bytes(a.recv(5,socket.MSG_PEEK|socket.MSG_WAITALL)[3:5],'big')
+                data=exact(a,5); size=int.from_bytes(data[3:5],'big'); data+=exact(a,size)
                 if kind==b'\x16' and size<4: raise OSError('split handshake')
-                if kind==b'\x16' and a.recv(7,socket.MSG_PEEK|socket.MSG_WAITALL)[5:]==b'\1\0':
-                    names,data=hello(a)
+                if kind==b'\x16' and data[5]==1 and data[6]<4:
+                    names,data=hello(a,data)
                     if names!=[host]: raise OSError('asked for another site')
-                else: data=exact(a,5+size)
                 b.sendall(data); r=[s for s in r if s is not a]
                 if not r: continue
             if not r: break

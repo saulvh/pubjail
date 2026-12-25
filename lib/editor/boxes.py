@@ -10,7 +10,7 @@ def gone(path):
     try: os.lstat(path); return False
     except FileNotFoundError: return True
     except OSError: return False
-def erase(path): return subprocess.run(['/usr/bin/sandbox-exec','-D','TARGET='+path,'-f',lib+'/clean.sb','/bin/sh','-c','for i in 1 2 3 4 5; do /bin/rm -rf "$1" 2>/dev/null; /bin/mkdir "$1" 2>/dev/null && exec /bin/rmdir "$1"; /bin/chmod -N "$1" 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /usr/bin/chflags -R nouchg,nouappnd "$1" 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /bin/chmod -R u+rwx "$1" 2>/dev/null; done; exit 1','sh',path],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0 and gone(path)
+def erase(path): return subprocess.run(['/usr/bin/sandbox-exec','-D','TARGET='+path,'-f',lib+'/clean.sb','/usr/bin/python3','-I',lib+'/erase.py',path],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0 and gone(path)
 def usable(path):
     try:
         if not stat.S_ISDIR(os.lstat(path).st_mode): return False

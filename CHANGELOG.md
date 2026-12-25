@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 (unreleased)
+## Unreleased
 
 **VS Code**
 
@@ -12,7 +12,38 @@
 
 - The warning about secret files also finds names such as `prod.env` and `.envrc`.
 
-## 0.7.0 (unreleased)
+## 0.8.0 (2026-12-24)
+
+**iPhone simulator**
+
+- `pubjail flutter run` works on an iPhone simulator, with hot reload and hot restart. pubjail makes a new simulator for each run, puts all of it in a sandbox, and deletes it afterwards. Your Mac shows no crash window for anything in it, your app included.
+
+**Also**
+
+- pubjail is now a beta. The newest round of attack tests found nothing serious, but no outside expert has reviewed it yet.
+- Lines from your app or packages that start with `pubjail:` now get a label in front, so they don't look like messages from pubjail.
+- `pubjail clean` now also works after pubjail was killed. Before, you had to delete a lock folder first.
+- Fixed: `pubjail clean` could say that it deleted a build folder that macOS had refused to delete, and a package could lock files so that they couldn't be deleted.
+- Fixed: iPhone apps with Swift macros, such as `@Observable` or the ones in RevenueCat, didn't build.
+- When packages can't be downloaded and the project uses packages from a folder outside it, pubjail now says that it can't build such projects yet.
+
+## 0.7.1 (2026-12-24)
+
+**Security fix for Macs.**
+
+- A program that a package started could keep running after you stopped a build with Ctrl-C, and `pubjail clean` didn't stop it either. It stayed inside the sandbox, without internet access, until the next build of that project or a restart. pubjail now finds and stops it. Linux was not affected.
+
+## 0.7.0 (2026-12-24)
+
+**Security fixes.** Upgrade before you use `flutter run` on an Android emulator again.
+
+- With `flutter run` on a Mac, an app on an Android emulator could control `adb` on your computer, and through it your other Android devices and some programs on your Mac. pubjail now closes every app on the emulator off from your computer before it starts yours, and removes yours when you quit, but keeps its data. If it can't, it doesn't start the app. Emulators with a "Google Play" image are refused.
+- The editor-plugin warning could miss a plugin that was written in an unusual way.
+- A file name made by a build could send control codes to your terminal on the next build.
+- After a long first message, a connection to an allowed site could name another site. pubjail now checks this in more cases.
+- On Linux, builds could reach sockets in folders inside `.git`.
+- A build can no longer start so many programs that pubjail can't clean up after it.
+- Copying a finished app now also refuses more files that editors, assistants and build tools load on their own.
 
 **Linux**
 
@@ -26,9 +57,11 @@
 **Also**
 
 - Fixed: a build could freeze and never finish on a Mac where macOS was slow to report what the sandbox refused. pubjail now turns those reports off. What is refused has not changed.
+- Messages that an app on an iPhone prints as it starts, or while the system writes, are no longer lost.
 - Packages that look for `cargo` before they choose a Rust version now find stable Rust.
 - On an iPhone, pubjail now chooses the port of the app's debug connection, and checks that a Dart app answers there.
 - Apple's signing tool now runs in its own strict sandbox: it can read only the app, your keychain and system files, and has no network.
+- Damaged notes from an earlier build no longer stop the next one.
 - An app id in a comment of your Gradle file no longer counts as yours.
 - The editor-plugin warning says when a file includes one from a package that is missing.
 

@@ -63,10 +63,10 @@ with open(copied,'w') as f: f.write(text.replace('target.load-script-from-symbol
 r=subprocess.run([xcrun('-f','python3'),'-I',copied,xcrun('lldb','-P'),'x','1',a,'Runner','quick'],cwd='/',capture_output=True,text=True)
 check('iPhone: the debugger stops when a safety setting is missing','safety setting' in r.stdout)
 m,s=pty.openpty(); out=io.StringIO()
-os.write(s,b'2026-12-23 17:59:16.555-0400 Runner[409:a1f] [UIFocus] system noise\n2026-12-23 17:59:16.555-0400 Runner[409:a1f] flutter: The Dart VM service is listening on http://[fd00::1]:1/secret=/\n2026-12-23 17:59:16.555-0400 Runner[409:a1f] flutter: hel\x1b]0;title\x07lo\x1b[2J\nsecond line\n2026-12-23 17:59:16.555-0400 Runner[409:a1f] [X] noise\n')
+os.write(s,b'2026-12-23 17:59:16.555-0400 Runner[409:a1f] [UIFocus] system noise\n2026-12-23 17:59:16.555-0400 Runner[409:a1f] flutter: The Dart VM service is listening on http://[fd00::1]:1/secret=/\n2026-12-23 17:59:16.555-0400 Runner[409:a1f] flutter: hel\xe2\x80\xae\x1b]0;title\x07lo\x1b[2J\nsecond line\n2026-12-23 17:59:16.555-0400 Runner[409:a1f] [X] noise\ without an end2026-12-23 17:59:16.555-0400 Runner[409:a1f] flutter: glued\n')
 threading.Timer(1,os.close,[s]).start()
 with contextlib.redirect_stdout(out): phone.Phone({}).drain(m)
-os.close(m); print(repr(out.getvalue())) if out.getvalue()!='flutter: hello\nsecond line\n' else None; check("iPhone: only the app's own messages are shown, without control codes",out.getvalue()=='flutter: hello\nsecond line\n')
+os.close(m); print(repr(out.getvalue())) if out.getvalue()!='flutter: hello\nflutter: second line\nflutter: glued\n' else None; check("iPhone: only the app's own messages are shown, without control codes",out.getvalue()=='flutter: hello\nflutter: second line\nflutter: glued\n')
 ANSWER='{"jsonrpc":"2.0","result":{"type":"Version","major":4,"minor":0},"id":""}'
 def fake(address,print_address,helper='sleep 60',other=0,answer=ANSWER):
     server=socket.socket(socket.AF_INET6)

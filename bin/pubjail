@@ -1,7 +1,7 @@
 #!/bin/zsh -f
 setopt no_unset pipe_fail
 
-VERSION=0.7.0
+VERSION=0.8.0
 ROOT=${0:A:h:h}
 if [[ ${GITHUB_ACTIONS:-} = true && -z ${PUBJAIL_FILTERED:-} ]]; then
   PUBJAIL_FILTERED=1 exec /usr/bin/python3 -I $ROOT/lib/screen.py whole /bin/zsh -f $ROOT/bin/pubjail "$@"
@@ -9,11 +9,11 @@ fi
 die() { print -u2 -r -- "pubjail: $1"; exit 1; }
 
 usage() {
-  print -r -- "pubjail: run flutter build inside the macOS sandbox (early experiment)
+  print -r -- "pubjail: run flutter build inside the macOS sandbox (beta: not reviewed by outside experts yet)
 
 Usage:
   pubjail flutter build <target> [options]   build the project in this folder
-  pubjail flutter run [-d <device>]          run on an Android device or an iPhone, with hot reload
+  pubjail flutter run [-d <device>]          run on an Android device, iPhone or simulator, with hot reload
                                              (also --flavor, -t, --dart-define, --dart-define-from-file)
   pubjail editor                             show how to run VS Code's Dart analysis in the sandbox
   pubjail doctor                             check what builds need
@@ -69,18 +69,25 @@ UT=$X/tmp; ST=$X/tmp; IPHONE=
 for_iphone() { IPHONE=1; ST=$(getconf DARWIN_USER_TEMP_DIR); ST=${ST%/}; ST=${ST:A}; UT=$ST/pubjail-${KEY[1,16]}; }
 [[ $COMMAND = build && ${3:-} = (ios|ipa|ios-framework) ]] && for_iphone
 
+began() { TZ=UTC LC_ALL=C /bin/ps -o lstart= -p $1 2>/dev/null; }
 if ! mkdir $STATE/lock 2>/dev/null; then
+  [[ -s $STATE/lock/pid ]] || sleep 1
   OLD=$(cat $STATE/lock/pid 2>/dev/null)
-  [[ -n $OLD ]] && kill -0 $OLD 2>/dev/null && die "another pubjail build is running (pid $OLD)"
-  die "a previous run was interrupted; delete $STATE/lock to continue"
+  [[ -n $OLD ]] && kill -0 $OLD 2>/dev/null && [[ ! -s $STATE/lock/began || "$(cat $STATE/lock/began)" = "$(began $OLD)" ]] && die "another pubjail build is running (pid $OLD)"
+  [[ $1 = clean ]] || die "a previous run was interrupted; run pubjail clean, then try again"
+  mv $STATE/lock $STATE/lock.$$ 2>/dev/null || die "another pubjail clean is running"
+  if [[ "$(cat $STATE/lock.$$/pid 2>/dev/null)" != $OLD ]]; then mv $STATE/lock.$$ $STATE/lock; die "another pubjail build is running"; fi
+  rm -rf "${STATE:?}/lock.$$"; mkdir $STATE/lock 2>/dev/null || die "another pubjail build is running"
 fi
-print $$ > $STATE/lock/pid
+began $$ > $STATE/lock/began; print $$ > $STATE/lock/pid
 
+clear_simulator() { [[ ! -f $STATE/simulator ]] || /usr/bin/python3 -I $ROOT/lib/run/simulator.py clear $STATE || die "an old simulator is still there"; }
 stop_leftovers() { /usr/bin/python3 -I $ROOT/lib/stop.py "$@"; }
-erase() { /usr/bin/sandbox-exec -D TARGET=$1 -f $ROOT/lib/clean.sb /bin/sh -c 'for i in 1 2 3 4 5 6 7 8 9 10; do /bin/rm -rf "$1" 2>/dev/null; /bin/mkdir "$1" 2>/dev/null && exec /bin/rmdir "$1"; /bin/chmod -N "$1" 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /usr/bin/chflags -R nouchg,nouappnd "$1" 2>/dev/null; /bin/chmod -RN "$1" 2>/dev/null; /bin/chmod -R u+rwx "$1" 2>/dev/null; done; exit 1' sh "${1:?}"; }
+erase() { /usr/bin/sandbox-exec -D TARGET=$1 -f $ROOT/lib/clean.sb /usr/bin/python3 -I $ROOT/lib/erase.py "${1:?}"; }
 
 if [[ $1 = clean ]]; then
   trap 'rm -rf "${STATE:?}/lock"' EXIT
+  clear_simulator
   TARGET=$X; [[ ${2:-} = --all ]] && TARGET=$BASE/boxes
   WHICH=$W; [[ ${2:-} = --all ]] && WHICH=--all
   EDITORS=$(/usr/bin/python3 -I $ROOT/lib/editor/boxes.py $BASE $WHICH); CODE=$?
@@ -88,11 +95,14 @@ if [[ $1 = clean ]]; then
   (( ! CODE )) || exit 1
   SHARED=$(getconf DARWIN_USER_TEMP_DIR); SHARED=${SHARED:A}
   [[ -L $TARGET ]] && die "$TARGET is a symlink; delete it"
-  if [[ ${2:-} = --all ]]; then stop_leftovers $BASE/boxes/*(N/); else stop_leftovers $X; fi || die "a leftover build process is still running"
-  for D in $BASE/boxes/*(N:t); do
-    [[ ${2:-} = --all || $D = ${KEY[1,16]} ]] || continue
-    erase "${SHARED:?}/pubjail-${D:?}" || print -u2 -r -- "pubjail: macOS did not let $SHARED/pubjail-$D be deleted completely"
+  if [[ ${2:-} = --all ]]; then stop_leftovers $BASE/boxes/*(DN); else stop_leftovers $X; fi || die "a leftover build process is still running"
+  LEFT=()
+  for D in ${(u)$(print -rl -- $BASE/boxes/*(N:t); cat $BASE/left.txt 2>/dev/null)}; do
+    [[ $D =~ '^[0-9a-f]{16}$' ]] || continue
+    [[ ${2:-} = --all || $D = ${KEY[1,16]} ]] || { grep -qx $D $BASE/left.txt 2>/dev/null && LEFT+=$D; continue; }
+    erase "${SHARED:?}/pubjail-${D:?}" || { LEFT+=$D; print -u2 -r -- "pubjail: macOS did not let $SHARED/pubjail-$D be deleted completely"; }
   done
+  if (( $#LEFT )); then print -rl -- $LEFT > $BASE/left.txt; else rm -f $BASE/left.txt; fi
   [[ ${2:-} = --all ]] && rm -rf "${BASE:?}/store" "${BASE:?}/flutter-copies" "${BASE:?}/packages" "${BASE:?}/hidden"
   if [[ -e $TARGET || -L $TARGET ]]; then
     erase $TARGET || die "could not delete $TARGET"
@@ -103,7 +113,7 @@ if [[ $1 = clean ]]; then
   exit 0
 fi
 
-PROXY_PID=; KEYS=none; LISTED=; APP_PORT=; WATCHED=
+OPENED=; PROXY_PID=; KEYS=none; LISTED=; APP_PORT=; WATCHED=
 [[ $COMMAND = run ]] && . $ROOT/lib/run/run.zsh
 start_listing() {
   /usr/bin/python3 -I $ROOT/lib/changes.py before $P $STATE/before.json || die "could not list the project files"
@@ -121,7 +131,7 @@ refused() {
 cleanup() {
   trap '' INT TERM HUP
   [[ $COMMAND = run ]] && run_cleanup
-  [[ -d $X ]] && stop_leftovers $X
+  [[ -n $OPENED ]] && stop_leftovers $X
   [[ -n $PROXY_PID ]] && kill $PROXY_PID 2>/dev/null
   [[ -n $LISTED ]] && list_changes
   [[ -n $WATCHED ]] && /usr/bin/python3 -I $ROOT/lib/services.py after $STATE/services.json >&2
@@ -132,6 +142,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 trap 'exit 141' PIPE
+clear_simulator
 
 [[ $COMMAND = run ]] && run_parse "$@"
 
@@ -152,7 +163,7 @@ if /usr/bin/grep -qsF "$BASE/boxes/" .dart_tool/package_config.json; then
 fi
 
 [[ -L $X ]] && die "$X is a symlink; delete it"
-mkdir -p $X
+OPENED=1; mkdir -p $X
 stop_leftovers $X || die "a leftover build process is still running"
 [[ -L $P ]] && die "$P is a symlink; delete it"
 [[ -L $X/flutter ]] && die "$X/flutter is a symlink; delete it"
@@ -210,7 +221,8 @@ E=(
 )
 CUT=(); [[ -n $IPHONE ]] || CUT=($PYTHON -I $ROOT/lib/cutoff.py)
 sandbox() {
-  SANDBOX=(/usr/bin/env -i "${E[@]}" "$@" $CUT /usr/bin/sandbox-exec -D W=$W -D X=$X -D SDK=$SDK -D SHIM=$ROOT/lib/shims -D DEV=$DEV -D UT=$UT -D ST=$ST -D RUN=$ROOT/lib/run -D JAVA=$STUDIO_JAVA ${IPHONE:+-D} ${IPHONE:+IPHONE=1} ${APP_PORT:+-D} ${APP_PORT:+APP=$APP_PORT} -D PROXY=$PORT -f $STATE/sandbox.sb)
+  local most=$(ulimit -u); [[ $most = <-> ]] || most=$(/usr/sbin/sysctl -n kern.maxprocperuid)
+  SANDBOX=(/bin/sh -c 'ulimit -u "$0" && exec "$@"' $((most>1000?most-300:most)) /usr/bin/env -i "${E[@]}" "$@" $CUT /usr/bin/sandbox-exec -D W=$W -D X=$X -D SDK=$SDK -D SHIM=$ROOT/lib/shims -D DEV=$DEV -D UT=$UT -D ST=$ST -D RUN=$ROOT/lib/run -D JAVA=$STUDIO_JAVA ${IPHONE:+-D} ${IPHONE:+IPHONE=1} ${APP_PORT:+-D} ${APP_PORT:+APP=$APP_PORT} -D PROXY=$PORT -f $STATE/sandbox.sb)
 }
 jail() { sandbox PATH=/usr/bin:/bin; ${SANDBOX[@]} "$@"; }
 fetch() {
@@ -253,12 +265,15 @@ if [[ -x $DART/bin/dart ]]; then
     stop_leftovers $X || die "a leftover process is still running"
   fi
   FETCHED=$BASE/packages/${KEY[1,16]}; mkdir -p ${FETCHED:h}
-  WANTED=$(print -r -- $FLUTTER; find $P -name build -prune -o -name .dart_tool -prune -o -name Pods -prune -o -name ephemeral -prune -o -name .symlinks -prune -o -type f -name 'pubspec*' -print0 | sort -z | xargs -0 /usr/bin/shasum -a 256) || die "could not read the package lists"
+  WANTED=$(print -r -- $FLUTTER; /usr/bin/python3 -I $ROOT/lib/wanted.py $P) || die "could not read the package lists"
   if [[ -n $PREPARE || ! -f $P/.dart_tool/package_config.json || ! -f $P/pubspec.lock || "$(cat $FETCHED 2>/dev/null)" != $WANTED ]]; then
     rm -f $FETCHED
     jail /bin/sh -c 'rm -rf "$1/pub/git" "$1/pub/_temp"' sh $X || die "could not clear old package downloads"
     stop_leftovers $X || die "a leftover process is still running"
-    fetch $DART/bin/dart --suppress-analytics pub get || die "could not download the packages"
+    fetch $DART/bin/dart --suppress-analytics pub get || {
+      /usr/bin/grep -qsE "(^|[[:space:]{,])path:[[:space:]]*[\"']?(\.\./|/)|^resolution:[[:space:]]*workspace" pubspec.yaml pubspec_overrides.yaml && print -u2 -r -- "pubjail: this project uses packages from a folder outside it, and pubjail copies only the project folder, so it can't build it yet"
+      die "could not download the packages"
+    }
     print -r -- $WANTED > $FETCHED
   fi
   jail /bin/sh -c 'touch pubspec.lock .dart_tool/package_config.json && cat > .dart_tool/version' < <(/usr/bin/python3 -I -c 'import json,sys; sys.stdout.write(json.load(open(sys.argv[1]))["frameworkVersion"])' $FLUTTER/bin/cache/flutter.version.json) || die "could not prepare the packages"

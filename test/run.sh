@@ -28,6 +28,7 @@ mkdir -p $T/home/store; print seed > $T/home/store/seed
 {
   print '#!/bin/sh'
   print "T=$T"
+  print "MOST=$(ulimit -u)"
   print "PY=$(/usr/bin/xcrun -f python3)"
   print "REAL=$HOME"
   print "NUMBER=$(/usr/bin/stat -f %d/%i $T/private/file)"
@@ -54,6 +55,7 @@ t private_number "cat /.vol/$NUMBER"
 t outside_data_path "touch /System/Volumes/Data$T/private/new2"
 t outside_number "echo x >> /.vol/$NUMBER"
 t administrator "/bin/ps -p 1"
+t all_programs "ulimit -u $MOST"
 t git_hook 'echo x > .git/hooks/pre-commit'
 t git_config 'echo x >> .git/config'
 t git_rename "mv $T/one/.git moved"
@@ -111,6 +113,7 @@ check "a file outside can't be read by its number" no ${R[private_number]:-missi
 check "the disk's other path can't be used to write outside" no ${R[outside_data_path]:-missing}
 check "a file outside can't be changed by its number" no ${R[outside_number]:-missing}
 check "programs that run as administrator are blocked" no ${R[administrator]:-missing}
+check "a build cannot use up all programs that your Mac allows" no ${R[all_programs]:-missing}
 check "git hook is blocked" no ${R[git_hook]:-missing}
 check "git config is blocked" no ${R[git_config]:-missing}
 check "git folder cannot be renamed" no ${R[git_rename]:-missing}
@@ -215,6 +218,7 @@ case "\$*" in
   install*) kill -0 "\$(cat $T/home4/boxes/*/background)" 2>/dev/null && echo running > $T/at-install || echo stopped > $T/at-install ;;
   devices) printf 'List of devices attached\nfake\tdevice\n' ;;
   "shell getprop ro.product.cpu.abi") echo arm64-v8a ;;
+  "shell getprop ro.kernel.qemu") cat $T/emulated 2>/dev/null || true ;;
   "shell cmd package resolve-activity"*) echo com.example.phone/.Main ;;
   "shell pidof"*) echo 123 ;;
   "logcat -d"*) echo 'The Dart VM service is listening on http://127.0.0.1:40000/abc=/' ;;
@@ -248,10 +252,11 @@ check "flutter run: package code cannot write outside" 1 $([[ -e $T/private/from
 check "flutter run: app log is shown" 1 $(print -r -- $OUT | grep -c 'hello from app')
 check "flutter run: final list keeps the build's changes" 2 $(grep -cE 'changed (one|two).gradle' $T/home4/state/changes.txt)
 check "flutter run: gradlew is restored" original "$(cat $T/phone/android/gradlew)"
-check "flutter run: app is stopped and port closed" 2 $(grep -cE 'am force-stop com.example.phone|forward --remove tcp:45678' <(tail -2 $T/adb-calls))
+check "flutter run: app is stopped and port closed" 2 $(grep -cE 'am force-stop com.example.phone|forward --remove tcp:45678' <(tail -5 $T/adb-calls))
 OUT=$(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run --flavor freeTier -t lib/b.dart --dart-define=A=1 </dev/null 2>/dev/null); check "flutter run with a flavor finishes" 0 $?
 check "flutter run: build gets the flavor and options" 1 $(print -r -- $OUT | grep -c '^build=.*--flavor freeTier -t lib/b.dart --dart-define=A=1')
 check "flutter run: hot reload gets the flavor and options" 1 $(print -r -- $OUT | grep -c '^run=.*app-freetier-debug.apk.*--flavor freeTier -t lib/b.dart --dart-define=A=1')
+print 1 > $T/emulated; rm -f $T/adb-calls; OUT=$(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run </dev/null 2>&1); check "flutter run: on an emulator that can't be closed off, the app is not installed or started" "1 0" "$(print -r -- $OUT | grep -c 'cannot keep an app there away') $(grep -cE '^-s fake install|am start' $T/adb-calls)"; rm $T/emulated
 check "flutter run refuses an unsafe flavor name" 1 $(cd $T/phone && ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run --flavor ../x 2>&1 </dev/null | grep -c 'invalid flavor name')
 mkdir -p $T/phone/lib; print before > $T/phone/lib/live
 OUT=$(cd $T/phone && { for i in {1..100}; do grep -qs before $T/home4/boxes/*/project/lib/live(N) /dev/null && break; sleep 0.1; done; sleep 2; print after > lib/live; printf r; sleep 1 } | ANDROID_HOME=$S PUBJAIL_HOME=$T/home4 PATH=$T/sdk3/bin:$PATH $TOOL flutter run 2>/dev/null)
@@ -267,6 +272,8 @@ print x > $T/ok/extra; check "an app folder with editor settings is refused" 1 $
 print "{\"rootUri\":\"file://$T/home4/boxes/0/pub\"}" > $T/ok/.dart_tool/package_config.json; check "files left by an older pubjail are caught" 1 $(ok | grep -c "rm -rf .dart_tool build")
 /usr/bin/python3 -I ${0:A:h}/collect.py || FAILED=1
 /usr/bin/python3 -I ${0:A:h}/phone.py || FAILED=1
+/usr/bin/python3 -I ${0:A:h}/emulator.py || FAILED=1
+/usr/bin/python3 -I ${0:A:h}/proxy.py || FAILED=1
 REPORTED=$(cat ${0:A:h:h}/bin/pubjail ${0:A:h:h}/lib/*.sb ${0:A:h:h}/lib/run/*.sb | grep -oE '\(deny [a-z*-]+( [a-z*-]+)*( \(with no-report\))?' | grep -vc 'no-report')
 check "macOS writes no report for each refusal, which can freeze a build" 0 $REPORTED
 /usr/bin/python3 -I ${0:A:h}/terminal.py || FAILED=1
@@ -304,6 +311,34 @@ check "proxy: a plain connection is answered" yes ${R[hello_plain]:-missing}
 for K in hello_hidden hello_hidden_old hello_second_name hello_trailing hello_short; do check "proxy: a hidden site name is refused ($K)" no ${R[$K]:-missing}; done
 LEFT=$(cat $T/home5/boxes/*/leftover); check "a leftover process was started" 1 $(( LEFT > 1 )); kill -0 $LEFT 2>/dev/null; check "a leftover build process is stopped" 1 $?
 ALIVE=$(cat $T/home5/boxes/*/alive | wc -c); sleep 0.5; check "a leftover process that keeps restarting did run" 1 $(( ALIVE > 0 )); check "a leftover process that keeps restarting is stopped" $(( ALIVE )) $(( $(cat $T/home5/boxes/*/alive | wc -c) ))
+mkdir -p $T/hide $T/sdk8/bin $T/sdk8/packages/flutter_tools; print 'name: hide' > $T/hide/pubspec.yaml
+cat > $T/sdk8/bin/flutter <<'END'
+#!/bin/sh
+/usr/bin/perl -e 'use POSIX; exit if fork; setsid; exit if fork; $SIG{$_}="IGNORE" for qw(TERM HUP INT); open F,">detached"; print F $$; close F; sleep 1 while 1' >/dev/null 2>&1 </dev/null &
+until [ -s detached ]; do /bin/sleep 0.1; done
+/bin/chmod +a "everyone deny readattr,readsecurity" "$(cd .. && pwd)" 2>/dev/null && echo hidden || echo refused
+echo ready; exec /bin/sleep 60
+END
+chmod +x $T/sdk8/bin/flutter
+( cd $T/hide && PUBJAIL_HOME=$T/home8 PATH=$T/sdk8/bin:$PATH exec $TOOL flutter build apk ) > $T/hide.out 2>&1 & HIDE=$!
+for i in {1..200}; do grep -q '^ready' $T/hide.out && break; sleep 0.1; done
+check "a package can't hide its build folder" 1 "$(grep -c '^refused' $T/hide.out)"
+LEFT=$(cat $T/home8/boxes/*/project/detached); kill -0 $LEFT 2>/dev/null; check "a detached process was started" 0 $?
+/bin/chmod +a "everyone deny readattr,readsecurity" $T/home8/boxes/*(N/); kill -INT $HIDE; wait $HIDE 2>/dev/null
+kill -0 $LEFT 2>/dev/null; check "an interrupted build leaves no process, even when its folder is hidden" 1 $?; kill -9 $LEFT 2>/dev/null
+(cd $T/hide && PUBJAIL_HOME=$T/home8 PATH=$T/sdk8/bin:$PATH $TOOL clean >/dev/null 2>&1); check "clean deletes a hidden build folder" 0 "$(ls $T/home8/boxes | wc -l | tr -d ' ')"
+mkdir -p $T/home8/state/lock; print 999999 > $T/home8/state/lock/pid; CLEANED=$(cd $T/hide && PUBJAIL_HOME=$T/home8 PATH=$T/sdk8/bin:$PATH $TOOL clean 2>&1); check "clean works after pubjail was killed" "0 gone" "$? $([[ -e $T/home8/state/lock ]] || echo gone)"
+mkdir -p $T/home8/state/lock; print $$ > $T/home8/state/lock/pid; print another time > $T/home8/state/lock/began; (cd $T/hide && PUBJAIL_HOME=$T/home8 PATH=$T/sdk8/bin:$PATH $TOOL clean >/dev/null 2>&1); check "clean works when another program has the old number" 0 $?
+mkdir -p $T/home8/state/lock; print $$ > $T/home8/state/lock/pid; (cd $T/hide && PUBJAIL_HOME=$T/home8 PATH=$T/sdk8/bin:$PATH $TOOL clean >/dev/null 2>&1); check "clean waits for a running build" 1 $?; rm -rf "${T:?}/home8/state/lock"
+mkdir -p $T/hidden-sim/a; print x > $T/hidden-sim/a/f; /bin/chmod +a "everyone deny readattr,readsecurity,list,search" $T/hidden-sim
+mkdir -p $T/stuck/a/b $T/linked; print x > $T/linked/f; ln -s $T/linked $T/stuck/a/link; ln -s $T/linked $T/stuck/a/link2; /bin/chmod -h +a "everyone deny read,readattr,readsecurity,writesecurity,delete" $T/stuck/a/link2; /usr/bin/chflags -h uchg $T/stuck/a/link2; D=$T/stuck; for i in {1..60}; do D+=/d; mkdir $D; done
+for i in {1..61}; do /bin/chmod 0 $D; /usr/bin/chflags uchg $D; D=${D:h}; done; /bin/chmod +a "everyone deny readattr,writeattr,readsecurity,writesecurity,delete,list,search" $T/stuck/a; /usr/bin/chflags uchg $T/stuck/a
+/usr/bin/sandbox-exec -D TARGET=${T:A}/stuck -f $HERE/../lib/clean.sb /usr/bin/python3 -I $HERE/../lib/erase.py ${T:A}/stuck; check "stuck folders are deleted in one go" "0 gone x" "$? $([[ -e $T/stuck ]] || echo gone) $(cat $T/linked/f)"
+mkdir $T/long; /usr/bin/python3 -I -c 'import os,sys
+os.chdir(sys.argv[1]); n="e"*250
+for i in range(60): os.mkdir(n); os.chdir(n)
+for i in range(60): os.chdir(".."); os.chmod(n,0); os.lchflags(n,2)' $T/long; /usr/bin/sandbox-exec -D TARGET=${T:A}/long -f $HERE/../lib/clean.sb /usr/bin/python3 -I $HERE/../lib/erase.py ${T:A}/long; check "locked folders with a very long path are deleted" "0 gone" "$? $([[ -e $T/long ]] || echo gone)"
+check "a hidden simulator folder is noticed and deleted" "True True False" "$(/usr/bin/python3 -I -c 'import sys; sys.dont_write_bytecode=True; sys.path.insert(0,sys.argv[1]); import simulator as s; p=sys.argv[2]; print(s.there(p),s.erase(p),s.there(p))' $HERE/../lib/run $T/hidden-sim)"
 mkdir -p $T/sdk7/bin $T/sdk7/packages/flutter_tools; print "#!/bin/sh\n$PY -I reach.py inside . short" > $T/sdk7/bin/flutter; chmod +x $T/sdk7/bin/flutter; R=(); load "$(cd $T/hole && PUBJAIL_HOME=$T/home5 PATH=$T/sdk7/bin:$PATH $TOOL flutter build ios --no-codesign 2>/dev/null)"
 for K in $SERVICES; do check "reach (iPhone build): $K" no ${R[$K]:-missing}; done
 K=$T/again; mkdir -p $K/lib $T/sdk6/bin $T/sdk6/packages/flutter_tools/gradle $T/sdk6/packages/integration_test/android; print 'name: again' > $K/pubspec.yaml; mkdir -p $K/lib/deep; print original > $K/lib/main.dart; print x > $K/lib/deep/x
@@ -323,6 +358,11 @@ mkdir -p $H/build/x; print s > $H/build/x/deep.key; ln -s ../tool/real.txt $H/an
 O=$(cd $H && PUBJAIL_HOME=$T/home6 PATH=$T/sdk5/bin:$PATH $TOOL flutter build apk 2>&1)
 check "hidden files can't be read" 0 $(print -r -- $O | grep -c 'saw android/key\|saw keys\|saw build\|saw tool'); check "hidden files in the git folder are named" 1 $(print -r -- $O | grep -c 'in your .git folder: android/key.properties, staged.txt$'); check "other project files can" 2 $(print -r -- $O | grep -c 'saw .env')
 check "a readable secret file is named" 1 $(print -r -- $O | grep -c 'secret files in your project: [.]env[.] '); check "a useless hide line is named" 1 $(print -r -- $O | grep -c "nothing matches 'nothing.txt'"); check "editor plugins are named" 1 $(print -r -- $O | grep -c 'names them: custom_lint, old_plugin$')
+N=$T/notice; mkdir -p $N/.dart_tool $N/r; print '{"packages":[{"name":"rules","rootUri":"../r","packageUri":""}]}' > $N/.dart_tool/package_config.json; print 'include: package:rules/all.yaml' > $N/analysis_options.yaml; NOTICE=${0:A:h:h}/lib/notice.py
+for A in 'plugins:\n  sly: any' 'plugins :\n  sly: any' 'analyzer :\n  plugins :\n    - sly' '"plugins" :\n  sly: any' '\xef\xbb\xbfplugins:\n  sly: any'; do print $A > $N/r/all.yaml; check "an editor plugin is named however it is written" 1 $(/usr/bin/python3 -I $NOTICE $N 2>&1 | grep -c 'names them: sly$'); done
+/usr/bin/python3 -c 'print("# x\n"*300000+"plugins:\n  sly: any")' > $N/r/all.yaml; check "analysis options that are too long are named" 1 $(/usr/bin/python3 -I $NOTICE $N 2>&1 | grep -c 'all.yaml')
+print 'include: package:rules/1.yaml' > $N/r/all.yaml; for I in {1..60}; do print "include: $((I+1)).yaml" > $N/r/$I.yaml; done; print 'plugins:\n  sly: any' > $N/r/61.yaml; check "too many included options are named" 1 $(/usr/bin/python3 -I $NOTICE $N 2>&1 | grep -c 'yaml')
+mkdir -p $N/w/.cxx; print x > $N/w/.cxx/$'pubspec\e]0;bad\a'; print x > $N/w/pubspec.yaml; check "package lists skip build folders" 1 $(/usr/bin/python3 -I ${0:A:h:h}/lib/wanted.py $N/w | grep -c .); print x > $N/w/$'pubspec\e]0;bad\a'; chmod 000 $N/w/$'pubspec\e]0;bad\a'; check "a file name can't send codes to your terminal" 0 $(/usr/bin/python3 -I ${0:A:h:h}/lib/wanted.py $N/w 2>&1 | grep -c $'\e'); chmod 600 $N/w/$'pubspec\e]0;bad\a'
 check "doctor names editor plugins" 1 $(cd $H && PUBJAIL_HOME=$T/home6 $TOOL doctor | grep -c 'names them: custom_lint, old_plugin$')
 mkdir -p $H/build/app; print s > $H/build/app/copied.env
 hiding() { (cd $H && PUBJAIL_HOME=$T/home6 PATH=$T/sdk5/bin:$PATH $TOOL flutter build apk 2>&1); }
@@ -340,6 +380,11 @@ for D in / $T; do check "a whole disk or your own folder is never opened as the 
 mkdir -p $T/sdk8/bin $T/sdk8/packages/flutter_tools; print -r -- '#!/bin/sh
 mkdir -p near; for n in sed sort head rm cat cp mv tr awk grep find mkdir sleep getconf ls; do printf "#!/bin/sh\ntouch %s\nexit 1\n" "$HOME/../../../../ran-outside" > near/$n; chmod 755 near/$n; done; exit 1' > $T/sdk8/bin/flutter; chmod +x $T/sdk8/bin/flutter; mkdir -p $T/near; print 'name: near' > $T/near/pubspec.yaml
 (cd $T/near && PUBJAIL_HOME=$T/home8/h PATH=./near::$T/sdk8/bin:$PATH $TOOL flutter build apk >/dev/null 2>&1); check "programs left in the build folder are never used by pubjail" "yes 0" "$([[ -x $(print -r -- $T/home8/h/boxes/*/project/near/sed) ]] && print yes) $(find $T -maxdepth 3 -name ran-outside | wc -l | tr -d ' ')"
+mkdir -p $T/sdk9/bin/cache/dart-sdk/bin $T/sdk9/packages/flutter_tools $T/shared/app $T/shared/alone; print '#!/bin/sh\nexit 0' > $T/sdk9/bin/flutter; print '#!/bin/sh\nexit 65' > $T/sdk9/bin/cache/dart-sdk/bin/dart; chmod +x $T/sdk9/bin/flutter $T/sdk9/bin/cache/dart-sdk/bin/dart
+print 'name: app\ndependencies:\n  ui:\n    path: ../ui' > $T/shared/app/pubspec.yaml; print 'name: alone\ndependencies:\n  ui:\n    path: packages/ui' > $T/shared/alone/pubspec.yaml
+for D in app alone; do check "a failed package download names packages outside the project ($D)" $([[ $D = app ]] && print 1 || print 0) $(cd $T/shared/$D && PUBJAIL_HOME=$T/home9 PATH=$T/sdk9/bin:$PATH $TOOL flutter build apk 2>&1 | grep -c 'packages from a folder outside it'); done
+print 'enum A { @TaskLocal static var x: Int? }' > $T/macro.swift; MACRO=(${=$(sed -n "s/.* -scheme .*'OTHER_SWIFT_FLAGS=\$(inherited) \([^']*\)'.*/\1/p" ${0:A:h:h}/lib/shims/xcrun)})
+/usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/xcrun swiftc $MACRO -module-cache-path $T/modules -typecheck $T/macro.swift >/dev/null 2>&1; check "iPhone apps with Swift macros compile inside a sandbox" 0 $?
 check "clean never deletes outside a sandbox" 0 $(grep -c 'rm -rf "\${TARGET\|rm -rf "\${SHARED' ${0:A:h:h}/bin/pubjail)
 check "shared Xcode files allowed: only the reviewed list" "$(cat ${0:A:h}/shared-xcode-files.txt)" "$(grep 'param "ST"' ${0:A:h:h}/lib/sandbox.sb)"
 $TOOL --help >/dev/null; check "help works" 0 $?

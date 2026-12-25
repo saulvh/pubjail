@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="pubjail: flutter build, with package code locked in. Early experiment." width="100%">
+  <img src="assets/banner.svg" alt="pubjail: flutter build, with package code locked in. Beta." width="100%">
 </p>
 
 <p align="center"><b>A Flutter plugin can run code on your computer while you build. pubjail runs that build inside a sandbox, on Mac and on Linux.</b></p>
 
 > [!WARNING]
-> **Early experiment. Do not rely on it yet.** It narrows what a bad package can reach. It does not make one safe. Read the [known limits](#known-limits) first.
+> **Beta: not reviewed by outside experts yet.** Don't make it your only protection. It narrows what a bad package can reach. It does not make one safe. Read the [known limits](#known-limits) first.
 
 [Quick start](#quick-start) · [What changes](#what-changes) · [Hide secret files](#hide-your-secret-files) · [Linux](#linux) · [Fix a failed build](#when-a-build-fails) · [What has been tested](#what-has-been-tested) · [Known limits](#known-limits)
 
@@ -79,12 +79,13 @@ $ pubjail flutter build apk
 
 ## Daily use with `flutter run`
 
-`pubjail flutter run` builds the app inside the sandbox, installs it on an Android device or a real iPhone, and keeps hot reload (`r`) and hot restart (`R`) working. Hot reload stays inside the sandbox too, because Flutter runs packages' build hooks on your Mac when you reload.
+`pubjail flutter run` builds the app inside the sandbox, installs it on an Android device, an iPhone or an iPhone simulator, and keeps hot reload (`r`) and hot restart (`R`) working. Hot reload stays inside the sandbox too, because Flutter runs packages' build hooks on your Mac when you reload.
 
 - **iPhone, over Wi-Fi too:** the app is built unsigned inside the sandbox. pubjail then checks, signs, installs and starts it from outside, so package code can't use your signing keys. The signing tool itself can write only to the app. It only installs an app whose id is in your Xcode project, so a bad package can't replace another of your apps. On Android, pubjail warns you when it doesn't find the app's id in your Gradle file.
 - **Before the first iPhone run,** run the app once from Xcode, so that Xcode makes a signing profile for it. Features that need extra permissions from Apple, such as push notifications, and app extensions are left out of the test app.
 - **iPhone speed:** without the system files that Xcode saves for your iPhone's iOS version, the app runs slower than usual. pubjail tells you when they are missing.
-- **No iPhone simulator.** An app there can read and change files on your Mac, so running it would undo the sandbox.
+- **iPhone simulator:** when no phone is connected, or with `-d simulator` or a name such as `-d "iPhone 18 Pro"`, pubjail makes a new simulator, puts all of it in a sandbox, runs your app there and deletes it when you quit. A normal simulator can read and change files on your Mac; this one can't.
+- **What the simulator can't do:** the app can use the internet over TCP, but not over UDP, which some calls and games use. It can't reach servers on your own Mac, such as `localhost`, or addresses that only have IPv6. It can see the hardware addresses of your Mac's network. It can still change some of your Mac's power settings, such as when the display sleeps, and talk to the Mac programs that draw its graphics and look up addresses. It can also read and change shared memory of other running simulators if it guesses the name. Sound, the microphone and the clipboard shared with your Mac are off. When your app crashes, your Mac shows no crash window and saves no report. If a line from your app or a package starts with `pubjail:`, pubjail puts `build:` or `flutter:` before it. A long line that wraps in your window can still look like one. If your Mac shuts down or pubjail is killed while the simulator runs, run `pubjail clean` before you open the simulator yourself: without pubjail, nothing locks it. The app starts without saved data on every run, and app extensions are untested.
 - **Flavors work:** `pubjail flutter run --flavor paid -t lib/main_paid.dart`. `--dart-define` and `--dart-define-from-file` work too.
 - **Debug builds only.** DevTools and other options are not supported yet.
 - **Your editor can stay open.** Edits reach the app when you hot reload, and builds can't change the files your editor reads.
@@ -211,7 +212,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: saulvh/pubjail@v0.6.0
+      - uses: saulvh/pubjail@v0.8.0
       # Install Flutter here, the way you do now.
       - run: pubjail flutter build appbundle
       - name: Sign
@@ -284,7 +285,7 @@ The proxy's log of the last run is `~/.pubjail/state/proxy.log`.
 | Command | What it does |
 |---|---|
 | `pubjail flutter build <target> [options]` | builds the project in this folder |
-| `pubjail flutter run [-d <device>]` | runs it on an Android device or an iPhone, with hot reload |
+| `pubjail flutter run [-d <device>]` | runs it on an Android device, an iPhone or an iPhone simulator, with hot reload |
 | `pubjail doctor` | checks what builds need and says how to fix what is missing |
 | `pubjail editor` | shows how to protect VS Code |
 | `pubjail clean` | deletes this project's build and editor folders |
@@ -313,12 +314,13 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **Saber on Android** needs libraries from `jitpack.io` and from a site without HTTPS. pubjail doesn't allow either.
 - **Minimum iOS version:** Xcode 27.3 needs iOS 15 or later, so it was raised in most of the new apps and in some libraries of Wonderous and Zulip.
 - **Time:** in a test with new Android apps, the first build took 208 s before downloads were shared, and 108 s once another project had fetched the same files. Repeat builds of a small app took 16 s for Android and 25 s for iPhone, on the Mac in the table.
-- **`pubjail flutter run`** was tested on one Android emulator with new apps. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
+- **`pubjail flutter run`** was tested on one Android emulator with new apps. On it, the app couldn't reach a dummy server on the Mac or `adb`; without the block, it could. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
 - **`pubjail flutter run` on an iPhone** was tested on one iPhone 15 Pro with iOS 27.2.1, over Wi-Fi, with one new app. Install, logs, an edit with hot reload, hot restart and quit worked. The start took about 80 s.
 - **VS Code:** a test drove real windows of VS Code 1.145.2 with the Dart extension 3.150.0 and Flutter 3.44.0, on one small dummy app. Problems, completion, hover, go to definition, rename, a quick fix, a refactoring, organize imports and format on save worked. The first four also worked after a window reload or with two windows open. A dummy plugin tried 12 ways to read, write, run or connect outside the sandbox. All were refused, and all worked without pubjail. Closing the windows stopped everything, including a program that the plugin had left running. To repeat it, see `test/editor/window.py`. In another window, a hostile program took the place of the analysis server. It couldn't load a picture from hover text, read other settings or change another open file without asking. All three worked without pubjail. Other features, such as the call hierarchy, were only tested with made-up messages. No published plugin was tested.
-- **GitHub Actions:** on every push, the action builds an app with planted code that looks for a dummy key, on Ubuntu (Android) and Mac (Android and iPhone). The signing example above is tested on Ubuntu.
-- **Linux:** GitHub's Ubuntu 24.04 machines run 101 checks and build a new Flutter 3.44.0 app on every push. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
-- **`make test`** on a Mac runs 364 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
+- **GitHub Actions:** before every release, the action builds an app with planted code that looks for a dummy key, on Ubuntu (Android) and Mac (Android and iPhone). The signing example above is tested on Ubuntu.
+- **Linux:** GitHub's Ubuntu 24.04 machines run 122 checks and build a new Flutter 3.44.0 app before every release. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
+- **The iPhone simulator** was tested with Xcode 27.3 and iOS 27.0: one new app with an edit, hot reload, hot restart and quit, and one app with seven common plugins. `make simulator` tries 38 ways out of the simulator with harmless files. It first checks that 34 of them work without the sandbox; the other four only exist inside a simulator.
+- **`make test`** on a Mac runs 452 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
 
@@ -332,7 +334,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - During Android builds, receive local network messages (UDP) meant for another program on your Mac that uses the same port.
 - Stay in the build folder's caches after you remove it from your project. Run `pubjail clean` when you remove a package you don't trust.
 - During iPhone builds, open or change other programs' temporary files that match those Xcode naming patterns. If a normal Xcode build runs at the same time, that includes its temporary scripts, so don't run both at once.
-- With `flutter run`, the app itself runs on your phone or emulator, outside pubjail. In an emulator it can reach services running on your Mac.
+- With `flutter run`, the app itself runs on your phone or emulator, outside pubjail. On an emulator, pubjail blocks every app from reaching your computer, also through `10.0.2.2` and your computer's own network addresses, until the emulator restarts. When you quit, it removes your app there and keeps its data for the next `pubjail flutter run`. If the emulator restarts while your app is running, the block is gone and your app is still there: delete it, or run it with pubjail again. Emulators with a "Google Play" image are refused, so use one with a "Google APIs" image. Ports that you open with `adb reverse` can be used by the app.
 - During `flutter run`, package code is connected to your app on the phone, and that app has its own network. A bad package can use it to send your project files to any server.
 - With `flutter run` on an iPhone, Apple's tools for signing, installing and debugging read the built app outside the sandbox. The signing tool has a strict sandbox of its own, the other two don't yet. The debugger may also open other files on your Mac that the app names. A bad app that attacks a flaw in those tools could get out.
 - In a [protected VS Code](#protect-vs-code-mac-only), fill your disk, or use up memory and processor time until you close the window. pubjail sets no limit on these. `pubjail clean` frees the disk space.
@@ -352,7 +354,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - Builds started by pubjail 0.1.0 wrote into your project. pubjail stops once and tells you what to delete if it finds those files.
 - A file stays in the shared downloads (up to 10 GB) even if its site later removes it. `pubjail clean --all` empties them. A build can also tell from the speed of a download whether another project already fetched it.
 - The XCSSET test copies the steps above, not the whole malware. Its password theft and other parts were not tested.
-- Six rounds of attack tests were run, and every one found something serious, so other ways out may exist. No outside expert has reviewed the rules yet. Use the newest version: a bad package could get out of 0.1.0 and 0.2.0 completely, and out of 0.4.0 during `flutter run` on an iPhone. In 0.4.1 and 0.5.0, an app started on an iPhone could still make pubjail damage other programs on your Mac.
+- Many rounds of attack tests were run, and most of them found something serious. Those problems are fixed, and the newest round found nothing serious, but other ways out may exist. The rounds were run by AI agents. No outside expert has reviewed the rules yet. Use the newest version: a bad package could get out of 0.1.0 and 0.2.0 completely, and out of 0.4.0 during `flutter run` on an iPhone. In 0.4.1 and 0.5.0, an app started on an iPhone could still make pubjail damage other programs on your Mac. Before 0.7.0, an app that `flutter run` started on an Android emulator could control `adb` on your Mac, and through it some of your Mac's programs.
 - Xcode 26 and older don't work for iPhone builds. They ask a simulator service that pubjail blocks.
 - A new Xcode version may use new temporary file names, which would make iPhone builds fail until the rules are updated.
 - Signing for the App Store, a physical Android phone and Intel Macs are untested. On an iPhone, flavors and apps with extensions are untested, and so is the faster start with Xcode's saved system files.

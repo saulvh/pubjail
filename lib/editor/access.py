@@ -117,7 +117,7 @@ class Access:
         path=d+'/.pubjailhide'
         if gone(path): return []
         try:
-            with open(path,encoding='utf-8',errors='replace') as f: text=f.read((1<<20)+1)
+            with open(path,encoding='utf-8-sig',errors='replace') as f: text=f.read((1<<20)+1)
         except OSError: text=None
         if text is None or len(text)>1<<20: self.unclear=self.unclear or path; return []
         return [p for l in text.splitlines() if not l.strip().startswith('#') and (p:=l.strip().strip('/'))]

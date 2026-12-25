@@ -1,6 +1,6 @@
 name: linux
 on:
-  push:
+  workflow_dispatch:
   pull_request:
 permissions:
   contents: read
@@ -50,6 +50,7 @@ jobs:
           flutter create --platforms=android "$HOME/app"
           timeout 300 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
       - run: cd "$HOME/app" && /usr/bin/python3 -I "$GITHUB_WORKSPACE/test/github/drive.py" pubjail flutter run
+      - run: test/emulator.sh "$ANDROID_HOME/platform-tools/adb" emulator-5554 com.example.app
       - run: |
           cd "$HOME/app" && flutter pub add rhttp && pubjail flutter build apk --debug --target-platform android-x64
           unzip -l build/app/outputs/flutter-apk/app-debug.apk | grep librhttp.so

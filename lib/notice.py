@@ -9,16 +9,20 @@ def show(names):
     return ', '.join(names[:5])+(f' and {len(names)-5} more' if len(names)>5 else '')
 unclear=set()
 def options(path,packages,seen):
-    if path in seen or len(seen)>50: return set()
-    seen.add(path); found=set(); keys=[]
+    if path in seen: return set()
+    seen.add(path); found=set(); keys=[]; name=os.path.basename(path) if path.startswith(project+'/') else path
+    try: large=os.path.getsize(path)>1<<20
+    except OSError: large=False
+    if large or len(seen)>50: unclear.add(name)
+    if len(seen)>50: return set()
     for raw in lines(path):
         text=re.sub(r'(^|\s)#.*','',raw).rstrip()
         if not text.strip(): continue
         depth=len(text)-len(text.lstrip()); text=text.strip()
-        if re.match(r'[{?&*!%]|<<|---\s*\S|"[^"]*\\',text) or re.match(r'''["']?(analyzer|plugins|include)["']?\s*:\s*([&*!|>]|\{.*[\\{]|\{[^}]*$)|["']?analyzer["']?\s*:\s*\S''',text): unclear.add(os.path.basename(path) if path.startswith(project+'/') else path)
+        if re.match(r'[{?&*!%]|<<|---\s*\S|"[^"]*\\',text) or re.match(r'''["']?(analyzer|plugins|include)["']?\s*:\s*([&*!|>]|\{.*[\\{]|\{[^}]*$)|["']?analyzer["']?\s*:\s*\S''',text): unclear.add(name)
         while keys and (keys[-1][0]>depth or keys[-1][0]==depth and not text.startswith('- ')): keys.pop()
         where=[k for _,k in keys]; item=text[2:].strip() if text.startswith('- ') else None
-        key,_,value=text.partition(':'); key=key.strip('\'"'); value=value.strip()
+        key,_,value=text.partition(':'); key=key.strip().strip('\'"').strip(); value=value.strip()
         if item is not None:
             if where==['analyzer','plugins']: found.add(item.partition(':')[0].strip('\'" '))
             if where==['include']: found|=include(item,path,packages,seen)

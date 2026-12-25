@@ -17,7 +17,7 @@ case " $* " in
     done ;;
   *" -showBuildSettings "*) exec /usr/bin/xcrun "$@" -packageCachePath "$PUBJAIL_BOX/spm-cache" -IDEPackageSupportDisableManifestSandbox=1 -IDEPackageSupportDisablePluginExecutionSandbox=1 -IDEPackageSupportDisablePackageSandbox=1 ;;
   *" -version "*) exec /usr/bin/xcrun "$@" ;;
-  *" xcodebuild "*" -scheme "*) exec /usr/bin/xcrun "$@" -derivedDataPath "$PUBJAIL_BOX/dd" DISABLE_XCFRAMEWORK_SIGNATURE_VALIDATION=YES -packageCachePath "$PUBJAIL_BOX/spm-cache" -IDEPackageSupportDisableManifestSandbox=1 -IDEPackageSupportDisablePluginExecutionSandbox=1 -IDEPackageSupportDisablePackageSandbox=1 ;;
+  *" xcodebuild "*" -scheme "*) exec /usr/bin/xcrun "$@" -derivedDataPath "$PUBJAIL_BOX/dd" DISABLE_XCFRAMEWORK_SIGNATURE_VALIDATION=YES 'OTHER_SWIFT_FLAGS=$(inherited) -disable-sandbox' -packageCachePath "$PUBJAIL_BOX/spm-cache" -IDEPackageSupportDisableManifestSandbox=1 -IDEPackageSupportDisablePluginExecutionSandbox=1 -IDEPackageSupportDisablePackageSandbox=1 ;;
   *" xcodebuild "*) exec /usr/bin/xcrun "$@" -packageCachePath "$PUBJAIL_BOX/spm-cache" -IDEPackageSupportDisableManifestSandbox=1 -IDEPackageSupportDisablePluginExecutionSandbox=1 -IDEPackageSupportDisablePackageSandbox=1 ;;
 esac
 exec /usr/bin/xcrun "$@"

@@ -34,7 +34,7 @@ def sync(reset):
     try:
         with open(os.open(state,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)) as f: old=json.load(f) if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else {}
         if not isinstance(old,dict) or not all(isinstance(v,list) and len(v)==2 for v in old.values()): old={}
-    except (OSError,ValueError): old={}
+    except (OSError,ValueError,RecursionError): old={}
     new={}; folders=set(); filecmp.clear_cache()
     def fail(e): raise e
     folder(copy)

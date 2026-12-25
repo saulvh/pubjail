@@ -5,7 +5,7 @@ def like(name,patterns): return any(fnmatch.fnmatchcase(name.lower(),p) for p in
 def secret(name): return like(name,SECRET) and not like(name,SAMPLE)
 def lines(p):
     try:
-        with open(p,encoding='utf-8',errors='replace') as f: return f.read(1<<20).splitlines()
+        with open(p,encoding='utf-8-sig',errors='replace') as f: return f.read(1<<20).splitlines()
     except OSError: return []
 def patterns(project): return [l.strip().strip('/') for l in lines(os.path.join(project,'.pubjailhide')) if l.strip() and not l.strip().startswith('#')]
 def matches(rel,p): return fnmatch.fnmatchcase(rel,p) or '/' not in p and fnmatch.fnmatchcase(os.path.basename(rel),p)

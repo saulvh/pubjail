@@ -1,14 +1,20 @@
 name: test
 on:
-  push:
+  workflow_dispatch:
   pull_request:
 permissions:
   contents: read
 jobs:
   test:
     runs-on: macos-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - run: make test
       - run: make example
+  simulator:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: make simulator

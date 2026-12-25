@@ -1,5 +1,5 @@
 ADB=$SDK/platform-tools/adb
-DEVICE=; APP_ID=; HOST_PORT=; LOG_PID=; TTY=; FLAVOR=; OPTIONS=()
+DEVICE=; SIMULATOR=; APP_ID=; APP_ON=; HOST_PORT=; LOG_PID=; TTY=; FLAVOR=; OPTIONS=()
 
 run_parse() {
   shift 2
@@ -16,13 +16,13 @@ run_parse() {
     esac
   done
   [[ -z $FLAVOR || $FLAVOR =~ '^[A-Za-z][A-Za-z0-9_]*$' ]] || die "invalid flavor name"
-  [[ -d android || -d ios ]] || die "flutter run supports Android and iPhone, and this project has neither an android nor an ios folder"
+  [[ -d android || -d ios ]] || die "flutter run supports Android and iOS, and this project has neither an android nor an ios folder"
   local -a found; [[ -d android && -x $ADB ]] && found=(${(f)"$($ADB devices | awk '$2 == "device" {print $1}')"})
   if [[ -d ios ]] && (( ! ${found[(Ie)$DEVICE]} )) && [[ -n $DEVICE || $#found = 0 ]]; then
-    DEVICE=$(/usr/bin/python3 -I $ROOT/lib/run/phone.py choose "$DEVICE") || exit 1
+    local want=$DEVICE; DEVICE=$(/usr/bin/python3 -I $ROOT/lib/run/phone.py choose "$want") || exit 1
+    if [[ $DEVICE = simulator ]]; then /usr/bin/python3 -I $ROOT/lib/run/simulator.py choose "$want" || exit 1; SIMULATOR=1; DEVICE=$want; fi
     for_iphone; return
   fi
-  [[ -d android ]] || die "no iPhone is connected"
   [[ -x $ADB ]] || die "adb not found at $ADB; install Android SDK Platform-Tools"
   if [[ -z $DEVICE ]]; then
     (( $#found )) || die "no Android device or emulator is connected"
@@ -36,30 +36,34 @@ run_cleanup() {
   [[ -n $TTY ]] && stty $TTY <&0 2>/dev/null
   if [[ -n $IPHONE ]]; then
     [[ -n $LOG_PID ]] && kill $LOG_PID 2>/dev/null && wait $LOG_PID 2>/dev/null
+    [[ ! -f $STATE/simulator ]] || /usr/bin/python3 -I $ROOT/lib/run/simulator.py clear $STATE || print -u2 -r -- "pubjail: the simulator is still there; run pubjail clean"
     rm -rf $STATE/phone $STATE/phone.json; return
   fi
   [[ -n $LOG_PID ]] && kill $LOG_PID 2>/dev/null
   [[ -n $HOST_PORT ]] && $ADB -s $DEVICE forward --remove tcp:$HOST_PORT >/dev/null 2>&1
   [[ -n $APP_ID ]] && $ADB -s $DEVICE shell am force-stop $APP_ID >/dev/null 2>&1 </dev/null
+  [[ -n $APP_ON ]] && /usr/bin/python3 -I $ROOT/lib/run/emulator.py off $ADB $DEVICE $APP_ID
   rm -f $STATE/run.apk
 }
 
 put() { jail /bin/sh -c 'rm -rf "$1" && cat > "$1"' sh $X/run/$1; }
 
 phone_app() {
-  package flutter build ios --debug --no-codesign --extra-front-end-options=--track-widget-creation "${OPTIONS[@]//$W/$P}" </dev/null || return $?
+  local kind=iphoneos mode=--no-codesign; [[ -n $SIMULATOR ]] && kind=iphonesimulator mode=--simulator
+  package flutter build ios --debug $mode --extra-front-end-options=--track-widget-creation "${OPTIONS[@]//$W/$P}" </dev/null || return $?
   stop_leftovers $X || die "a build process is still running, so the app was not installed"
   cp $STATE/before.json $STATE/before.build.json || die "could not keep the file list"
   list_changes
   mv $STATE/before.build.json $STATE/before.json || die "could not keep the file list"
   LISTED=1
   rm -rf $STATE/phone $STATE/phone.json; mkdir -p $STATE/phone
-  /usr/bin/python3 -I $ROOT/lib/collect.py $BASE ${KEY[1,16]} $STATE/phone 'build/ios/iphoneos/*.app' >/dev/null || die "could not copy the built app"
-  /usr/bin/python3 -I $ROOT/lib/run/phone.py start $DEVICE $STATE/phone $W $STATE/phone.json </dev/null &
+  /usr/bin/python3 -I $ROOT/lib/collect.py $BASE ${KEY[1,16]} $STATE/phone "build/ios/$kind/*.app" >/dev/null || die "could not copy the built app"
+  if [[ -n $SIMULATOR ]]; then /usr/bin/python3 -I $ROOT/lib/run/simulator.py start "$DEVICE" $STATE/phone $W $STATE/phone.json $STATE </dev/null &
+  else /usr/bin/python3 -I $ROOT/lib/run/phone.py start $DEVICE $STATE/phone $W $STATE/phone.json </dev/null &; fi
   LOG_PID=$!
   while [[ ! -s $STATE/phone.json ]]; do kill -0 $LOG_PID 2>/dev/null || { LOG_PID=; exit 1; }; sleep 0.2; done
-  local -a debug; debug=($(/usr/bin/python3 -I -c 'import json,sys; j=json.load(open(sys.argv[1])); print(j["port"],j["token"])' $STATE/phone.json)) || die "could not read the app's debug connection"
-  APP_PORT=$debug[1]
+  local -a debug; debug=($(/usr/bin/python3 -I -c 'import json,sys; j=json.load(open(sys.argv[1])); print(j["port"],j["token"],j["udid"])' $STATE/phone.json)) || die "could not read the app's debug connection"
+  APP_PORT=$debug[1]; [[ -n $SIMULATOR ]] && DEVICE=$debug[3]
   jail /bin/sh -c 'rm -rf "$1/run" && mkdir -p "$1/run"' sh $X || die "could not prepare hot reload"
   /usr/bin/python3 -I -c 'import json,sys
 j=json.load(open(sys.argv[1])); v=j["version"]+" ("+j["build"]+")"
@@ -99,12 +103,14 @@ run_app() {
   jail /bin/cat $apk > $STATE/run.apk || die "could not read the built app"
   local ours=1; /usr/bin/python3 -I $ROOT/lib/run/known.py $W $APP_ID || { ours=; print -u2 -r -- "pubjail: WARNING: the built app calls itself $APP_ID, and pubjail did not find that id in android/app/build.gradle. If you don't know it, a package may have changed it"; }
   print -u2 -r -- "pubjail: installing $APP_ID on $DEVICE"
+  /usr/bin/python3 -I $ROOT/lib/run/emulator.py before $ADB $DEVICE $APP_ID || exit 1
   local out; out=$($ADB -s $DEVICE install -r -t $STATE/run.apk </dev/null 2>&1) || {
     [[ -z $ours && $out = *INSTALL_FAILED_UPDATE_INCOMPATIBLE* ]] && die "another app with the id $APP_ID is already on $DEVICE, so nothing was installed"
     [[ $out = *INSTALL_FAILED_UPDATE_INCOMPATIBLE* ]] && die "$APP_ID is already on $DEVICE with a different signing key, usually from a normal flutter run. To replace it and delete its data there, run: $ADB -s $DEVICE uninstall $APP_ID"
     die "could not install the app: ${${${(f)out}[-1]}//[^[:print:]]/}"
   }
-  $ADB -s $DEVICE shell am force-stop $APP_ID </dev/null
+  APP_ON=1; $ADB -s $DEVICE shell am force-stop $APP_ID </dev/null
+  /usr/bin/python3 -I $ROOT/lib/run/emulator.py after $ADB $DEVICE $APP_ID || exit 1
   line=$($ADB -s $DEVICE shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $APP_ID </dev/null | tr -d '\r' | tail -1)
   [[ $line =~ "^${APP_ID//./[.]}/[A-Za-z0-9_.]+\$" ]] || die "could not find the app's start screen"
   $ADB -s $DEVICE shell am start -n $line </dev/null >/dev/null || die "could not start the app"
