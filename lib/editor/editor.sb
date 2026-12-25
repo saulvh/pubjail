@@ -9,7 +9,7 @@
 (deny file-test-existence (with no-report))
 (allow file-test-existence (literal "/bin/chmod") (literal "/usr/bin/tar") (literal "/usr/bin/bsdtar") (literal "/etc") (literal "/tmp") (literal "/var") (path-ancestors (param "DART")) (path-ancestors (param "X")))
 (allow file-test-existence file-read* (literal "/") (subpath "/usr/lib") (subpath "/usr/share") (subpath "/System") (subpath "/private/var/db/timezone") (literal "/private/etc/hosts") (literal "/private/etc/resolv.conf") (subpath "/private/etc/ssl") (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random") (subpath "/dev/fd"))
-(deny file-test-existence file-read-data file-read-xattr (with no-report) (subpath "/System/Volumes/Data") (subpath "/private/var/db/DarwinDirectory"))
+(deny file-test-existence file-read-data file-read-xattr (with no-report) (subpath "/System/Volumes/Data"))
 (allow file-test-existence file-read* file-write* file-map-executable (subpath (param "X")))
 (deny file-write* file-link (with no-report) (literal (param "X")) (subpath (string-append (param "X") "/run")))
 (allow file-write* (subpath (param "RUN")))
