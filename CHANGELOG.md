@@ -2,9 +2,11 @@
 
 ## 0.8.1 (2026-12-24)
 
-**Security fixes for Macs.**
+**Security fixes for hidden files.**
 
-- In two rare setups, package code could read files that you had hidden with `.pubjailhide`. The build now blocks them, or stops when pubjail can't look through a folder. Linux was not affected.
+- **Mac:** package code could read files that you had hidden with `.pubjailhide`, by cloning the folder they are in. Folder clones outside pubjail's own folders are now blocked.
+- **Mac:** in two rare setups, hidden files could also be read directly: with an accent in the name and Latin-1 language settings, or in a `build` folder that can't be listed. The build now blocks them, or stops.
+- **Linux:** a line `.git` in `.pubjailhide` had no effect, so package code could still read that folder. It is now hidden.
 
 ## 0.8.0 (2026-12-24)
 
