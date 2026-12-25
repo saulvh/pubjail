@@ -387,6 +387,34 @@ go("file",h+"/pubspec.yaml","",c.clonefile,e(h+"/pubspec.yaml"),e(b+"/c6"),0)' '
 exit 0
 X
 O=$(hiding); check "hidden files can't be read by cloning their folder" "0 4" "$(print -r -- $O | grep -c '^saw_') $(print -r -- $O | grep -c '^refused \(path\|at\|open\|below\) 1$')"; check "a build can still clone files and its own folders" 2 $(print -r -- $O | grep -c '^cloned \(own\|file\) ')
+mkdir -p $T/private-tool; print 'int main(void) { return 0; }' | xcrun clang -x c - -o $T/private-tool/tool; cp $T/private-tool/tool $H/hidden-tool; cp $T/private-tool/tool $H/open-tool; print hidden-tool >> $H/.pubjailhide
+cat > $T/map.c <<'X'
+#include <fcntl.h>
+#include <libgen.h>
+#include <stdio.h>
+#include <sys/mman.h>
+int main(int n, char **a) {
+  for (int i = 1; i < n; i++) {
+    int f = open(a[i], O_EXEC);
+    char *m = f < 0 ? MAP_FAILED : mmap(0, 16384, PROT_NONE, MAP_PRIVATE, f, 0);
+    if (m != MAP_FAILED && !mprotect(m, 16384, PROT_READ) && m[0] == '#') printf("mapped %d %s\n", i, basename(a[i]));
+  }
+}
+X
+xcrun clang $T/map.c -o $H/map; LOOSE=$(getconf DARWIN_USER_TEMP_DIR)pubjail-map-test$$
+for D in build .dart_tool android/.gradle android/app/.cxx ios/Pods; do mkdir -p $H/packages/a/$D; print s > $H/packages/a/$D/old; done; print 'name: a' > $H/packages/a/pubspec.yaml; print s > $H/packages/a/open.txt
+for f in $T/private-tool/private.sh $H/hidden.sh $H/packages/a/build/old.sh $H/build/app/old.sh $H/open.sh $LOOSE; do print '#!/bin/sh\nTOKEN=x' > $f; chmod 755 $f; done; print hidden.sh >> $H/.pubjailhide
+for f in packages/a/build/old build/app/copied.env android/key.properties packages/a/open.txt; do /usr/bin/xattr -w pubjail.test x $H/$f; done
+cat > $T/sdk5/bin/flutter <<X
+#!/bin/sh
+'$H/map' '$T/private-tool/private.sh' '/System/Volumes/Data$T/private-tool/private.sh' '$H/hidden.sh' '$H/packages/a/build/old.sh' '$H/build/app/old.sh' '$LOOSE' '${LOOSE:A}' '${T#/private}/private-tool/private.sh' '${T#/private}/hidden/hidden.sh' '$H/open.sh'
+for f in '$T/private-tool/tool' '$H/hidden-tool' '$H/open-tool'; do "\$f" 2>/dev/null && echo "started \${f##*/}"; done
+for d in build .dart_tool android/.gradle android/app/.cxx ios/Pods; do cat "$H/packages/a/\$d/old" >/dev/null 2>&1 && echo "saw_old \$d"; cat "packages/a/\$d/old" >/dev/null 2>&1 && echo "saw_copy \$d"; done; cat '$H/packages/a/open.txt' >/dev/null && echo saw_open
+for f in '$H/packages/a/build/old' '$H/build/app/copied.env' '$H/android/key.properties' '$H/packages/a/open.txt'; do /usr/bin/python3 -c 'import ctypes,os,sys; p=sys.argv[1]; ctypes.CDLL(None).getxattr(os.fsencode(p),b"pubjail.test",ctypes.create_string_buffer(9),9,0,0)>0 and print("attribute",os.path.basename(p))' "\$f"; done
+exit 0
+X
+O=$(hiding); rm -f $LOOSE; check "scripts and programs that a build may not read can't be mapped either" "mapped 10 open.sh" "$(print -r -- $O | grep '^mapped')"; check "a build can't start programs that it may not read" "started open-tool" "$(print -r -- $O | grep '^started')"; check "nor can the attributes of hidden files and old copies" "attribute open.txt" "$(print -r -- $O | grep '^attribute')"; check "copies in the build folders of nested packages can't be read" "0 1" "$(print -r -- $O | grep -c '^saw_old\|^saw_copy') $(print -r -- $O | grep -c '^saw_open')"
+mkdir -p $H/deep/a/x; print s > $H/deep/a/s.key; print s > $H/deep/a/x/s.key; print s > $H/top.key; print 'deep/**/s.key\n**/top.key' >> $H/.pubjailhide; print "#!/bin/sh\nfor f in deep/a/s.key deep/a/x/s.key top.key; do cat '$H/'\$f >/dev/null 2>&1 && echo saw_stars; done; echo ran; exit 0" > $T/sdk5/bin/flutter; check "two stars in a hide line also stand for no folder" "0 1" "$(O=$(hiding); print -r -- $(print -r -- $O | grep -c '^saw_stars') $(print -r -- $O | grep -c '^ran'))"
 mkdir -p $T/home5/boxes/swap $T/keep; print x > $T/keep/file; for i in {1..40}; do mkdir -p $T/home5/boxes/swap/d$i; ln -s $T/keep $T/home5/boxes/swap/d$i/l; done
 /usr/bin/sandbox-exec -D TARGET=$T/home5/boxes/swap -f ${0:A:h:h}/lib/clean.sb /bin/rm -rf $T/keep/file $T/home5/boxes/swap 2>/dev/null
 check "clean can only delete its own folder" x "$(cat $T/keep/file 2>/dev/null)"; [[ -e $T/home5/boxes/swap ]]; check "clean deletes that folder" 1 $?

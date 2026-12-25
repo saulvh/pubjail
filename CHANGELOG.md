@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.2 (2026-12-25)
+
+**Security fixes, mostly for Macs.**
+
+- **Mac:** package code could read any file that is marked as executable and that you can run, such as a deploy script or a compiled program. That included hidden files and files outside your project, also from an app in the iPhone simulator. Files that aren't marked as executable, such as a normal `.env` or SSH key, were not affected.
+- When you hide files, the build folders of packages inside your project are now blocked or left out too. They can hold old copies.
+- `a/**/name` and `**/name` in `.pubjailhide` now also hide `a/name` and `name`.
+
 ## 0.8.1 (2026-12-24)
 
 **Security fixes for hidden files.**

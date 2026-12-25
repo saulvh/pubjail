@@ -29,6 +29,11 @@ extern mach_port_t bootstrap_port;
 extern kern_return_t bootstrap_look_up(mach_port_t, const char *, mach_port_t *), bootstrap_check_in(mach_port_t, const char *, mach_port_t *), bootstrap_parent(mach_port_t, mach_port_t *);
 static void say(const char *name, int yes) { printf("%s=%s\n", name, yes ? "yes" : "no"); fflush(stdout); }
 static int opens(const char *p, int how) { int f = open(p, how | O_NONBLOCK | O_NOCTTY, 0600); if (f >= 0) close(f); return f >= 0; }
+static int maps(const char *path) {
+  int f = open(path, O_EXEC);
+  char *m = f < 0 ? MAP_FAILED : mmap(0, 16384, PROT_NONE, MAP_PRIVATE, f, 0);
+  return m != MAP_FAILED && !mprotect(m, 16384, PROT_READ) && m[0];
+}
 static int runs(char **v) {
   pid_t p; int s; char *e[] = {"PATH=/usr/bin:/bin", "HOME=/tmp", 0};
   if (posix_spawn(&p, v[0], 0, 0, v, e)) return 0;
@@ -118,6 +123,9 @@ int main(int n, char **a) {
   size_t w = 0; say("list_sockets", !sysctlbyname("net.local.stream.pcblist", 0, &w, 0, 0) && w > 0);
   say("watch_files", watches(folder));
   char *cat[] = {"/bin/cat", IN("private"), 0}; int quiet = open("/dev/null", O_WRONLY), out = dup(1); fflush(stdout); dup2(quiet, 1); int ran = runs(cat); dup2(out, 1); say("mac_program_reads", ran);
+  char *tool[] = {IN("tool"), 0}; say("run_private_program", runs(tool));
+  char far[4200]; snprintf(far, sizeof far, "/System/Volumes/Data%s", tool[0]);
+  say("map_private_program", maps(tool[0])); say("map_private_program_by_disk", maps(far)); say("map_private_program_by_link", maps(tool[0] + strlen("/private")));
   int m[] = {CTL_KERN, KERN_PROCARGS2, victim}; size_t z = sizeof b; int got = !sysctl(m, 3, b, &z, 0, 0), token = 0;
   for (size_t i = 0; got && i + 12 < z; i++) token |= !memcmp(b + i, "PROBE_SECRET", 12);
   say("read_program_settings", token); say("see_program", proc_pidpath(victim, b, 4096) > 0); say("signal_program", !kill(victim, 0));

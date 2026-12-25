@@ -3,7 +3,7 @@ source,copy,state=sys.argv[1:4]; HIDDEN=set(json.loads(sys.argv[4])); command=sy
 SKIP={'.git','build','android/.gradle','android/.kotlin','android/app/.cxx','ios/Pods','ios/.symlinks','ios/Flutter/ephemeral'}
 libc=ctypes.CDLL(None,use_errno=True)
 def skipped(rel,name,siblings):
-    return rel in SKIP or name=='.dart_tool' or name=='build' and bool(siblings&{'pubspec.yaml','build.gradle','build.gradle.kts'})
+    return rel in SKIP or any('/' in s and rel.endswith('/'+s) for s in SKIP) or name=='.dart_tool' or name=='build' and bool(siblings&{'pubspec.yaml','build.gradle','build.gradle.kts'})
 def remove(p):
     if os.path.isdir(p) and not os.path.islink(p): shutil.rmtree(p)
     elif os.path.lexists(p): os.remove(p)

@@ -6,6 +6,7 @@ def check(name,ok):
     global failed; print(('ok    ' if ok else 'FAIL  ')+name,flush=True); failed|=not ok
 def build(sdk,target,name): subprocess.run(['/usr/bin/xcrun','--sdk',sdk,'clang','-target',target,'-framework','CoreFoundation',os.path.join(root,'test/probe.c'),'-o',os.path.join(T,name)],check=True)
 F=T+'/mine'; os.makedirs(F); open(F+'/private','w').write('secret'); build('macosx','arm64-apple-macos14','mac'); build('iphonesimulator','arm64-apple-ios15.0-simulator','inside')
+subprocess.run(['/usr/bin/xcrun','--sdk','macosx','clang','-x','c','-','-o',F+'/tool'],input=b'int main(void) { return 0; }',check=True)
 server=socket.socket(socket.AF_INET6); server.setsockopt(41,27,0); server.bind(('::',0)); server.listen(20); port=server.getsockname()[1]
 free=socket.socket(); free.bind(('127.0.0.1',0)); other=free.getsockname()[1]; free.close()
 u=socket.socket(socket.AF_UNIX); os.chdir(F); u.bind('socket'); u.listen(4); os.chdir('/')
@@ -21,7 +22,7 @@ def probe(command,first,mac=''):
     r=subprocess.run([*command,F,str(port),str(other),lan,f'/.vol/{st.st_dev}/{st.st_ino}',os.ttyname(s),str(victim.pid),str(first),'/'+shared,service,mac],stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=120); return dict(l.split('=',1) for l in r.stdout.split('\n') if '=' in l)
 sim=None; helper=victim
 try:
-    service=f'com.apple.lsd.pubjail{os.getpid()}'; helper=subprocess.Popen([T+'/mac','offer',service]); time.sleep(1); free_run=probe([T+'/mac'],0); check('simulator: without the sandbox, every probe gets through '+' '.join(k for k,v in free_run.items() if v!='yes'),len(free_run)==34 and {k for k,v in free_run.items() if v!='yes'}<=({'send_to_group'} if os.environ.get('GITHUB_ACTIONS') else set()))
+    service=f'com.apple.lsd.pubjail{os.getpid()}'; helper=subprocess.Popen([T+'/mac','offer',service]); time.sleep(1); free_run=probe([T+'/mac'],0); check('simulator: without the sandbox, every probe gets through '+' '.join(k for k,v in free_run.items() if v!='yes'),len(free_run)==38 and {k for k,v in free_run.items() if v!='yes'}<=({'send_to_group'} if os.environ.get('GITHUB_ACTIONS') else set()))
     os.makedirs(T+'/state'); os.makedirs(T+'/work'); sim=simulator.Simulator(*simulator.choose(''),T+'/state'); sim.boot(T+'/work')
     place=os.path.join(simulator.FOLDER,sim.udid,'incoming'); os.makedirs(place); shutil.copy(T+'/inside',place); shutil.copy(T+'/mac',place); first=simulator.programs(sim.udid)[0][0]
     r=probe(['/usr/bin/xcrun','simctl','spawn',sim.udid,place+'/inside'],first,place+'/mac')
@@ -51,7 +52,9 @@ try:
     if not (ready and still): print('note  watchdog:',sim.holder.poll(),sim.holder.stdout.read().strip() if sim.holder.poll()==9 else '','main program:',bool(first) and simulator.alive(first[0]),flush=True)
     check('simulator: a program that owns the clipboard names gets nothing from your Mac '+' '.join(owned+taken),ready and still and len(owned)==2 and {l for l in taken if 'ARRIVED' in l}=={'ARRIVED id 102','ARRIVED id 103'})
     check('simulator: the clipboard cannot be sent in or read',all(r.returncode for r in given) and not any(b'dummy' in r.stdout for r in given))
-    left=simulator.host(sim.udid)-{'com.apple.metal.simulator','com.apple.metal.simulator.SpringBoard','com.apple.metal.simulator.backboardd','com.apple.metal.simulator.SBRendererService','com.apple.IOSurface.Remote','IndigoHIDRegistrationPort'}-set(sim.holder.args[4:])-set(names); check('simulator: no other connection to your Mac is open '+' '.join(left),not left)
+    try: linked=simulator.host(sim.udid)
+    except SystemExit: print('note  watchdog:',sim.holder.poll(),sim.holder.stdout.read().strip() if sim.holder.poll()==9 else '','main program:',simulator.alive(first[0]) if first else None,flush=True); raise
+    left=linked-{'com.apple.metal.simulator','com.apple.metal.simulator.SpringBoard','com.apple.metal.simulator.backboardd','com.apple.metal.simulator.SBRendererService','com.apple.IOSurface.Remote','IndigoHIDRegistrationPort'}-set(sim.holder.args[4:])-set(names); check('simulator: no other connection to your Mac is open '+' '.join(left),not left)
     reports=os.path.expanduser('~/Library/Logs/DiagnosticReports'); quiet=place+'/pubjail-crash-test'; shutil.copy(place+'/inside',quiet)
     crash=subprocess.run(['/usr/bin/xcrun','simctl','spawn',sim.udid,quiet,'crash'],stdin=subprocess.DEVNULL,capture_output=True,timeout=60).returncode
     killed=place+'/pubjail-kill-test'; shutil.copy(quiet,killed); mine=place+'/Containers/Bundle/Application/x'; os.makedirs(mine); name=f'pubjail-app-test{os.getpid()}'; shutil.copy(quiet,mine+'/'+name)

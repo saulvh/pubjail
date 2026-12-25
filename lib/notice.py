@@ -60,12 +60,13 @@ def installed():
     return found
 patterns=[l.strip().strip('/') for l in lines(os.path.join(project,'.pubjailhide')) if l.strip() and not l.strip().startswith('#')]
 hidden=[]; secret=[]; plugins=set(); packages=installed(); missed=[]
+def hit(r,p): return any(fnmatch.fnmatchcase(r,w) or '/' not in w and fnmatch.fnmatchcase(os.path.basename(r),w) for w in {p,p.replace('**/','')})
 for d,ds,fs in os.walk(project,onerror=lambda e:missed.append(e.filename)):
     rel=os.path.relpath(d,project); keep=[]; inside=bool(SKIP&set(rel.split('/')))
     if inside and not patterns: ds[:]=[]; continue
     for n in ds+fs:
         r=os.path.normpath(os.path.join(rel,n))
-        if any(fnmatch.fnmatchcase(r,p) or '/' not in p and fnmatch.fnmatchcase(n,p) for p in patterns):
+        if any(hit(r,p) for p in patterns):
             hidden.append(r); real=os.path.relpath(os.path.realpath(os.path.join(d,n)),os.path.realpath(project))
             if real!=r and not real.startswith('../'): hidden.append(real)
         elif n in ds:
@@ -76,7 +77,7 @@ for d,ds,fs in os.walk(project,onerror=lambda e:missed.append(e.filename)):
     ds[:]=keep
 if missed and patterns: sys.exit(f'pubjail: could not look for hidden files in {show([os.path.relpath(p,project) for p in missed])}')
 for p in patterns:
-    if not any(fnmatch.fnmatchcase(r,p) or fnmatch.fnmatchcase(os.path.basename(r),p) for r in hidden): print(f'pubjail: WARNING: nothing matches {p!r} in .pubjailhide')
+    if not any(hit(r,p) or fnmatch.fnmatchcase(os.path.basename(r),p) for r in hidden): print(f'pubjail: WARNING: nothing matches {p!r} in .pubjailhide')
 def files(p):
     if not os.path.isdir(p): return [p]
     return [os.path.join(d,f) for d,_,fs in os.walk(p) for f in fs]
