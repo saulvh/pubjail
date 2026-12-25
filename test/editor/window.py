@@ -10,7 +10,7 @@ for n in ('collection-1.19.1','characters-1.4.1','meta-1.18.0','vector_math-2.2.
     if not os.path.isdir(f'{cache}/{n}'): shutil.copytree(os.path.expanduser('~/.pub-cache/hosted/pub.dev/')+n,f'{cache}/{n}')
 ORDER='bool guard(bool admin, bool b) => b && !admin;\n// x\n\nvoid main() {}\n'
 more={'uses.dart':"import 'main.dart';\n\nconst home = Home();\n",'fix.dart':"final words = Text('a');\n",'imports.dart':"import 'package:flutter/material.dart';\nimport 'dart:math';\nimport 'dart:io';\nimport 'dart:async';\n\nfinal a = [Timer, File, Text];\n"}
-ASKED={'dialog':True,'unticked':True,'waits':True,'applied':True}; OLD='void guard() {}\n'; NEW='void allow() {}\n'
+ASKED={'dialog':True,'unticked':mode!='control','waits':mode!='control','applied':True}; OLD='void guard() {}\n'; NEW='void allow() {}\n'
 LATE='void guard() {}\nvoid erase() {}\nvoid main() {\n  var a = 1\n\n\n  guard();\n  erase();\n}\n'
 if hostile: more.update({'label.dart':'int a = 1;\n\n\n\n\n','ranges.dart':'void guard() {}\nvoid erase() {}\nvoid main() {\n  guard();\n  erase();\n}\n\n\nint x = 1;\n\n\n\nint y = 2;\n','late.dart':LATE,**dict.fromkeys(('look.dart','one.dart','unseen.dart'),OLD),'stale.dart':'// a\nvar way = guard;\n','lines.dart':'const a = 1;\n'*10,'typing.dart':'int a = 1;\n\n\n','way.dart':'int way = 1;\n','guard.dart':'bool guard(bool admin, bool b) => b          ;\n','order.dart':ORDER,'../hook/build.dart':ORDER,'../test/shown_test.dart':'void main() {}\n','../test/hidden_test.dart':'void main() {}\n'})
 else: more.update({'ranges.dart':'void a( ) {}\n\nvoid b( ) {}\n\nvoid c( ) {}\n','word.dart':'void main() {\n  \n}\n','fixes.dart':'int fixes(int a) {\n  return a as int;\n}\n','../test/own_test.dart':'void main() {}\n'})
