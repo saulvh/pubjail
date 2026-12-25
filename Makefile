@@ -1,6 +1,6 @@
 PREFIX ?= $(HOME)/.local
 
-.PHONY: install uninstall test simulator example
+.PHONY: install uninstall test editor simulator example
 
 install:
 	@mkdir -p "$(PREFIX)/bin"
@@ -14,6 +14,9 @@ uninstall:
 
 test:
 	@if [ "$$(uname)" = Linux ]; then /usr/bin/python3 -I test/files.py && /usr/bin/python3 -I test/folders.py && /usr/bin/python3 -I test/emulator.py && /usr/bin/python3 -I test/proxy.py && /usr/bin/python3 -I test/linux.py; else test/run.sh; fi
+
+editor:
+	@/usr/bin/python3 -I test/editor/all.py
 
 simulator:
 	@/usr/bin/python3 -I test/simulator.py

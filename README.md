@@ -344,6 +344,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **Linux:** GitHub's Ubuntu 24.04 machines run 198 checks and build a new Flutter 3.44.0 app before every release. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
 - **The iPhone simulator** was tested with Xcode 27.3 and iOS 27.0: one new app with an edit, hot reload, hot restart and quit, and one app with seven common plugins. `make simulator` tries 42 ways out of the simulator with harmless files. It first checks that 38 of them work without the sandbox; the other four only exist inside a simulator.
 - **`make test`** on a Mac runs 553 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
+- **`make editor`** runs 1,763 checks of the protection for VS Code in about three minutes, with a stand-in analysis server and without VS Code.
 
 ## Known limits
 

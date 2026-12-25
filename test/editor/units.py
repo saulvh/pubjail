@@ -1,49 +1,6 @@
-import json,os,re,shutil,signal,socket,stat,subprocess,sys,tempfile,threading,time,urllib.parse
-root=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); sys.dont_write_bytecode=True; sys.path.insert(0,root+'/lib/editor')
-import boxes
-from access import Access,address,named,number_of,real
-from relay import Relay
-failed=0
-def check(name,good):
-    global failed
-    print(('ok    ' if good else 'FAIL  ')+name); failed|=not good
-T=real(tempfile.mkdtemp()); home=T+'/home'; base=home+'/.pubjail'; cache=home+'/.pub-cache'; W=home+'/code/app'; dart=T+'/flutter/bin/cache/dart-sdk'
-def put(path,text='dummy'):
-    os.makedirs(os.path.dirname(path),exist_ok=True)
-    with open(path,'w') as f: f.write(text)
-    return path
-for d in (base,cache+'/hosted',cache+'/git',W+'/lib',dart+'/bin',T+'/flutter/packages/flutter'): os.makedirs(d)
-uri=lambda p:'file://'+p
-def config(places): put(W+'/.dart_tool/package_config.json',json.dumps({'configVersion':2,'packages':[{'name':f'p{i}','rootUri':uri(p),'packageUri':'lib/'} for i,p in enumerate(places)]}))
-def permit(*tops,w=W): return put(base+'/folders/'+boxes.key([w]),''.join(t+'\n' for t in tops))
-def access(*roots): return Access([real(r) for r in roots or (W,)],dart,home,base,cache)
-
-from dartcode import same
-MAIN='int one = 1;\nint two = one;\n'; put(W+'/lib/main.dart',MAIN); put(W+'/lib/other.dart','int three = one;\nString s = "one";\n'); put(W+'/pubspec.yaml','name: app\n'); put(W+'/analysis_options.yaml','a: 1\n'); [put(W+'/lib/'+n,'') for n in ('a-b.dart','caf\u00e9 \u05d0.dart')]; put(W+'/a (b)[c]\u00e9.dart',''); put(W+'/hook/build.dart','void main() {}\n')
-said=[]; clock=[0]; main=uri(W+'/lib/main.dart'); at=lambda a,b,c,d:{'start':{'line':a,'character':b},'end':{'line':c,'character':d}}; HERE=at(0,0,0,1)
-NAMES=['dart.edit.fixAll','dart.edit.organizeImports','dart.edit.codeAction.apply','refactor.perform','refactor.validate']
-def follow(r): return r,r.inward({'id':1,'result':None})if r.outward({'id':'s','method':'client/registerCapability','params':{'registrations':[{'id':n,'method':'textDocument/'+n} for n in ('didOpen','didClose','didChange')]}}) else None
-def fresh(opened=True):
-    r=Relay(access(),said.append,lambda:clock[0]); r.inward({'id':0,'method':'initialize','params':{}}); r.outward({'id':0,'result':{'capabilities':{'executeCommandProvider':{'commands':[*NAMES,'workbench.action.terminal.sendSequence']}}}})
-    follow(r)
-    if opened: r.inward({'method':'textDocument/didOpen','params':{'textDocument':{'uri':main,'text':MAIN}}})
-    return r
-def reaches(message,asked=None,r=None,**params):
-    r=r or fresh()
-    if asked: r.inward({'id':7,'method':asked,'params':{'textDocument':{'uri':main},**params}})
-    return [m for where,m in r.outward(message) if where=='client']
-def answer(method,value,file=main,r=None,**params):
-    r=r or fresh(); r.inward({'id':7,'method':method,'params':{'textDocument':{'uri':file},'position':HERE['start'],**params}}); out=r.outward({'id':7,'result':value})[0][1]['result']
-    if method.startswith('textDocument/completion') and out:
-        for i in out['items'] if isinstance(out,dict) else out: i['data'].pop('pubjail'); i['data'].pop('line'); i['data']['data'] is None and i.pop('data')
-    return out
-bad={'title':'x','command':'workbench.action.terminal.sendSequence','arguments':[{'text':'x'}]}; good={'title':'x','command':'dart.edit.fixAll','arguments':[]}
-text=lambda file,new='x',where=None,**more:{'textDocument':{'uri':file,'version':None},'edits':[{'range':where or HERE,'newText':new,**more}]}
-inside=lambda file=main,new='x':{'documentChanges':[text(file,new)]}; other=uri(W+'/lib/other.dart')
-action='textDocument/codeAction'; completion='textDocument/completion'; hover='textDocument/hover'
-def unsealed(v):
-    if isinstance(v,dict): return {k:unsealed(x) for k,x in v.items() if k!='pubjail'}
-    return [unsealed(x) for x in v if not (isinstance(x,dict) and set(x)=={'pubjail'})] if isinstance(v,list) else v
+import os,sys
+sys.dont_write_bytecode=True; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
+from common import *
 check('a normal answer passes',unsealed(reaches({'id':7,'result':[good]},action)[0]['result'])==[good])
 for name,m in {'null':{'method':None},'empty':{'method':''},'a number':{'method':3},'a list':{'method':['window/showMessage']}}.items(): check(f'an answer whose method is {name} is refused',not reaches({'id':7,'result':[bad],**m},action))
 check('a message with a method and a result is refused',not reaches({'id':7,'method':'window/logMessage','params':{},'result':[bad]},action))
@@ -285,14 +242,14 @@ def asked_of(out): return next((m for w,m in out if w=='client' and m.get('metho
 r,out=started(W,second); q=asked_of(out); check('VS Code is asked for the preview setting of every root and of the window',q and [i.get('scopeUri') for i in q['params']['items']]==[uri(W),uri(second),None] and {i['section'] for i in q['params']['items']}=={'dart'})
 check('pubjail follows the settings',[m['params']['registrations'][0]['registerOptions'] for w,m in out if m.get('method')=='client/registerCapability']==[{'section':'dart'}]); check('nothing reaches the server before the answer',{w for w,_ in out}=={'client'} and r.inward(opening)==[]==r.inward({'id':5,'method':hover,'params':{'textDocument':{'uri':main},'position':HERE['start']}}))
 out=r.inward({'id':q['id'],'result':[OFF]*3}); check('with the preview off everything goes on in order',[(w,m['method']) for w,m in out]==[('server','initialized'),('server','textDocument/didOpen'),('server',hover)])
-def ended(out): return [w for w,_ in out][-1:]==['stop'] and any(m and m.get('method')=='window/showMessage' and m['params']['type']==1 and 'dart.flutterWidgetPreview' in m['params']['message'] for _,m in out) and not any(w=='server' for w,_ in out)
+def finished(out): return [w for w,_ in out][-1:]==['stop'] and any(m and m.get('method')=='window/showMessage' and m['params']['type']==1 and 'dart.flutterWidgetPreview' in m['params']['message'] for _,m in out) and not any(w=='server' for w,_ in out)
 def over(r): return r.inward(opening)==[] and r.inward({'id':6,'method':hover,'params':{'textDocument':{'uri':main},'position':HERE['start']}})==[('client',{'jsonrpc':'2.0','id':6,'result':None})] and r.outward({'method':'window/logMessage','params':{'type':1,'message':'x'}})==[]
 for name,reply in {'it starts when you open it':{'result':[OFF,OFF,{'flutterWidgetPreview':'startLazily'}]},'it starts at once':{'result':[{'flutterWidgetPreview':'startEagerly'}]*3},'only one root has it on':{'result':[OFF,{'flutterWidgetPreview':'startLazily'},OFF]},'there is no answer for a root':{'result':[OFF,OFF]},'the setting is missing':{'result':[{},OFF,OFF]},'the answer is empty':{'result':None},'the answer has another form':{'result':[OFF,None,OFF]},'the answer is an error':{'error':{'code':1,'message':'x'}}}.items():
-    r,out=started(W,second); r.inward(opening); check(f'nothing starts when {name}',ended(r.inward({'id':asked_of(out)['id'],**reply})) and over(r))
+    r,out=started(W,second); r.inward(opening); check(f'nothing starts when {name}',finished(r.inward({'id':asked_of(out)['id'],**reply})) and over(r))
 for name,news in {'settings':{'method':changed,'params':{'settings':None}},'folders':{'method':'workspace/didChangeWorkspaceFolders','params':{'event':{'added':[{'uri':uri(W),'name':'x'}],'removed':[]}}}}.items():
     r,out=started(); r.inward({'id':asked_of(out)['id'],'result':[OFF]*2}); q=asked_of(r.inward(news)); check(f'after a change of {name} VS Code is asked again',q is not None and r.inward({'id':q['id'],'result':[OFF]*2})==[] and [w for w,_ in r.inward(opening)]==['server'])
     r.inward({'id':8,'method':hover,'params':{'textDocument':{'uri':main},'position':HERE['start']}}); r.outward({'method':'textDocument/publishDiagnostics','params':{'uri':main,'diagnostics':[{'range':HERE,'message':'m'}]}}); out=r.inward({'id':asked_of(r.inward(news))['id'],'result':[OFF,{'flutterWidgetPreview':'startLazily'}]})
-    check(f'the preview turned on by a change of {name} ends the analysis',ended(out) and over(r)); check('open questions get an answer and old problems go',('client',{'jsonrpc':'2.0','id':8,'result':None}) in out and any(m and m.get('params')=={'uri':main,'diagnostics':[]} for _,m in out))
+    check(f'the preview turned on by a change of {name} ends the analysis',finished(out) and over(r)); check('open questions get an answer and old problems go',('client',{'jsonrpc':'2.0','id':8,'result':None}) in out and any(m and m.get('params')=={'uri':main,'diagnostics':[]} for _,m in out))
 r=fresh(); told=lambda v:r.inward({'method':changed,'params':{'settings':v}})[0][1]['params']
 check('only Dart settings are passed on',told({'dart':{'lineLength':1,'env':2},'http':{'proxy':'x'}})=={'settings':{'dart':{'lineLength':1}}} and told({'http':1})=={'settings':None} and told(None)=={'settings':None} and told('x')=={'settings':None})
 check('registration options are rebuilt',registered('textDocument/hover',{'documentSelector':[DART,PUBSPEC],'workDoneProgress':True,'more':1})==[{'id':'1','method':'textDocument/hover','registerOptions':{'documentSelector':[DART,PUBSPEC]}}])
@@ -561,16 +518,8 @@ put(cache+'/git/cache/dep/config'); put(cache+'/git/dep-1/.git/config'); put(cac
 os.chmod(W+'/.pubjailhide',0); a=access(); os.chmod(W+'/.pubjailhide',0o644); check('a list that cannot be read stops the start',a.unclear==W+'/.pubjailhide'); keep=open(W+'/.pubjailhide').read(); put(W+'/.pubjailhide','#'*(1<<20)+'\nx.dart\n'); check('a list that is too long stops the start',access().unclear); put(W+'/.pubjailhide',keep); check('a normal list does not',access().unclear is None)
 os.symlink('/.vol/%d/%d'%number_of(os.stat(FAR)),W+'/lib/far.pem'); a=access(); os.remove(W+'/lib/far.pem'); os.symlink('/none/at/all',W+'/lib/far.pem'); b=access(); os.remove(W+'/lib/far.pem'); check('a hidden link that cannot be followed stops the start, a broken one does not',a.unclear==W+'/lib/far.pem' and b.unclear is None)
 put(W+'/shut/plan.dart'); os.chmod(W+'/shut',0); a=access(); os.chmod(W+'/shut',0o755); check('a folder that cannot be listed is hidden',a.hides(W+'/shut/plan.dart'))
-def deny(p): subprocess.run(['/bin/chmod','+a','everyone deny readattr,readsecurity',p],check=True)
 odd_place=T+'/odd'; os.makedirs(odd_place); deny(odd_place); check('a folder that refuses to be looked at is not gone',not boxes.gone(odd_place) and boxes.gone(T+'/none') and not os.path.lexists(odd_place)); check('it is still deleted',boxes.erase(odd_place) and boxes.gone(odd_place))
 state=base+'/editor-state/broken'; put(state+'/note.json','{'); check('a window whose note cannot be read is not over',boxes.end(state) is False and os.path.isdir(state) and state in boxes.windows(base)); shutil.rmtree(state)
-def nest(place,deep=3000):
-    os.makedirs(place); here=os.getcwd(); os.chdir(place)
-    for _ in range(deep): os.mkdir('a'); os.chdir('a')
-    os.chdir(here)
-def ended(name,**more): state=base+'/editor-state/'+name; put(state+'/note.json',json.dumps(more)); put(state+'/lock',''); return state
-nest(X+'/run/deep'); state=ended('deep',box=X,run=X+'/run/deep'); began=time.monotonic(); check('a window with thousands of nested folders is over',boxes.end(state) is True and boxes.gone(X+'/run/deep') and boxes.gone(state)); took=time.monotonic()-began; check(f'deleting them does not take long ({took:.0f} s)',took<30)
-nest(X+'/run/deep2'); states=[ended('a1',box=X,run=3),ended('a2',box=X,run=X+'/run/deep2'),ended('a3',box=X,run=X+'/run/plain')]; put(states[0]+'/note.json','{'); states.append(ended('a0',box=X,run=3)); check('a window that cannot be cleaned up does not stop the others, and is named',boxes.sweep(base)==[states[3],states[0]] and [boxes.gone(s) for s in states]==[False,True,True,False]); [shutil.rmtree(states[i]) for i in (0,3)]
 state=base+'/editor-state/early'; os.makedirs(state); check('a window that never started is over',boxes.end(state) is True and not os.path.exists(state))
 deny(W+'/lib/other.dart'); out=sent(perform('refactor.perform',MINE),{'documentChanges':[{'kind':'create','uri':other}]}); subprocess.run(['/bin/chmod','-N',W+'/lib/other.dart'],check=True); check('a file that refuses to be looked at is not replaced',out is None)
 signs=home+'/code/signs'; put(signs+'/plan.txt'); put(signs+'/.pubjailhide','\ufeffplan.txt\n'); check('a list with a byte order mark hides the same files for builds and the editor',hiding.patterns(signs)==['plan.txt'] and access(signs).hides(signs+'/plan.txt'))
@@ -647,166 +596,4 @@ for signs in ('','\ufeff'):
     with open(marked,'w',encoding='utf-8') as f: f.write(signs+shown_row+'\n')
     hits.append([c for c in range(len(shown_row)-2) if (got:=rename({'documentChanges':[text(uri(marked),'uno',at(0,c,0,c+3))]})) and 'changeAnnotations' not in got])
 check('a rename in a file with a byte order mark changes only whole names',hits==[[4,24]]*2); os.remove(marked)
-
-FAKE=T+'/flutter/bin/cache/dart-sdk'; subprocess.run(['/usr/bin/xcrun','clang','-framework','CoreServices','-framework','Security','-o',FAKE+'/bin/dart',root+'/test/editor/fake.c'],check=True)
-for n in ('prod.env','.envrc','build/copy.json','.dart_tool/copy.json'): put(W+'/'+n)
-config([W]); put(home+'/.CFUserTextEncoding','0x0:0x0'); put(W+'/.pubjailhide','Notes.txt\n')
-class Window:
-    def __init__(self,*args,tree=root,errors=subprocess.DEVNULL,preview='disabled'):
-        self.got={}; self.preview=preview; self.all=[]; self.p=subprocess.Popen(['/usr/bin/python3','-I',tree+'/lib/editor/server.py',FAKE,'--lsp',*args],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=errors,cwd='/',env={'HOME':home,'PATH':'/usr/bin:/bin','PUBJAIL_HOME':base,'PUB_CACHE':cache}); threading.Thread(target=self.listen,daemon=True).start()
-        self.send({'id':1,'method':'initialize','params':{'workspaceFolders':[{'uri':uri(W),'name':'app'}],'capabilities':{}}})
-    def send(self,m): data=json.dumps(m).encode(); self.p.stdin.write(b'Content-Length: %d\r\n\r\n'%len(data)+data); self.p.stdin.flush()
-    def listen(self):
-        while (l:=self.p.stdout.readline()):
-            size=int(l.split(b':')[1]); self.p.stdout.readline(); m=json.loads(self.p.stdout.read(size)); self.all.append(m); m.get('method')=='workspace/configuration' and self.send({'id':m['id'],'result':[{'flutterWidgetPreview':self.preview}]*len(m['params']['items'])}); m.get('method') and 'id' in m or self.got.update({m.get('id'):m})
-    def wait(self,i,seconds=40): return until(lambda: i in self.got,seconds)
-def until(test,seconds):
-    end=time.monotonic()+seconds
-    while not (v:=test()) and time.monotonic()<end: time.sleep(0.05)
-    return v
-def ours(): return [l for l in subprocess.run(['/bin/ps','-axww','-o','pid=,command='],capture_output=True,text=True).stdout.split('\n') if T+'/' in l]
-def box_of(): return next(f'{base}/editor/{n}/box' for n in os.listdir(base+'/editor') if os.path.exists(f'{base}/editor/{n}/roots.json') and json.load(open(f'{base}/editor/{n}/roots.json'))==[W])
-def stopped(name,seconds=20): check(name,until(lambda: not ours(),seconds)); [os.kill(int(l.split()[0]),signal.SIGKILL) for l in ours()]
-hover_ask={'id':2,'method':hover,'params':{'textDocument':{'uri':main},'position':{'line':0,'character':0}}}
-Q=home+'/code/Case'; [put(Q+'/'+n) for n in ('Build/copy.json','.Dart_Tool/copy.json','lib/main.dart','sub/PubSpec.yaml','sub/Build/copy.json','sub/.PubjailHide','sub/plan.txt','lib/stra\u00dfe.txt','lib/e\u0301q\u00e9.txt')]; put(Q+'/.pubjailhide','STRASSE.txt\n\u00c9Q\u00c9.txt\n'); put(Q+'/sub/.PubjailHide','plan.txt\n'); os.link(Q+'/lib/stra\u00dfe.txt',Q+'/lib/same.dart'); a=access(Q); rules=a.text(); disk=lambda n:Q+'/'+n
-for n in ('Build/copy.json','build/copy.json','.Dart_Tool/copy.json','sub/Build/copy.json','sub/plan.txt','sub/PLAN.txt','lib/stra\u00dfe.txt','lib/e\u0301q\u00e9.txt'): check(f'{ascii(n)} is hidden in any case and form',a.hides(disk(n)))
-check('a second name of a file hidden in another form is hidden',a.hides(Q+'/lib/same.dart'))
-with open(T+'/case.sb','w') as f: f.write('(version 1)(allow default)'+rules)
-for n in ('Build/copy.json','.Dart_Tool/copy.json','sub/Build/copy.json','sub/plan.txt','lib/stra\u00dfe.txt','lib/e\u0301q\u00e9.txt','lib/main.dart'): check(f'the sandbox {"reads" if "main" in n else "hides"} {ascii(n)}',(subprocess.run(['/usr/bin/sandbox-exec','-f',T+'/case.sb','/bin/cat',Q+'/'+n],capture_output=True).returncode==0)==('main' in n))
-check('cleaning finds a project in any case and form',boxes.overlap('/a/Caf\u00e9','/a/cafe\u0301/x') and not boxes.overlap('/a/b','/a/bc'))
-w=Window(); check('a window starts and answers',w.wait(1) and (w.send(hover_ask) or w.wait(2)) and w.got[2]['result']=={'contents':{'kind':'markdown','value':'hi'}}); w.p.stdin.close(); stopped('closing the window stops everything'); check('nothing stays in the folder for its state',not [n for n in os.listdir(base+'/editor-state') if n!='.lock' and n not in ('one','two')]); X2=box_of()
-
-listener=socket.socket(); listener.bind(('127.0.0.1',0)); listener.listen(9); fetched=[]
-def serve():
-    while True:
-        try: c,_=listener.accept()
-        except OSError: return
-        c.settimeout(2)
-        try: fetched.append(c.recv(200).split(b' ')[1])
-        except (OSError,IndexError): pass
-        c.close()
-threading.Thread(target=serve,daemon=True).start()
-def certificate(name):
-    put(T+'/ca.cnf',f'[e]\nauthorityInfoAccess=caIssuers;URI:http://127.0.0.1:{listener.getsockname()[1]}/{name}-{os.getpid()}\n')
-    for c in ('req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -subj /CN=pubjail-test-ca -days 2','req -newkey rsa:2048 -nodes -keyout leaf.key -out leaf.csr -subj /CN=pubjail-test','x509 -req -in leaf.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 -extfile ca.cnf -extensions e -outform DER -out '+W+'/leaf.der'): subprocess.run(['/usr/bin/openssl',*c.split()],check=True,capture_output=True,cwd=T)
-def probed(name,start,report):
-    certificate(name); p=start(report)
-    def noise():
-        for i in range(400):
-            if os.path.exists(report) and ' end' in open(report).read(): return True
-            put(home+'/noise','x'*(i%7)); time.sleep(0.1)
-    noise(); time.sleep(1); out=dict(reversed(l.split(' ',1)) for l in open(report).read().split('\n') if ' ' in l) if os.path.exists(report) else {}; p.stdin.close(); p.wait(20); return out
-free=probed('free',lambda r:subprocess.Popen([FAKE+'/bin/dart',r,home,W,'--mode=probe'],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL),T+'/probe.txt'); check('without the sandbox, a certificate makes macOS fetch an address',any(b'/free-' in f for f in fetched)); check('without the sandbox, the probe works',free.get('prod.env')=='WORKED' and free.get('com.apple.trustd.agent')=='WORKED' and free.get('write .CFUserTextEncoding')=='WORKED' and free.get('sysv memory')=='WORKED')
-w=Window('--mode=deep'); w.wait(1); check('a server that nests thousands of folders starts',until(lambda: os.path.exists(X2+'/tmp/deep'),60)); deep_run=os.listdir(X2+'/run'); w.p.stdin.close(); stopped('it is stopped with its folders'); check('nothing of it stays, and the next window opens',deep_run and not os.listdir(X2+'/run') and not [n for n in os.listdir(base+'/editor-state') if n not in ('.lock','one','two')]); w=Window(); check('the window after it starts',w.wait(1)); w.p.stdin.close(); stopped('that window is stopped')
-inner=probed('jailed',lambda r:Window(r,home,W,'--mode=probe').p,X2+'/tmp/probe.txt'); subprocess.run(['/usr/bin/ipcrm','-M','0x706a'],capture_output=True); check('the probe ran in the sandbox',inner.get('end')=='WORKED' and inner.get('lib/main.dart')=='WORKED'); check('a certificate makes macOS fetch nothing',not any(b'/jailed-' in f for f in fetched))
-for n in ('prod.env','.envrc','build/copy.json','.dart_tool/copy.json','read .CFUserTextEncoding','write .CFUserTextEncoding','com.apple.trustd','com.apple.trustd.agent','com.apple.diagnosticd','com.apple.runningboard','com.apple.analyticsd','com.apple.xpc.activity.unmanaged','sysv memory'): check(f'{n} is refused',inner.get(n)=='REFUSED')
-check('the list of packages can still be read',inner.get('.dart_tool/package_config.json')=='WORKED'); a=access(); check('open copies of hidden files are not sent',a.hides(W+'/build/x.dart') and not a.hides(W+'/lib/build/x.dart')); print('note  file names outside:',inner.get('names outside')); stopped('the probe is stopped'); listener.close()
-
-WORDS=re.search(r'^SAID=(\{.*\})$',open(root+'/lib/editor/server.py').read(),re.M); WORDS={'pubjail: '+v for v in ast.literal_eval(WORDS.group(1)).values()} if WORDS else set()
-def errors(w): t=w.p.stderr.read().decode(errors='replace'); w.p.wait(20); return [l for l in t.split('\n') if l]
-w=Window('--mode=loud',errors=subprocess.PIPE); w.wait(1); w.send(hover_ask); got=errors(w); check('errors and names from the server are not passed on',got and set(got)<=WORDS); check('the exit code of the server is not passed on',w.p.returncode==1); stopped('that server is stopped')
-noisy=T+'/noisy'; shutil.copytree(root+'/lib',noisy+'/lib'); t=open(noisy+'/lib/editor/server.py').read(); check('an error can be tested',"watcher.wait(); say('watcher')" in t); put(noisy+'/lib/editor/server.py',t.replace("watcher.wait(); say('watcher')","raise ValueError('[a](command:b)')")); w=Window(tree=noisy,errors=subprocess.PIPE); w.wait(1); w.p.stdin.close(); check('an error inside pubjail is not shown',errors(w)==[]); stopped('that window is stopped too')
-def begin(data): p=subprocess.run(['/usr/bin/python3','-I',root+'/lib/editor/server.py',FAKE],input=data,capture_output=True,cwd='/',env={'HOME':home,'PATH':'/usr/bin:/bin','PUBJAIL_HOME':base,'PUB_CACHE':cache}); return p.returncode==1 and p.stdout==b'' and set(p.stderr.decode().strip().split('\n'))<=WORDS
-framed=lambda m:(lambda d:b'Content-Length: %d\r\n\r\n'%len(d)+d)(json.dumps(m).encode()); opening=lambda u:framed({'id':1,'method':'initialize','params':{'workspaceFolders':[{'uri':u,'name':'x'}]}})
-odd_name=home+'/code/[a](command:b)'; put(odd_name+'/.pubjailhide'); os.chmod(odd_name+'/.pubjailhide',0)
-for name,data in {'text outside the protocol':b'[a](command:b): 1\r\n\r\n','another first message':framed({'method':'[a](command:b)'}),'an unclear first message':framed({'method':'initialize','params':{'workspaceFolders':3}}),'a folder with an odd name':opening(uri(urllib.parse.quote(odd_name))),'your home folder':opening(uri(home))}.items(): check(f'a start with {name} says only fixed words',begin(data))
-odd_place=home+'/code/[Allow](command:x.y)'; os.makedirs(odd_place); config([W,urllib.parse.quote(odd_place)]); w=Window(); w.wait(1); w.send({'method':'initialized','params':{}}); check('the names of missing folders hold no link',w.wait(None) and '[Allow] (command:x.y)' in w.got[None]['params']['message'] and '](' not in w.got[None]['params']['message']); w.p.stdin.close(); stopped('the last of them is stopped'); config([W])
-
-w=Window('--mode=leave',preview='startLazily',errors=subprocess.PIPE); w.wait(1); until(lambda: len([l for l in ours() if '--mode=leave' in l and 'server.py' not in l])>1,20); w.send({'method':'initialized','params':{}}); check('with the preview on, the server and what it left are stopped',w.wait(None) and 'dart.flutterWidgetPreview' in w.got[None]['params']['message'] and until(lambda: not [l for l in ours() if '--mode=leave' in l and 'server.py' not in l],20)); w.send(hover_ask); check('the window gets empty answers from then on',w.wait(2) and w.got[2]['result'] is None and w.p.poll() is None); w.send({'method':'exit'}); stopped('that window ends when VS Code says so'); check('it ended without an error',w.p.wait(20)==0 and 'pubjail: '+ast.literal_eval(re.search(r'^SAID=(\{.*\})$',open(root+'/lib/editor/server.py').read(),re.M).group(1))['preview'] in w.p.stderr.read().decode())
-w=Window(); w.wait(1); w.send({'method':'initialized','params':{}}); until(lambda: any(m.get('method')=='workspace/configuration' for m in w.all),20); w.send(hover_ask); check('with the preview off, the server answers',w.wait(2) and w.got[2]['result'] is not None); w.preview='startEagerly'; w.send({'method':changed,'params':{'settings':None}}); check('turning the preview on later stops it',w.wait(None) and until(lambda: not [l for l in ours() if '/bin/dart' in l and 'server.py' not in l],20)); w.p.stdin.close(); stopped('that window ends too')
-
-w=Window('--mode=deaf'); w.wait(1); w.send({'method':'textDocument/didOpen','params':{'textDocument':{'uri':main,'text':'x'*3000000}}}); time.sleep(1); w.p.stdin.close(); stopped('a server that stopped reading is stopped with the window')
-w=Window('--mode=stay'); w.wait(1); w.p.stdin.close(); stopped('a server that ignores the end is stopped with the window')
-w=Window('--mode=stay'); w.wait(1); os.kill(w.p.pid,signal.SIGSTOP); w.p.stdin.close(); stopped('a relay that is stuck is stopped with the window')
-w=Window('--mode=stay'); w.wait(1); os.kill(w.p.pid,signal.SIGKILL); stopped('a relay that was killed takes everything with it')
-quick=T+'/quick'; shutil.copytree(root+'/lib',quick+'/lib'); t=open(quick+'/lib/editor/server.py').read(); put(quick+'/lib/editor/server.py',t.replace('SLOW=60','SLOW=2')); check('the time limit can be tested','SLOW=60' in t)
-w=Window('--mode=deaf',tree=quick); w.wait(1); w.send({'method':'textDocument/didOpen','params':{'textDocument':{'uri':main,'text':'x'*3000000}}}); stopped('a server that stopped reading is stopped while the window is open'); w.p.stdin.close()
-w=Window('--mode=lock'); w.wait(1); w.p.stdin.close(); stopped('a program left behind by a server that locks its folder is stopped'); got=open(X2+'/tmp/lock').read(); check('the folder of a window cannot be locked, the mark of the box cannot be taken away',got.count('REFUSED')==6 and 'WORKED' not in got); check('the locked folder is gone',not os.listdir(X2+'/run'))
-w=Window('--mode=lock'); w.wait(1); [deny(X2+'/run/'+n) for n in os.listdir(X2+'/run')]; w.p.stdin.close(); stopped('a program is stopped also when its folder refuses to be looked at'); check('that folder is gone too',not os.listdir(X2+'/run') and not [n for n in os.listdir(base+'/editor-state') if n not in ('.lock','one','two')])
-w=Window('--mode=stay'); w.wait(1); [os.kill(int(l.split()[0]),signal.SIGKILL) for l in ours() if '/watch.py' in l]; stopped('without its watcher the server stops'); w.p.stdin.close()
-state=base+'/editor-state/blind'; os.makedirs(state); idle=subprocess.Popen(['/bin/sleep','600']); blind=subprocess.Popen(['/usr/bin/python3','-I',root+'/lib/editor/watch.py',state,str(idle.pid)],stdin=subprocess.DEVNULL); check('a watcher that cannot watch the editor stops the server',until(lambda: idle.poll() is not None,8) is True); idle.poll() is None and idle.kill(); idle.wait(); blind.poll() is None and until(lambda: blind.poll() is not None,8); blind.poll() is None and blind.kill(); shutil.rmtree(state,ignore_errors=True)
-w=Window('--mode=mess'); check('a server that breaks its folder starts',w.wait(1)); w.p.stdin.close(); stopped('it is stopped'); check('its folder for one window is gone',not os.listdir(X2+'/run')); check('it did break its folder',os.path.isfile(X2+'/home') and os.path.islink(X2+'/state'))
-w=Window(); check('the next start works',w.wait(1) and all(stat.S_ISDIR(os.lstat(X2+'/'+n).st_mode) for n in ('home','tmp','state','pub'))); w.p.stdin.close(); stopped('it is stopped too')
-w=Window('--mode=mess'); w.wait(1); w.p.stdin.close(); stopped('it is stopped again')
-
-pub=subprocess.Popen(['/usr/bin/python3','-I',root+'/lib/editor/pub.py',T+'/port'],stdin=subprocess.DEVNULL); until(lambda: os.path.exists(T+'/port'),20); port=int(open(T+'/port').read())
-def fetch(line):
-    s=socket.create_connection(('127.0.0.1',port),10); s.sendall((line+' HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n').encode()); s.settimeout(20); data=s.recv(100); s.close(); return data.split(b' ')[1]
-P='GET http://pub.pubjail.invalid'
-for line in ('CONNECT pub.dev:443','CONNECT example.com:443','GET http://pub.dev/api/packages/meta','GET http://127.0.0.1/','POST http://pub.pubjail.invalid/api/packages/meta','PUT http://pub.pubjail.invalid/api/packages/versions/new',P+'/api/packages/versions/new',P+'/api/packages/meta?secret=x',P+'/api/packages/../account',P+'/api/archives/meta-1.0.0.tar.gz/../x',P+'/packages/meta','GET //pub.dev/api/packages/meta'): check(f'{line} is refused',fetch(line) in (b'403',b'501'))
-pub.kill()
-seen=[]; busy=[0,0]; count=threading.Lock(); import http.server
-class Up(http.server.BaseHTTPRequestHandler):
-    def log_message(self,*_): pass
-    def do_GET(self):
-        with count: seen.append(self.path); busy[0]+=1; busy[1]=max(busy)
-        size=60<<20 if '/archives/' in self.path else 2
-        try:
-            self.send_response(200); self.path.endswith('/none-1.0.tar.gz') or self.send_header('Content-Length',str(size)); self.end_headers()
-            if size==2: self.wfile.write(b'{}')
-            else: [self.wfile.write(bytes(1<<20)) for _ in range(60)]
-        except OSError: pass
-        with count: busy[0]-=1
-up=http.server.ThreadingHTTPServer(('127.0.0.1',0),Up); up.daemon_threads=True; threading.Thread(target=up.serve_forever,daemon=True).start()
-source=open(root+'/lib/editor/pub.py').read(); check('the number of downloads can be tested','MOST=5000' in source); put(T+'/pubtest.py',"import http.client\nplain=http.client.HTTPConnection\nhttp.client.HTTPSConnection=lambda host,timeout,context: plain('127.0.0.1',%d,timeout=timeout)\n"%up.server_port+source.replace('MOST=5000','MOST=20')); os.remove(T+'/port')
-pub=subprocess.Popen(['/usr/bin/python3','-I',T+'/pubtest.py',T+'/port'],stdin=subprocess.DEVNULL); until(lambda: os.path.exists(T+'/port'),20); port=int(open(T+'/port').read())
-def ask_pub(path): s=socket.create_connection(('127.0.0.1',port),10); s.sendall(f'{P}{path} HTTP/1.1\r\n\r\n'.encode()); return s
-memory=lambda:int(subprocess.run(['/bin/ps','-o','rss=','-p',str(pub.pid)],capture_output=True,text=True).stdout)//1024
-slow=[ask_pub(f'/api/archives/x-1.0.{i}.tar.gz') for i in range(8)]; until(lambda: len(seen)>=4,10); time.sleep(3); check('four downloads run at once',len(seen)==4==busy[1]); check('a download is not kept in memory',memory()<100)
-s=slow.pop(0); s.settimeout(20); total=0
-while (d:=s.recv(1<<20)): total+=len(d)
-check('a download arrives whole',total>60<<20); s.close(); [s.close() for s in slow]; until(lambda: busy[0]==0,20); check('a download without a size is refused',fetch(P+'/api/archives/none-1.0.tar.gz')==b'502')
-check('a session has a limited number of downloads',[fetch(P+'/api/packages/meta') for _ in range(15)][-1]==b'429' and len(seen)<=20)
-pub.kill(); up.shutdown()
-parent=subprocess.Popen(['/usr/bin/python3','-I','-c',f'import subprocess,time; subprocess.Popen(["/usr/bin/python3","-I",{root+"/lib/editor/pub.py"!r},{T+"/port2"!r}]); time.sleep(600)']); until(lambda: os.path.exists(T+'/port2'),20); parent.kill(); parent.wait(); check('the download helper ends with its window',until(lambda: not any('/port2' in l for l in ours()),10)); [os.kill(int(l.split()[0]),signal.SIGKILL) for l in ours() if '/port2' in l]
-
-def clean(where,*more): return subprocess.run([root+'/bin/pubjail','clean',*more],cwd=where,capture_output=True,text=True,env={'HOME':home,'PATH':'/usr/bin:/bin','PUBJAIL_HOME':base,'USER':'me','TMPDIR':os.environ.get('TMPDIR','/tmp')})
-def box(name,place): put(f'{base}/editor/{name}/roots.json',json.dumps([place])); put(f'{base}/editor/{name}/box/state/file'); return f'{base}/editor/{name}'
-mine=box('mine',W); other=box('other',home+'/code/elsewhere'); os.makedirs(mine+'/box/tmp/shut/in'); deny(mine+'/box/tmp/shut'); deny(mine+'/box/tmp'); deny(mine); state=base+'/editor-state/three'; put(state+'/note.json',json.dumps({'box':mine})); lock=boxes.held(state+'/lock')
-r=clean(W); check('clean does not touch a window in use',r.returncode==1 and 'Close it' in r.stderr and not boxes.gone(mine)); lock.close()
-kept_list=permit(home+'/code/near'); r=clean(W); check("clean deletes this project's editor folder only",r.returncode==0 and boxes.gone(mine) and os.path.exists(other)); r=clean(W,'--all'); check('clean --all deletes every editor folder',r.returncode==0 and not os.path.exists(other)); check('clean keeps your list of folders',open(kept_list).read()==home+'/code/near\n')
-def left(): return [l for l in ours() if '--mode=leave' in l and 'server.py' not in l]
-def leaving(): w=Window('--mode=leave'); w.wait(1); until(lambda: len(left())>1,10); return w
-def own_run(): return next(json.load(open(f'{base}/editor-state/{n}/note.json')).get('run') for n in os.listdir(base+'/editor-state') if n not in ('.lock','one','two'))
-w=leaving(); X3=box_of(); shutil.rmtree(own_run()); w.p.stdin.close(); stopped('a program left behind is stopped also when its folder is gone')
-w=leaving(); shutil.rmtree(os.path.dirname(X3)); w.p.stdin.close(); stopped('a program left behind is stopped also when the whole box is gone'); check('no empty box stays',not os.path.exists(os.path.dirname(X3)))
-w=leaving(); X3=box_of(); [put(f'{base}/editor-state/{n}/note.json','{}') for n in os.listdir(base+'/editor-state') if n not in ('.lock','one','two')]; w.p.stdin.close(); w.p.wait(30); until(lambda: len(left())==1,20); check('a program that no window knows of is still there',len(left())==1)
-os.rename(X3+'/tmp',X3+'/old'); os.symlink('/',X3+'/tmp'); r=clean(W); check('clean stops a program that can write to the box it deletes',r.returncode==0 and boxes.gone(os.path.dirname(X3)) and until(lambda: not left(),5)); stopped('nothing of it stays')
-for n in range(3):
-    w=Window(); w.wait(1); X3=box_of(); w.p.stdin.close(); w.p.wait(30); many=X3+'/tmp/many'; os.makedirs(many); [os.close(os.open(f'{many}/{i}',os.O_CREAT|os.O_WRONLY)) for i in range(30000)]
-    p=subprocess.Popen([root+'/bin/pubjail','clean'],cwd=W,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,env={'HOME':home,'PATH':'/usr/bin:/bin','PUBJAIL_HOME':base,'USER':'me','TMPDIR':os.environ.get('TMPDIR','/tmp')})
-    def fewer():
-        try: return len(os.listdir(many))<30000-n*4000
-        except FileNotFoundError: return True
-    until(fewer,60); busy=p.poll() is None; w=Window('--mode=leave'); check('a window can be opened while clean deletes a full box',busy and w.wait(1,60)); out=p.communicate()[0]; until(lambda: len(left())>1,10); check('clean deletes it',p.returncode==0 and 'deleted '+os.path.dirname(X3) in out); check('the box of the new window is whole',os.path.isdir(own_run()) and all(os.path.isdir(X3+'/'+d) for d in ('home','tmp','state','pub','mark')) and os.path.exists(os.path.dirname(X3)+'/roots.json')); w.p.stdin.close(); stopped('closing that window stops everything')
-w=Window(); w.wait(1); X3=box_of(); w.p.stdin.close(); w.p.wait(30); many=X3+'/tmp/many'; os.makedirs(many); [os.close(os.open(f'{many}/{i}',os.O_CREAT|os.O_WRONLY)) for i in range(30000)]; n=0
-p=subprocess.Popen([root+'/bin/pubjail','clean'],cwd=W,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True,env={'HOME':home,'PATH':'/usr/bin:/bin','PUBJAIL_HOME':base,'USER':'me','TMPDIR':os.environ.get('TMPDIR','/tmp')}); until(fewer,60); os.killpg(p.pid,signal.SIGKILL); p.wait(); check('clean was killed while it deleted a box',os.path.exists(X3) and os.path.exists(base+'/state/lock'))
-r=clean(W); check('clean works after it was killed',r.returncode==0 and boxes.gone(os.path.dirname(X3)) and not os.path.exists(base+'/state/lock')); w=Window(); check('a window opens after that',w.wait(1)); w.p.stdin.close(); stopped('it is stopped after that')
-one_window=ended('unclear',box=W); put(one_window+'/note.json','{'); w=Window(errors=subprocess.PIPE); check('a window opens beside one that cannot be cleaned up',w.wait(1)); w.p.stdin.close(); check('it says so',any('could not clean up' in l for l in errors(w))); stopped('that one is stopped'); X3=box_of()
-r=clean(W); check('clean works beside one that cannot be cleaned up, and names it',r.returncode==0 and boxes.gone(os.path.dirname(X3)) and one_window in r.stderr and os.path.isdir(one_window)); r=clean(W,'--all'); check('clean --all deletes it too',r.returncode==0 and boxes.gone(one_window) and one_window not in r.stderr)
-sdk=T+'/my "flutter'; put(sdk+'/packages/flutter_tools/x'); put(sdk+'/bin/flutter'); os.chmod(sdk+'/bin/flutter',0o755)
-def command(name,where='/',path=sdk+'/bin:/usr/bin:/bin'): return subprocess.run([root+'/bin/pubjail',name],cwd=where,capture_output=True,text=True,env={'HOME':home,'PATH':path,'PUBJAIL_HOME':base,'USER':'me'})
-r=command('editor'); shown=json.loads('{'+''.join(l for l in r.stdout.split('\n') if l.startswith('  "'))+'}'); check('the editor command prints settings that work',os.path.isfile(shown.pop('dart.analyzerPath')) and shown=={'dart.flutterSdkPath':sdk,'dart.flutterWidgetPreview':'disabled'})
-for name,path in (('without Flutter','/usr/bin:/bin'),('with a launcher',T+'/launcher:/usr/bin:/bin')): put(T+'/launcher/flutter'); os.chmod(T+'/launcher/flutter',0o755); r=command('editor',path=path); check(f'the editor command {name} prints no settings',r.returncode==1 and 'dart.' not in r.stdout and 'flutter' in r.stderr)
-own=home+'/code/deep/app'; put(own+'/pubspec.yaml','name: app\n'); up=home+'/code/deep'
-def warned(): return [l for l in command('doctor',own).stdout.split('\n') if 'nothing in it runs in pubjail' in l]
-check('doctor says nothing about a plain project',warned()==[])
-put(up+'/WORKSPACE',''); check('doctor says nothing about WORKSPACE alone',warned()==[])
-for name,path in {'.flutter':own+'/.flutter/bin/flutter','vendor/flutter':own+'/vendor/flutter/bin/flutter','the project itself':own+'/bin/flutter','WORKSPACE in a parent folder':up+'/dart/config/ide/flutter.json','.jiri_root in a parent folder':up+'/.jiri_root/x'}.items():
-    put(path); got=warned(); check(f'doctor warns about {name}',len(got)==1 and (path in got[0] or os.path.dirname(path) in got[0] or own+'/'+name in got[0])); os.remove(path); shutil.rmtree(own+'/.flutter',ignore_errors=True); shutil.rmtree(own+'/vendor',ignore_errors=True); shutil.rmtree(up+'/.jiri_root',ignore_errors=True)
-nested=own+'/packages/a b'; put(nested+'/pubspec.yaml','name: b\n'); put(nested+'/x/bin/flutter'); check('doctor says nothing about a plain nested package',warned()==[])
-for n in ('.flutter','vendor/flutter','bin/flutter'): place=nested+'/'+n; put(place if n[0]=='b' else place+'/bin/flutter'); got=warned(); check(f'doctor warns about {n} in a nested package',len(got)==1 and place+' ' in got[0]); shutil.rmtree(nested+'/'+n.split('/')[0])
-def named_settings(name='dart.analyzerPath'): return [l for l in command('doctor',own).stdout.split('\n') if f'names {name}' in l]
-for name,place in {'the project':own,'a nested package':nested,'a parent folder':up}.items(): put(place+'/.vscode/settings.json','{"[dart]": {"editor.rename.enablePreview": false}}'); got=named_settings('editor.rename.enablePreview'); check(f'doctor names the settings of {name} that turn the rename preview off',len(got)==1 and place+'/.vscode/settings.json' in got[0] and named_settings()==[]); shutil.rmtree(place+'/.vscode')
-check('doctor says nothing about it otherwise',named_settings('editor.rename.enablePreview')==[])
-for name,place in {'the project':own,'a nested package':nested,'a parent folder':up}.items():
-    for how,words in {'plain':'// a\n{"dart.analyzerPath": "x",}','with a coded letter':'{"d\\u0061rt.analyzerPath": "x"}','in wide letters':'\ufeff{"dart.analyzerPath": "x"}'.encode('utf-16-le')}.items():
-        put(place+'/.vscode/settings.json','{"dart.lineLength": 80}'); before=named_settings(); open(place+'/.vscode/settings.json','wb').write(words if isinstance(words,bytes) else words.encode()); got=named_settings(); check(f'doctor names the settings of {name} that change the analysis, {how}',before==[] and len(got)==1 and place+'/.vscode/settings.json' in got[0]); shutil.rmtree(place+'/.vscode')
-shutil.rmtree(own+'/packages')
-def started(): return [l for l in command('doctor',own).stdout.split('\n') if 'starts the programs listed in' in l]
-check('doctor says nothing without a list of programs',started()==[])
-for name,place in {'the project':own,'a parent folder':up}.items(): put(place+'/.dart_code/autolaunch.json','{}'); got=started(); check(f'doctor names a list of programs in {name}',len(got)==1 and place+'/.dart_code/autolaunch.json' in got[0]); shutil.rmtree(place+'/.dart_code')
-deep=own+'/packages/a b/.dart_code'; put(deep+'/autolaunch.json','{}'); os.makedirs(up+'/aside/.dart_code',exist_ok=True); put(up+'/aside/.dart_code/autolaunch.json','{}'); got=started(); check('doctor names a list of programs in a folder below the project, not in one beside it',len(got)==1 and deep+'/autolaunch.json' in got[0]); shutil.rmtree(own+'/packages'); os.symlink(up+'/aside',own+'/aside'); check('doctor does not follow links for it',started()==[]); os.remove(own+'/aside'); shutil.rmtree(up+'/aside')
-halted=lambda: 'only the first 20000 folders' in command('doctor',own).stdout; before=halted(); [os.makedirs(f'{own}/many/{i}') for i in range(20001)]; check('doctor stops that search after 20000 folders and says so',not before and halted()); shutil.rmtree(own+'/many')
-put(own+'/WORKSPACE',''); put(own+'/dart/config/ide/flutter.json'); check('doctor warns about WORKSPACE in the project',len(warned())==1)
-shutil.rmtree(T,ignore_errors=True); sys.exit(failed)
+done()
