@@ -1,7 +1,7 @@
 #!/bin/zsh -f
 setopt no_unset pipe_fail
 
-VERSION=0.8.0
+VERSION=0.8.1
 ROOT=${0:A:h:h}
 if [[ ${GITHUB_ACTIONS:-} = true && -z ${PUBJAIL_FILTERED:-} ]]; then
   PUBJAIL_FILTERED=1 exec /usr/bin/python3 -I $ROOT/lib/screen.py whole /bin/zsh -f $ROOT/bin/pubjail "$@"
@@ -156,9 +156,9 @@ KIND=android; [[ -n $IPHONE ]] && KIND=ios
 NOTE=$BASE/flutter-copies/${KEY[1,16]}; mkdir -p ${NOTE:h}
 /usr/bin/python3 -I $ROOT/lib/notice.py $W $STATE/hidden.json >&2 || die "could not check the project"
 /usr/bin/python3 -I -c 'import json,os,sys
-rules,hidden,project=sys.argv[1:]
+rules,hidden,project=sys.argv[1:]; sys.stdout.reconfigure(encoding="utf-8",errors="surrogateescape")
 q=lambda p:chr(34)+p.replace(chr(92),chr(92)*2).replace(chr(34),chr(92)+chr(34))+chr(34)
-print(open(rules).read()+"".join(f"(deny file-read* (with no-report) (subpath {q(os.path.join(project,n))}))"+chr(10) for n in json.load(open(hidden)))+("".join(f"(deny file-read-data (with no-report) (subpath {q(os.path.join(project,n))}))"+chr(10) for n in ("build",".dart_tool","android/.gradle","android/app/.cxx","ios/Pods")) if json.load(open(hidden)) else ""))' $ROOT/lib/sandbox.sb $STATE/hidden.json $W > $STATE/sandbox.sb || die "could not write the sandbox rules"
+print(open(rules,encoding="utf-8").read()+"".join(f"(deny file-read* (with no-report) (subpath {q(os.path.join(project,n))}))"+chr(10) for n in json.load(open(hidden)))+("".join(f"(deny file-read-data (with no-report) (subpath {q(os.path.join(project,n))}))"+chr(10) for n in ("build",".dart_tool","android/.gradle","android/app/.cxx","ios/Pods")) if json.load(open(hidden)) else ""))' $ROOT/lib/sandbox.sb $STATE/hidden.json $W > $STATE/sandbox.sb || die "could not write the sandbox rules"
 HID=$BASE/hidden/${KEY[1,16]}; mkdir -p ${HID:h}
 if /usr/bin/python3 -I -c 'import json,sys
 def read(p):

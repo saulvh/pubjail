@@ -171,7 +171,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: saulvh/pubjail@v0.8.0
+      - uses: saulvh/pubjail@v0.8.1
       # Install Flutter here, the way you do now.
       - run: pubjail flutter build appbundle
       - name: Sign
@@ -183,7 +183,7 @@ jobs:
           jarsigner -keystore "$RUNNER_TEMP/release.jks" -storepass:env PASSWORD build/app/outputs/bundle/release/app-release.aab upload
 ```
 
-`upload` is the name of the key inside the keystore. In `android/app/build.gradle.kts`, delete the `signingConfig` line of the release build, so that the build leaves the app unsigned. For more safety, write the full commit id of a release instead of `v0.6.0`, because a tag can be moved.
+`upload` is the name of the key inside the keystore. In `android/app/build.gradle.kts`, delete the `signingConfig` line of the release build, so that the build leaves the app unsigned. For more safety, write the full commit id of a release instead of the version name, because a tag can be moved.
 
 **What it protects during the build**
 - Keys and passwords in the environment, in the home folder and in the runner's temporary folder can't be read.
@@ -277,7 +277,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **GitHub Actions:** before every release, the action builds an app with planted code that looks for a dummy key, on Ubuntu (Android) and Mac (Android and iPhone). The signing example above is tested on Ubuntu.
 - **Linux:** GitHub's Ubuntu 24.04 machines run 122 checks and build a new Flutter 3.44.0 app before every release. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
 - **The iPhone simulator** was tested with Xcode 27.3 and iOS 27.0: one new app with an edit, hot reload, hot restart and quit, and one app with seven common plugins. `make simulator` tries 38 ways out of the simulator with harmless files. It first checks that 34 of them work without the sandbox; the other four only exist inside a simulator.
-- **`make test`** on a Mac runs 452 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
+- **`make test`** on a Mac runs 454 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
 

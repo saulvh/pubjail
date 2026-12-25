@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1 (2026-12-24)
+
+**Security fixes for Macs.**
+
+- In two rare setups, package code could read files that you had hidden with `.pubjailhide`. The build now blocks them, or stops when pubjail can't look through a folder. Linux was not affected.
+
 ## 0.8.0 (2026-12-24)
 
 **iPhone simulator**

@@ -59,8 +59,8 @@ def installed():
     except (OSError,ValueError,KeyError,TypeError): pass
     return found
 patterns=[l.strip().strip('/') for l in lines(os.path.join(project,'.pubjailhide')) if l.strip() and not l.strip().startswith('#')]
-hidden=[]; secret=[]; plugins=set(); packages=installed()
-for d,ds,fs in os.walk(project):
+hidden=[]; secret=[]; plugins=set(); packages=installed(); missed=[]
+for d,ds,fs in os.walk(project,onerror=lambda e:missed.append(e.filename)):
     rel=os.path.relpath(d,project); keep=[]; inside=bool(SKIP&set(rel.split('/')))
     if inside and not patterns: ds[:]=[]; continue
     for n in ds+fs:
@@ -74,6 +74,7 @@ for d,ds,fs in os.walk(project):
         elif like(n,SECRET) and not like(n,SAMPLE): secret.append(r)
         elif n=='analysis_options.yaml': plugins|=options(os.path.join(d,n),packages,set())
     ds[:]=keep
+if missed and patterns: sys.exit(f'pubjail: could not look for hidden files in {show([os.path.relpath(p,project) for p in missed])}')
 for p in patterns:
     if not any(fnmatch.fnmatchcase(r,p) or fnmatch.fnmatchcase(os.path.basename(r),p) for r in hidden): print(f'pubjail: WARNING: nothing matches {p!r} in .pubjailhide')
 def files(p):
