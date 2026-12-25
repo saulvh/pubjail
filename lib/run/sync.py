@@ -37,6 +37,7 @@ def prune(wanted,folders):
             if r in folders and os.path.isdir(p) and not os.path.islink(p): keep.append(n)
             elif r not in wanted: remove(p)
         ds[:]=keep
+def ours(r): return not r.startswith('/') and os.path.normpath(r)==r and r.split('/')[0] not in ('.','..') and '\0' not in r and os.path.realpath(os.path.dirname(os.path.join(copy,r)))==os.path.normpath(os.path.join(os.path.realpath(copy),os.path.dirname(r)))
 def sync(reset):
     try:
         with open(os.open(state,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)) as f: old=json.load(f) if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else {}
@@ -77,7 +78,7 @@ def sync(reset):
                 os.replace(c,b)
                 new[r]=[m,mark(b)]
     for r in old:
-        if r not in new and not skipped(local(r),os.path.basename(r),set()): remove(os.path.join(copy,r))
+        if r not in new and ours(r) and not skipped(local(r),os.path.basename(r),set()): remove(os.path.join(copy,r))
     if reset: prune(new,folders)
     for t,_ in TOPS: t!=source[1:] and remove(os.path.join(copy,t,'.git'))
     g=os.path.join(copy,source[1:] if tree else '','.git'); own=os.path.join(source,'.git')
