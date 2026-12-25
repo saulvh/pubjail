@@ -298,7 +298,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **GitHub Actions:** before every release, the action builds an app with planted code that looks for a dummy key, on Ubuntu (Android) and Mac (Android and iPhone). The signing example above is tested on Ubuntu.
 - **Linux:** GitHub's Ubuntu 24.04 machines run 170 checks and build a new Flutter 3.44.0 app before every release. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
 - **The iPhone simulator** was tested with Xcode 27.3 and iOS 27.0: one new app with an edit, hot reload, hot restart and quit, and one app with seven common plugins. `make simulator` tries 39 ways out of the simulator with harmless files. It first checks that 35 of them work without the sandbox; the other four only exist inside a simulator.
-- **`make test`** on a Mac runs 544 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
+- **`make test`** on a Mac runs 543 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
 

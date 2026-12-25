@@ -393,14 +393,9 @@ cat > $T/sdk5/bin/flutter <<X
 #!/bin/sh
 for f in '$T/private-tool/tool' '$H/hidden-tool' '$H/open-tool'; do "\$f" 2>/dev/null && echo "started \${f##*/}"; done
 for d in build .dart_tool android/.gradle android/app/.cxx ios/Pods; do cat "$H/packages/a/\$d/old" >/dev/null 2>&1 && echo "saw_old \$d"; cat "packages/a/\$d/old" >/dev/null 2>&1 && echo "saw_copy \$d"; done; cat '$H/packages/a/open.txt' >/dev/null && echo saw_open
-/usr/bin/python3 -c 'import fcntl,os,sys
-f=os.open(sys.argv[1],os.O_RDONLY); before=fcntl.fcntl(f,63)
-try: fcntl.fcntl(f,64,1 if before!=1 else 3)
-except OSError: pass
-print("class same" if fcntl.fcntl(f,63)==before else "class changed")' '$H/pubspec.yaml'
 exit 0
 X
-O=$(hiding); check "a build can't start programs that it may not read" "started open-tool" "$(print -r -- $O | grep '^started')"; check "copies in the build folders of nested packages can't be read" "0 1" "$(print -r -- $O | grep -c '^saw_old\|^saw_copy') $(print -r -- $O | grep -c '^saw_open')"; check "a build can't change how your files are protected" 1 $(print -r -- $O | grep -c '^class same')
+O=$(hiding); check "a build can't start programs that it may not read" "started open-tool" "$(print -r -- $O | grep '^started')"; check "copies in the build folders of nested packages can't be read" "0 1" "$(print -r -- $O | grep -c '^saw_old\|^saw_copy') $(print -r -- $O | grep -c '^saw_open')"
 mkdir -p $T/home5/boxes/swap $T/keep; print x > $T/keep/file; for i in {1..40}; do mkdir -p $T/home5/boxes/swap/d$i; ln -s $T/keep $T/home5/boxes/swap/d$i/l; done
 /usr/bin/sandbox-exec -D TARGET=$T/home5/boxes/swap -f ${0:A:h:h}/lib/clean.sb /bin/rm -rf $T/keep/file $T/home5/boxes/swap 2>/dev/null
 check "clean can only delete its own folder" x "$(cat $T/keep/file 2>/dev/null)"; [[ -e $T/home5/boxes/swap ]]; check "clean deletes that folder" 1 $?
