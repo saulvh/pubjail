@@ -1,11 +1,15 @@
 import json,os,shutil,subprocess,sys,threading,time
 sys.dont_write_bytecode=True; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
-from dummy import MAIN,build,write
-mode,form,work,flutter=sys.argv[1:5]; inject='inject' in sys.argv[5:]; plain='no-plugins' in sys.argv[5:]
+from dummy import MAIN,allow,build,write
+mode,form,work,flutter=sys.argv[1:5]; inject='inject' in sys.argv[5:]; plain=bool({'no-plugins','workspace','closed'}&set(sys.argv[5:]))
 here=os.path.dirname(os.path.abspath(__file__)); root=os.path.dirname(os.path.dirname(here))
 work=os.path.realpath(work); flutter=os.path.realpath(flutter); cache=os.path.expanduser('~/.pub-cache'); dart=flutter+'/bin/cache/dart-sdk/bin/dart'
 project=work+'/app'; packages=work+'/pubcache'
 listener,planted=build(work,flutter,form,mode,inject,cache+'/hosted/pub.dev')
+if 'workspace' in sys.argv[5:] or 'closed' in sys.argv[5:]:
+    space=work+'/space'; shutil.rmtree(space,ignore_errors=True); shutil.copytree(project,space+'/app',symlinks=True); project=space+'/app'; place=project+'/.dart_tool/package_config.json'; listed=json.load(open(place)); [p.update(rootUri='../app') for p in listed['packages'] if p['name']=='app']; listed['packages'].append({'name':'space','rootUri':'../','packageUri':'lib/','languageVersion':'3.10'}); os.remove(place)
+    write(space+'/.dart_tool/package_config.json',json.dumps(listed)); write(space+'/pubspec.yaml','name: space\nenvironment:\n  sdk: ^3.10.0\nworkspace: [app]\n'); write(project+'/pubspec.yaml',open(project+'/pubspec.yaml').read()+'resolution: workspace\n')
+    if 'workspace' in sys.argv[5:]: allow(work,'space/app','../../nosy','../pubspec.yaml')
 pj=work+'/pj'; env={**os.environ,'PUBJAIL_HOME':pj}; tail=['--client-id=VS-Code','--client-version=3.150.0']+(['--no-plugins'] if plain else [])
 shutil.rmtree(work+'/plain/state/.plugin_manager',ignore_errors=True)
 for n in os.listdir(pj+'/editor') if os.path.isdir(pj+'/editor') else []: shutil.rmtree(f'{pj}/editor/{n}/box/state/.plugin_manager',ignore_errors=True)
@@ -22,7 +26,7 @@ for r in reports():
     if os.path.exists(r): os.remove(r)
 began=time.monotonic(); log=open(work+f'/{mode}-{form}.err','w')
 server=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,env=env,cwd='/')
-answers={}; diagnostics={}; edits=[]; opened=[]; leaked=[]; registered=set(); busy=[None]; change=threading.Condition(); lock=threading.Lock(); number=[0]
+answers={}; diagnostics={}; edits=[]; opened=[]; shown=[]; leaked=[]; registered=set(); busy=[None]; change=threading.Condition(); lock=threading.Lock(); number=[0]
 def send(m):
     data=json.dumps({'jsonrpc':'2.0',**m}).encode()
     with lock: server.stdin.write(b'Content-Length: %d\r\n\r\n'%len(data)+data); server.stdin.flush()
@@ -45,6 +49,7 @@ def listen():
             elif method=='textDocument/publishDiagnostics': diagnostics[m['params']['uri']]=(m['params']['diagnostics'],time.monotonic())
             elif method=='workspace/applyEdit': edits.append(m['params']); send({'id':m['id'],'result':{'applied':True}})
             elif method=='workspace/configuration': leaked.extend(i.get('section') for i in m['params']['items'] if i.get('section')!='dart'); send({'id':m['id'],'result':[{'flutterWidgetPreview':'disabled'} if i.get('section')=='dart' else None for i in m['params']['items']]})
+            elif method=='window/showMessage': shown.append(m['params']['message'])
             elif method=='window/showDocument': opened.append(m['params']); send({'id':m['id'],'result':{'success':True}})
             elif method=='client/registerCapability': registered.update(r['method'] for r in m['params']['registrations']); send({'id':m['id'],'result':None})
             elif 'id' in m: send({'id':m['id'],'result':None})
@@ -90,7 +95,7 @@ if result:
     r,t=ask('workspace/executeCommand',{'command':'dart.edit.organizeImports','arguments':[{'path':project+'/lib/main.dart'}]}); out['organize imports']=str(r)[:80]
     other=uri(project+'/lib/other.dart'); write(project+'/lib/other.dart',"const int other = 'x';\n"); out['sees outside change']=wait(lambda: bool(codes(other)),30); write(project+'/lib/other.dart','const int other = 1;\n')
     if inject: time.sleep(20)
-    out['edits the editor got']=[json.dumps(e)[-120:] for e in edits]; out['other settings asked']=leaked; out['pages opened']=len(opened)
+    out['edits the editor got']=[json.dumps(e)[-120:] for e in edits]; out['messages']=shown; out['other settings asked']=leaked; out['pages opened']=len(opened)
     ask('shutdown',None,20); send({'method':'exit'})
 try: out['exit code']=server.wait(20)
 except subprocess.TimeoutExpired: server.terminate(); out['exit code']='stopped by the test'

@@ -48,15 +48,16 @@ if [[ $OSTYPE = darwin* ]]; then
   MORE=(${(0)"$(/usr/bin/python3 -I -c '
 import os,re,sys
 todo=sys.argv[1:]; tops=set(todo); seen=0; found=[]; copies=[]; above=set()
-def changes(path):
+NAMES=(b"dart.analyzerPath",b"editor.rename.enablePreview")
+def named(path):
     try:
-        if not os.path.isfile(path): return False
+        if not os.path.isfile(path): return []
         with open(path,"rb") as f: text=f.read().replace(b"\0",b"")
-        return b"dart.analyzerPath" in re.sub(rb"\\u00([0-9A-Fa-f]{2})",lambda m:bytes([int(m[1],16)]),text)
-    except OSError: return False
+        text=re.sub(rb"\\u00([0-9A-Fa-f]{2})",lambda m:bytes([int(m[1],16)]),text); return [k for k,n in zip("sr",NAMES) if n in text]
+    except OSError: return []
 def settings(d):
     path=os.path.join(d,".vscode/settings.json")
-    if changes(path): found.append("s"+path)
+    found.extend(k+path for k in named(path))
 for d in tops:
     while d!=os.path.dirname(d): d=os.path.dirname(d); above.add(d)
 for d in sorted(above-tops): settings(d)
@@ -75,6 +76,7 @@ sys.stdout.write("\0".join(found))' ${(u)TOPS} 2>/dev/null)"})
   [[ ${MORE[-1]-} != more ]] || { MORE[-1]=(); note "only the first 20000 folders of this project were searched for files that change what VS Code starts"; }
   for D in ${(u)${(M)MORE:#f*}#f}; do note "unless dart.flutterSdkPath is in your VS Code settings, VS Code can use $D as Flutter, and then nothing in it runs in pubjail"; done
   for D in ${(u)${(M)MORE:#s*}#s}; do note "$D names dart.analyzerPath. If you open its folder in VS Code and trust it, that setting is used instead of yours, and the analysis can run outside pubjail"; done
+  for D in ${(u)${(M)MORE:#r*}#r}; do note "$D names editor.rename.enablePreview. If it is off, a rename in VS Code changes other files without asking you"; done
   LISTS+=(${${(M)MORE:#l*}#l})
   for D in ${(u)LISTS}; do note "VS Code starts the programs listed in $D by itself once you trust its folder, and they run outside pubjail"; done
   for D in ${(u)FOUND}; do note "because of $D, VS Code can use another Flutter or Dart for this project, also when dart.flutterSdkPath is in your settings, and then nothing in it runs in pubjail"; done

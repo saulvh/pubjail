@@ -416,7 +416,7 @@ const steps = {
     return out;
   },
   async look() {
-    const out = {}, boxes = () => page(`document.querySelectorAll('.edit-checkbox').length`), other = () => vs.workspace.textDocuments.find((d) => d.uri.path.endsWith('/unseen.dart'))?.getText() ?? disk('unseen.dart');
+    const out = {}, boxes = () => page(`document.querySelectorAll('.edit-checkbox').length`), other = () => vs.workspace.textDocuments.find((d) => d.uri.scheme === 'file' && d.uri.path.endsWith('/unseen.dart'))?.getText() ?? disk('unseen.dart');
     for (const [key, name, preview, off] of [['many', 'look.dart', true], ['plain', 'look.dart', false], ['off', 'look.dart', false, true], ['one', 'one.dart', true], ['single', 'one.dart', false]]) {
       if (off) await set({ 'editor.rename.enablePreview': false });
       const doc = await show(name), place = new vs.Position(0, 6), got = { asked: await rename(doc, place, 'allow', preview) };

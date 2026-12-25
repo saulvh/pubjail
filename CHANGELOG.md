@@ -5,12 +5,43 @@
 **VS Code**
 
 - On a Mac, pubjail can run the Dart analysis server that VS Code starts, with its plugins, in a sandbox. Before, a bad package named in `analysis_options.yaml` could run code outside pubjail as soon as you opened the project. `pubjail editor` prints the settings to add. The README says what this doesn't protect.
-- `pubjail doctor` names files in a project, or in the folders above it, that can make VS Code use another Flutter or Dart, so that nothing runs in pubjail, or start programs by itself. It searches the folders of the project too. It also names each `.vscode/settings.json` that changes `dart.analyzerPath`.
+- `pubjail doctor` names files in a project, or in the folders above it, that can make VS Code use another Flutter or Dart, so that nothing runs in pubjail, or start programs by itself. It searches the folders of the project too. It also names each `.vscode/settings.json` that changes `dart.analyzerPath` or `editor.rename.enablePreview`.
+- Packages outside the project stay closed in VS Code until you allow them with `pubjail allow-folder`, the same list as for builds. VS Code shows the exact command.
 - `pubjail clean` also deletes the folders that this uses.
 
 **Secret files**
 
 - The warning about secret files also finds names such as `prod.env` and `.envrc`.
+
+## 0.9.0 (2026-12-25)
+
+**Packages outside the project folder**
+
+- Projects that use packages next to them, such as `path: ../../packages/ui`, and pub workspaces now build, once you allow each folder with `pubjail allow-folder <path>`. The build stops and gives you the exact command. pubjail copies those folders like the project itself: hidden files stay hidden, hot reload picks up your edits, and your real files are never changed. On Linux it was only tested with a stand-in Flutter.
+
+**Also**
+
+- A `.pubjailhide` in a folder of your project now counts for that folder. A `.pubjailhide` that is a link, or can't be read, now stops the build.
+- When pubjail is killed, its download proxy stops too.
+- **Mac:** a build can no longer lock files outside its own folder, which could make other programs wait, or change how much disk space is reserved for them.
+- Projects with thousands of hidden files now build on Linux too.
+- The README says how to build iPhone apps that use the `sqlite3` package.
+
+## 0.8.2 (2026-12-25)
+
+**Security fixes, mostly for Macs.**
+
+- **Mac:** package code could read any file that is marked as executable and that you can run, such as a deploy script or a compiled program. That included hidden files and files outside your project, also from an app in the iPhone simulator. Files that aren't marked as executable, such as a normal `.env` or SSH key, were not affected.
+- When you hide files, the build folders of packages inside your project are now blocked or left out too. They can hold old copies.
+- `a/**/name` and `**/name` in `.pubjailhide` now also hide `a/name` and `name`.
+
+## 0.8.1 (2026-12-24)
+
+**Security fixes for hidden files.**
+
+- **Mac:** package code could read files that you had hidden with `.pubjailhide`, by cloning the folder they are in. Folder clones outside pubjail's own folders are now blocked.
+- **Mac:** in two rare setups, hidden files could also be read directly: with an accent in the name and Latin-1 language settings, or in a `build` folder that can't be listed. The build now blocks them, or stops.
+- **Linux:** a line `.git` in `.pubjailhide` had no effect, so package code could still read that folder. It is now hidden.
 
 ## 0.8.0 (2026-12-24)
 
@@ -25,7 +56,6 @@
 - `pubjail clean` now also works after pubjail was killed. Before, you had to delete a lock folder first.
 - Fixed: `pubjail clean` could say that it deleted a build folder that macOS had refused to delete, and a package could lock files so that they couldn't be deleted.
 - Fixed: iPhone apps with Swift macros, such as `@Observable` or the ones in RevenueCat, didn't build.
-- When packages can't be downloaded and the project uses packages from a folder outside it, pubjail now says that it can't build such projects yet.
 
 ## 0.7.1 (2026-12-24)
 

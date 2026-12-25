@@ -1,7 +1,7 @@
 #!/bin/zsh -f
 setopt no_unset pipe_fail
 
-VERSION=0.8.0
+VERSION=0.9.0
 ROOT=${0:A:h:h}
 if [[ ${GITHUB_ACTIONS:-} = true && -z ${PUBJAIL_FILTERED:-} ]]; then
   PUBJAIL_FILTERED=1 exec /usr/bin/python3 -I $ROOT/lib/screen.py whole /bin/zsh -f $ROOT/bin/pubjail "$@"
@@ -15,6 +15,7 @@ Usage:
   pubjail flutter build <target> [options]   build the project in this folder
   pubjail flutter run [-d <device>]          run on an Android device, iPhone or simulator, with hot reload
                                              (also --flavor, -t, --dart-define, --dart-define-from-file)
+  pubjail allow-folder <path>...             let this project use a package folder outside it
   pubjail editor                             show how to run VS Code's Dart analysis in the sandbox
   pubjail doctor                             check what builds need
   pubjail clean                              delete this project's build folder
@@ -42,10 +43,10 @@ case "$*" in
   \"dart.flutterSdkPath\": \"${F//\"/\\\"}\",
   \"dart.flutterWidgetPreview\": \"disabled\"
 
-To let package code read a folder outside your project, add its path to ${PUBJAIL_HOME:-$HOME/.pubjail}/editor-folders.txt"
+Packages in folders outside your project stay closed until you allow them there: pubjail allow-folder <path>. VS Code shows a message with the exact command."
     exit 0 ;;
   clean|"clean --all"|doctor) ;;
-  "flutter build "*|"flutter run"|"flutter run "*) ;;
+  "flutter build "*|"flutter run"|"flutter run "*|"allow-folder "?*) ;;
   *) usage >&2; exit 2 ;;
 esac
 [[ $* = ("clean --all"|doctor) || -f pubspec.yaml ]] || die "run this from a Flutter project folder (no pubspec.yaml here)"
@@ -64,7 +65,8 @@ if [[ $1 = doctor ]]; then . $ROOT/lib/doctor.zsh; fi
 mkdir -p $BASE/state || die "cannot create $BASE"
 BASE=${BASE:A}; STATE=$BASE/state
 KEY=$(print -rn -- $W | /usr/bin/shasum -a 256) || die "could not name the build folder"
-X=$BASE/boxes/${KEY[1,16]}; P=$X/project
+X=$BASE/boxes/${KEY[1,16]}; P=$X/project; TREE=; ALLOWED=$BASE/folders/${KEY[1,16]}
+if [[ $1 = allow-folder ]]; then /usr/bin/python3 -I $ROOT/lib/folders.py allow $W $BASE $ALLOWED "${@[2,-1]}"; exit; fi
 UT=$X/tmp; ST=$X/tmp; IPHONE=
 for_iphone() { IPHONE=1; ST=$(getconf DARWIN_USER_TEMP_DIR); ST=${ST%/}; ST=${ST:A}; UT=$ST/pubjail-${KEY[1,16]}; }
 [[ $COMMAND = build && ${3:-} = (ios|ipa|ios-framework) ]] && for_iphone
@@ -116,12 +118,12 @@ fi
 OPENED=; PROXY_PID=; KEYS=none; LISTED=; APP_PORT=; WATCHED=
 [[ $COMMAND = run ]] && . $ROOT/lib/run/run.zsh
 start_listing() {
-  /usr/bin/python3 -I $ROOT/lib/changes.py before $P $STATE/before.json || die "could not list the project files"
+  /usr/bin/python3 -I $ROOT/lib/changes.py before $P $STATE/before.json $TREE $OTHERS || die "could not list the project files"
   LISTED=1
   [[ -z $IPHONE ]] || { /usr/bin/python3 -I $ROOT/lib/services.py before $STATE/services.json && WATCHED=1; }
 }
 list_changes() {
-  /usr/bin/python3 -I $ROOT/lib/changes.py after $P $STATE/before.json $STATE/changes.txt >&2 || print -u2 -r -- "pubjail: could not list the changed project files"
+  /usr/bin/python3 -I $ROOT/lib/changes.py after $P $STATE/before.json $STATE/changes.txt $TREE $OTHERS >&2 || print -u2 -r -- "pubjail: could not list the changed project files"
   LISTED=
 }
 refused() {
@@ -162,6 +164,10 @@ if /usr/bin/grep -qsF "$BASE/boxes/" .dart_tool/package_config.json; then
   die "this project was built with an older pubjail, which left files here that an editor could load. Run this once, then try again: rm -rf .dart_tool build && flutter pub get"
 fi
 
+PLAN=$(/usr/bin/python3 -I $ROOT/lib/folders.py check $W $BASE $ALLOWED $STATE/folders.json) || exit 1
+PLAN=(${(f)PLAN}); MAIN=$P; OTHERS=($PLAN[2,-1])
+if (( $#PLAN )); then TREE=$X/tree; P=$TREE$W; MAIN=$TREE$PLAN[1]; fi
+
 [[ -L $X ]] && die "$X is a symlink; delete it"
 OPENED=1; mkdir -p $X
 stop_leftovers $X || die "a leftover build process is still running"
@@ -173,11 +179,8 @@ FLUTTER=${FLUTTER:h:h}
 DART=$FLUTTER/bin/cache/dart-sdk
 KIND=android; [[ -n $IPHONE ]] && KIND=ios
 NOTE=$BASE/flutter-copies/${KEY[1,16]}; mkdir -p ${NOTE:h}
-/usr/bin/python3 -I $ROOT/lib/notice.py $W $STATE/hidden.json >&2 || die "could not check the project"
-/usr/bin/python3 -I -c 'import json,os,sys
-rules,hidden,project=sys.argv[1:]
-q=lambda p:chr(34)+p.replace(chr(92),chr(92)*2).replace(chr(34),chr(92)+chr(34))+chr(34)
-print(open(rules).read()+"".join(f"(deny file-read* (with no-report) (subpath {q(os.path.join(project,n))}))"+chr(10) for n in json.load(open(hidden)))+("".join(f"(deny file-read-data (with no-report) (subpath {q(os.path.join(project,n))}))"+chr(10) for n in ("build",".dart_tool","android/.gradle","android/app/.cxx","ios/Pods")) if json.load(open(hidden)) else ""))' $ROOT/lib/sandbox.sb $STATE/hidden.json $W > $STATE/sandbox.sb || die "could not write the sandbox rules"
+/usr/bin/python3 -I $ROOT/lib/notice.py $W $STATE/hidden.json $STATE/folders.json >&2 || die "could not check the project"
+/usr/bin/python3 -I $ROOT/lib/folders.py rules $W $BASE $ROOT/lib/sandbox.sb $STATE/hidden.json $STATE/folders.json $FLUTTER > $STATE/sandbox.sb || die "could not write the sandbox rules"
 HID=$BASE/hidden/${KEY[1,16]}; mkdir -p ${HID:h}
 if /usr/bin/python3 -I -c 'import json,sys
 def read(p):
@@ -237,7 +240,10 @@ prepare() {
 }
 package() { sandbox; /usr/bin/python3 -I $ROOT/lib/screen.py $KEYS $SANDBOX "$@"; }
 
-jail /bin/sh -c 'cd "$1" && mkdir -p home tmp config android gradle pub pods-home pods-cache modcache spm-cache dd && mkdir -p "$2" && chmod 700 "$2" && for d in flutter_tools/gradle integration_test/android; do rm -rf flutter/packages/$d/.gradle flutter/packages/$d/.kotlin flutter/packages/$d/build || exit 1; done' sh $X $UT || die "could not prepare $X"
+jail /bin/sh -c 'cd "$1" && mkdir -p home tmp config android gradle pub pods-home pods-cache modcache spm-cache dd && mkdir -p "$2" && chmod 700 "$2" && for d in flutter_tools/gradle integration_test/android; do rm -rf flutter/packages/$d/.gradle flutter/packages/$d/.kotlin flutter/packages/$d/build || exit 1; done' sh $X $UT || {
+  [[ "$(jail /usr/bin/true 2>&1)" = *"profile too large"* ]] && die "there are too many folders or hidden files for the Mac sandbox, or their names are too long. Allow one parent folder instead of each package"
+  die "could not prepare $X"
+}
 jail /bin/sh -c 'rm -f "$1" && cat > "$1"' sh $X/gradle/gradle.properties <<PROPS || die "could not write Gradle settings"
 android.builder.sdkDownload=false
 systemProp.https.proxyHost=127.0.0.1
@@ -254,8 +260,10 @@ jail /bin/sh -c 'rm -rf "$1" && mkdir -p "$1" && cat > "$1/pubjail.gradle"' sh $
 if [[ -f $RUSTUP ]]; then
   jail /bin/sh -c 'mkdir -p "$1" && cd "$1" && rm -f rustup cargo rustc && cat > rustup && chmod 755 rustup && ln -s rustup cargo && ln -s rustup rustc && { [ ! -L "$2/.rustup" ] || rm -f "$2/.rustup"; } && mkdir -p "$2/.rustup" && { [ -f "$2/.rustup/settings.toml" ] || cp "$3" "$2/.rustup/settings.toml"; }' sh $X/home/.cargo/bin $X/home $ROOT/lib/run/rust.toml < $RUSTUP || die "could not set up rustup"
 fi
-jail $PYTHON -I $ROOT/lib/run/sync.py $W $P $X/copied.json "$(cat $STATE/hidden.json)" || die "could not copy the project"
-cd $P || die "could not open the project copy"
+HIDDEN=$(cat $STATE/hidden.json); [[ -z $TREE ]] || HIDDEN="{\"hidden\":$HIDDEN,\"folders\":$(cat $STATE/folders.json)}"
+SYNC=($PYTHON -I $ROOT/lib/run/sync.py $W ${TREE:-$P} $X/copied.json $HIDDEN)
+jail $SYNC || die "could not copy the project"
+cd $P && [[ -z $TREE || $(pwd -P) = $P ]] || die "could not open the project copy"
 if [[ ( $2 = run || ${3:-} = (apk|appbundle|aar) ) && -d android ]]; then
   jail /bin/sh -c 'rm -f android/gradlew android/gradle/gradle-daemon-jvm.properties && cat > android/gradlew && chmod 755 android/gradlew' < $ROOT/lib/gradlew || die "could not set up android/gradlew"
 fi
@@ -265,18 +273,22 @@ if [[ -x $DART/bin/dart ]]; then
     stop_leftovers $X || die "a leftover process is still running"
   fi
   FETCHED=$BASE/packages/${KEY[1,16]}; mkdir -p ${FETCHED:h}
-  WANTED=$(print -r -- $FLUTTER; /usr/bin/python3 -I $ROOT/lib/wanted.py $P) || die "could not read the package lists"
-  if [[ -n $PREPARE || ! -f $P/.dart_tool/package_config.json || ! -f $P/pubspec.lock || "$(cat $FETCHED 2>/dev/null)" != $WANTED ]]; then
+  WANTED=$(print -r -- $FLUTTER; /usr/bin/python3 -I $ROOT/lib/wanted.py ${TREE:-$P}) || die "could not read the package lists"
+  if [[ -n $PREPARE || ! -f $MAIN/.dart_tool/package_config.json || ! -f $MAIN/pubspec.lock || "$(cat $FETCHED 2>/dev/null)" != $WANTED ]]; then
     rm -f $FETCHED
     jail /bin/sh -c 'rm -rf "$1/pub/git" "$1/pub/_temp"' sh $X || die "could not clear old package downloads"
     stop_leftovers $X || die "a leftover process is still running"
     fetch $DART/bin/dart --suppress-analytics pub get || {
-      /usr/bin/grep -qsE "(^|[[:space:]{,])path:[[:space:]]*[\"']?(\.\./|/)|^resolution:[[:space:]]*workspace" pubspec.yaml pubspec_overrides.yaml && print -u2 -r -- "pubjail: this project uses packages from a folder outside it, and pubjail copies only the project folder, so it can't build it yet"
+      /usr/bin/python3 -I $ROOT/lib/folders.py unclear $W $BASE
       die "could not download the packages"
     }
     print -r -- $WANTED > $FETCHED
+    [[ $MAIN = $P ]] || jail /usr/bin/cmp -s $MAIN/pubspec.lock ${MAIN#$TREE}/pubspec.lock || print -u2 -r -- "pubjail: the lock file of this pub workspace is ${MAIN#$TREE}/pubspec.lock. Only the copy was updated; run flutter pub get to update your own"
   fi
-  jail /bin/sh -c 'touch pubspec.lock .dart_tool/package_config.json && cat > .dart_tool/version' < <(/usr/bin/python3 -I -c 'import json,sys; sys.stdout.write(json.load(open(sys.argv[1]))["frameworkVersion"])' $FLUTTER/bin/cache/flutter.version.json) || die "could not prepare the packages"
+  jail /bin/sh -c 'cd "$1" && touch pubspec.lock .dart_tool/package_config.json && cat > .dart_tool/version' sh $MAIN < <(/usr/bin/python3 -I -c 'import json,sys; sys.stdout.write(json.load(open(sys.argv[1]))["frameworkVersion"])' $FLUTTER/bin/cache/flutter.version.json) || die "could not prepare the packages"
+  if [[ $MAIN != $P ]] && /usr/bin/grep -qsF 'path.join(workspaceRefFile.parent.path, workspaceRoot)' $FLUTTER/packages/flutter_tools/lib/src/dart/pub.dart; then
+    jail /bin/sh -c 'mkdir -p .dart_tool/pub && rm -f .dart_tool/pub/workspace_ref.json && cat > .dart_tool/pub/workspace_ref.json' < <(/usr/bin/python3 -I -c 'import json,sys; print(json.dumps({"workspaceRoot":sys.argv[1]}))' $MAIN/.dart_tool/package_config.json) || die "could not prepare the packages"
+  fi
 fi
 [[ -z $PREPARE ]] || print -r -- "kinds: $KINDS
 $SOURCE" > $NOTE
@@ -293,4 +305,4 @@ while (( $# )); do
   esac
   shift
 done
-/usr/bin/python3 -I $ROOT/lib/collect.py $BASE ${KEY[1,16]} $W $OUTPUTS
+/usr/bin/python3 -I $ROOT/lib/collect.py $BASE ${P#$BASE/boxes/} $W $OUTPUTS

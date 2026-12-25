@@ -7,7 +7,7 @@
 > [!WARNING]
 > **Beta: not reviewed by outside experts yet.** Don't make it your only protection. It narrows what a bad package can reach. It does not make one safe. Read the [known limits](#known-limits) first.
 
-[Quick start](#quick-start) · [What changes](#what-changes) · [Hide secret files](#hide-your-secret-files) · [Linux](#linux) · [Fix a failed build](#when-a-build-fails) · [What has been tested](#what-has-been-tested) · [Known limits](#known-limits)
+[Quick start](#quick-start) · [What changes](#what-changes) · [Hide secret files](#hide-your-secret-files) · [Packages outside your project](#packages-outside-your-project) · [Linux](#linux) · [Fix a failed build](#when-a-build-fails) · [What has been tested](#what-has-been-tested) · [Known limits](#known-limits)
 
 ## Quick start
 
@@ -106,7 +106,7 @@ Problems, completion, hover, go to definition, rename, quick fixes, organize imp
 
 | A plugin in the sandbox can… | |
 |---|---|
-| read this project, Flutter, your downloaded packages and folders in `editor-folders.txt` | yes, except `.git`, `.env` files, keys and files you [hide](#hide-your-secret-files) |
+| read this project, Flutter, your downloaded packages and packages in folders you [allowed](#packages-outside-your-project) | yes, except `.git`, `.env` files, keys and files you [hide](#hide-your-secret-files) |
 | read other files | **blocked**, but it sees the names of files that change. By trying file numbers, a program can also list the names of other files and folders. For each of them it sees the size and date, where a symbolic link points and the names of extended attributes |
 | see which programs are running | yes |
 | send and receive macOS notifications between programs (Darwin notifications) and write to the system log | yes |
@@ -125,13 +125,13 @@ Problems, completion, hover, go to definition, rename, quick fixes, organize imp
   - `.flutter`, `vendor/flutter` or `bin/flutter` in the project. VS Code can use them as Flutter if `dart.flutterSdkPath` isn't set. The same goes for the folder that `flutterRoot` names in `.dart_tool/package_config.json`.
   - `.dart_code/autolaunch.json` in the project or any folder in it. VS Code starts the programs it lists by itself, without you pressing Run.
 
-  `pubjail doctor`, run in the project, names the files of the last three kinds, but not a `flutterRoot`, and each `.vscode/settings.json` that changes `dart.analyzerPath`. It searches the first 20,000 folders and says so if there are more.
-- **VS Code asks you first** when a change touches another file, `pubspec.yaml`, `analysis_options.yaml` or a build hook, or creates or renames a file. It shows the changes, and only those you tick are made. A rename in the file you have open is done without asking when every change replaces the whole old name, not a part of a longer one. Such a rename in more files also asks, unless you turn off `editor.rename.enablePreview`.
-- **Folders outside your project,** such as a shared package next to it, can't be read until you add them to `~/.pubjail/editor-folders.txt`. VS Code shows a message that names them.
+  `pubjail doctor`, run in the project, names the files of the last three kinds, but not a `flutterRoot`, and each `.vscode/settings.json` that names `dart.analyzerPath` or `editor.rename.enablePreview`. It searches the first 20,000 folders and says so if there are more.
+- **VS Code asks you first** when a change touches another file, `pubspec.yaml`, `analysis_options.yaml` or a build hook, or creates or renames a file. It shows the changes, and only those you tick are made. A rename in the file you have open is done without asking when every change replaces the whole old name, not a part of a longer one. Such a rename in more files also asks, unless `editor.rename.enablePreview` is off. A project can turn that off in its own `.vscode/settings.json`.
+- **Packages outside your project** stay closed until you allow them with [`pubjail allow-folder`](#packages-outside-your-project), as for builds. Until then VS Code can show wrong problems, and it shows a message with the exact command. Restart the analysis server after you allow one. Of an allowed folder, only the packages that your project uses are opened, without their hidden files, and package code can't change them. For a pub workspace that you allowed with `../pubspec.yaml`, its list of packages in `.dart_tool` can be read too. Each line counts for the project you ran the command in, but all projects open in one VS Code window share one sandbox.
 - **After you remove a bad package,** close VS Code and run `pubjail clean` in the project. The package could have changed the copies of other packages that pubjail keeps for VS Code. Those would run again, still in the sandbox.
 - **After you change a `.pubjailhide` file, or make a folder that it names,** restart the analysis server. VS Code uses the new list only from then on.
 - **Completion** changes only the word at your cursor or the address of an `import`. At the top of the open file it can add `import` lines for Dart's own libraries and for files that exist in your project or its packages. A plugin can choose which suggestion comes first, so look at it before you press Enter or Tab. Typing other keys never accepts one.
-- **What you lose:** `editor.formatOnType` does nothing for Dart files. The color picker shows colors but can't change them. A completion doesn't add a name to the `show` list of an `import`. Hover text shows no images and only `https` links, text without formatting appears as a code block, and some signs get an extra space, such as `List< int>`. Organize imports and fix all change only the open file. A fix can't delete or replace files, and one with fields to fill in works only in the open file. Go to definition leads only to files of this project, Flutter, your packages and folders in `editor-folders.txt`. Dart files that you haven't saved yet, hidden files and files of other projects get no analysis. Neither does a file behind a symbolic link inside your project, or one that VS Code opens with other capital letters, or another way of storing accents, than its name on disk. If you open one file under two addresses, fixes, formatting and completion stop for it, and its tests lose their Run links, until you close one. In `pubspec.yaml` and build hooks, completion inserts only the name you pick. Files in `hook` and `analyzer_plugin` folders and `flutter_test_config.dart` aren't formatted, because other tools run them.
+- **What you lose:** `editor.formatOnType` does nothing for Dart files. The color picker shows colors but can't change them. A completion doesn't add a name to the `show` list of an `import`. Hover text shows no images and only `https` links, text without formatting appears as a code block, and some signs get an extra space, such as `List< int>`. Organize imports and fix all change only the open file. A fix can't delete or replace files, and one with fields to fill in works only in the open file. Go to definition leads only to files of this project, Flutter, your packages, also those in folders you allowed. Dart files that you haven't saved yet, hidden files and files of other projects get no analysis. Neither does a file behind a symbolic link inside your project, or one that VS Code opens with other capital letters, or another way of storing accents, than its name on disk. If you open one file under two addresses, fixes, formatting and completion stop for it, and its tests lose their Run links, until you close one. In `pubspec.yaml` and build hooks, completion inserts only the name you pick. Files in `hook` and `analyzer_plugin` folders and `flutter_test_config.dart` aren't formatted, because other tools run them.
 - **The warning about editor plugins** before a build and in `pubjail doctor` still appears, because pubjail doesn't read your VS Code settings.
 
 ## Tested against an imitation of XCSSET
@@ -163,10 +163,29 @@ android/key.properties
 Package code can't read those files, and they aren't copied into the build. Folders work too. Before each build, pubjail names the secret files that package code can still read.
 
 - **Files the build needs can't be hidden**, such as an `.env` that your app loads or the key that signs a release.
-- **Old copies in your project:** when you hide anything, pubjail also blocks your real project's `build`, `.dart_tool`, `android/.gradle`, `android/app/.cxx` and `ios/Pods` folders, because they can hold copies.
+- **Old copies in your project:** when you hide anything, pubjail also blocks your real project's `build`, `.dart_tool`, `android/.gradle`, `android/app/.cxx` and `ios/Pods` folders, because they can hold copies. The same goes for those folders in every package inside your project.
 - **Old copies in the build folder:** when you hide another file, the next build starts from a new build folder. During an earlier iPhone build, a bad package could still have left a copy among Xcode's own temporary files, which pubjail doesn't delete.
-- **Copies in `.git` are not hidden.** pubjail warns you when there are any. A second name (a hard link) elsewhere in your project is hidden too.
-- **During `flutter run`:** a file you create while it is open is only hidden from the next start.
+- **Copies in `.git` are not hidden.** pubjail warns you when there are any. To block that whole folder, add a line `.git`. A second name (a hard link) elsewhere in your project is hidden too.
+- **While a build or `flutter run` is open:** a file that appears then, for example after a `git checkout`, is only hidden from the next start.
+- **In folders too:** a `.pubjailhide` in a folder of your project hides files in that folder. It must be a normal file, not a link.
+
+## Packages outside your project
+
+Some apps use packages from folders next to them, with `path: ../../packages/ui` or a pub workspace. pubjail opens such a folder only after you allow it. Until then the build stops, names the folders and gives you the command, such as:
+
+```sh
+pubjail allow-folder ../../packages/ui
+```
+
+- **Only what you allow:** nothing in the project can allow a folder. Your choice is saved for each project in `~/.pubjail/folders`, where builds can't write. If one of those packages uses another package, pubjail asks for that folder too.
+- **Pub workspaces:** `pubjail allow-folder ../pubspec.yaml` opens only the root's `pubspec.yaml`, `pubspec.lock` and `pubspec_overrides.yaml`. The packages in the workspace are allowed one by one, and the rest of the repository stays closed.
+- **Treated like your project:** the folders are copied, and changes stay in the copy. Your project's `.pubjailhide` works there too, also with paths such as `../ui/.env`, and so does every `.pubjailhide` inside the folder. Hot reload picks up your edits. In the list of changed files they are marked `(other folder)`.
+- **In VS Code too:** if you use [the sandbox for VS Code](#protect-vs-code-mac-only), the same list opens the packages there.
+- **Never allowed:** your home folder and the folders above it, the whole disk, and pubjail's own folder.
+- **Look before you allow.** A bad pull request can name any package folder on your computer, and package code can read everything in a folder you allow. Its `.git` folders stay closed, and build folders such as `build`, `.dart_tool` and `ios/Pods` are not copied.
+- **To undo it,** remove the line from the file in `~/.pubjail/folders` that pubjail names, and run `pubjail clean`.
+
+A path in `pubspec.yaml` that is written in full or goes through a link is refused. Other files outside the project that a package needs, such as a folder with Rust code, are not found for you: allow that folder yourself.
 
 ## Linux
 
@@ -189,7 +208,7 @@ You also need Flutter from its own folder (not snap), the Android SDK and Java, 
 | | Mac | Linux |
 |---|---|---|
 | Your private files and other projects | blocked | not there at all: the build only sees system files, the Android SDK, Java and its own folder |
-| Your project | can be read, except hidden files | only the private copy and your `.git` folder |
+| Your project and folders you allowed | can be read, except hidden files | only the private copy and your project's `.git` folder |
 | Hidden files | blocked, also under a second name (a hard link). Copies in `.git` can still be read | never copied in, also not under a second name. Copies in `.git` can still be read |
 | Network | only the download proxy | only the download proxy, and nothing on your own computer |
 | Your other programs | blocked, but their names can be seen | can't be seen |
@@ -213,7 +232,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: saulvh/pubjail@v0.8.0
+      - uses: saulvh/pubjail@v0.9.0
       # Install Flutter here, the way you do now.
       - run: pubjail flutter build appbundle
       - name: Sign
@@ -225,7 +244,7 @@ jobs:
           jarsigner -keystore "$RUNNER_TEMP/release.jks" -storepass:env PASSWORD build/app/outputs/bundle/release/app-release.aab upload
 ```
 
-`upload` is the name of the key inside the keystore. In `android/app/build.gradle.kts`, delete the `signingConfig` line of the release build, so that the build leaves the app unsigned. For more safety, write the full commit id of a release instead of `v0.6.0`, because a tag can be moved.
+`upload` is the name of the key inside the keystore. In `android/app/build.gradle.kts`, delete the `signingConfig` line of the release build, so that the build leaves the app unsigned. For more safety, write the full commit id of a release instead of the version name, because a tag can be moved.
 
 **What it protects during the build**
 - Keys and passwords in the environment, in the home folder and in the runner's temporary folder can't be read.
@@ -287,6 +306,7 @@ The proxy's log of the last run is `~/.pubjail/state/proxy.log`.
 |---|---|
 | `pubjail flutter build <target> [options]` | builds the project in this folder |
 | `pubjail flutter run [-d <device>]` | runs it on an Android device, an iPhone or an iPhone simulator, with hot reload |
+| `pubjail allow-folder <path>` | lets this project use a [package folder outside it](#packages-outside-your-project) |
 | `pubjail doctor` | checks what builds need and says how to fix what is missing |
 | `pubjail editor` | shows how to protect VS Code |
 | `pubjail clean` | deletes this project's build and editor folders |
@@ -306,6 +326,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 | New app with `integration_test` | Flutter's own test package | built | built |
 | New app with Firebase, Firestore and Sentry | large prebuilt Swift packages | not tested | built |
 | New app with a Rust package | code compiled with `rustup` | built, also on Linux | not tested |
+| New app with a package next to it, and the same app as a pub workspace | folders you allow | built | built |
 | [Wonderous](https://github.com/gskinnerTeam/flutter-wonderous-app) | a full open-source app | built | built |
 | [Zulip](https://github.com/zulip/zulip-flutter) | a full open-source app | built* | built* |
 | [Saber](https://github.com/saber-notes/saber) | Rust and a layered app icon | fails | built |
@@ -313,15 +334,16 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 \* With pubjail 0.1.0, not repeated since.
 
 - **Saber on Android** needs libraries from `jitpack.io` and from a site without HTTPS. pubjail doesn't allow either.
+- **Packages outside the project** were not tested with `flutter run` on a real device, or on Linux. [LocalSend](https://github.com/localsend/localsend), a pub workspace, finds all its packages, but one of them needs `jcenter.bintray.com`, which pubjail doesn't allow, so its Android build fails.
 - **Minimum iOS version:** Xcode 27.3 needs iOS 15 or later, so it was raised in most of the new apps and in some libraries of Wonderous and Zulip.
 - **Time:** in a test with new Android apps, the first build took 208 s before downloads were shared, and 108 s once another project had fetched the same files. Repeat builds of a small app took 16 s for Android and 25 s for iPhone, on the Mac in the table.
 - **`pubjail flutter run`** was tested on one Android emulator with new apps. On it, the app couldn't reach a dummy server on the Mac or `adb`; without the block, it could. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
 - **`pubjail flutter run` on an iPhone** was tested on one iPhone 15 Pro with iOS 27.2.1, over Wi-Fi, with one new app. Install, logs, an edit with hot reload, hot restart and quit worked. The start took about 80 s.
 - **VS Code:** a test drove real windows of VS Code 1.145.2 with the Dart extension 3.150.0 and Flutter 3.44.0, on one small dummy app. Problems, completion, hover, go to definition, rename, a quick fix, a refactoring, organize imports and format on save worked. The first four also worked after a window reload or with two windows open. A dummy plugin tried 12 ways to read, write, run or connect outside the sandbox. All were refused, and all worked without pubjail. Closing the windows stopped everything, including a program that the plugin had left running. To repeat it, see `test/editor/window.py`. In another window, a hostile program took the place of the analysis server. It couldn't load a picture from hover text, read other settings or change another open file without asking. All three worked without pubjail. Other features, such as the call hierarchy, were only tested with made-up messages. No published plugin was tested.
 - **GitHub Actions:** before every release, the action builds an app with planted code that looks for a dummy key, on Ubuntu (Android) and Mac (Android and iPhone). The signing example above is tested on Ubuntu.
-- **Linux:** GitHub's Ubuntu 24.04 machines run 122 checks and build a new Flutter 3.44.0 app before every release. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
-- **The iPhone simulator** was tested with Xcode 27.3 and iOS 27.0: one new app with an edit, hot reload, hot restart and quit, and one app with seven common plugins. `make simulator` tries 38 ways out of the simulator with harmless files. It first checks that 34 of them work without the sandbox; the other four only exist inside a simulator.
-- **`make test`** on a Mac runs 452 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
+- **Linux:** GitHub's Ubuntu 24.04 machines run 198 checks and build a new Flutter 3.44.0 app before every release. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
+- **The iPhone simulator** was tested with Xcode 27.3 and iOS 27.0: one new app with an edit, hot reload, hot restart and quit, and one app with seven common plugins. `make simulator` tries 42 ways out of the simulator with harmless files. It first checks that 38 of them work without the sandbox; the other four only exist inside a simulator.
+- **`make test`** on a Mac runs 553 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
 
@@ -355,9 +377,10 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - Builds started by pubjail 0.1.0 wrote into your project. pubjail stops once and tells you what to delete if it finds those files.
 - A file stays in the shared downloads (up to 10 GB) even if its site later removes it. `pubjail clean --all` empties them. A build can also tell from the speed of a download whether another project already fetched it.
 - The XCSSET test copies the steps above, not the whole malware. Its password theft and other parts were not tested.
-- Many rounds of attack tests were run, and most of them found something serious. The known ones are fixed, but other ways out may exist. The rounds were run by AI agents. No outside expert has reviewed the rules yet. Use the newest version: a bad package could get out of 0.1.0 and 0.2.0 completely, and out of 0.4.0 during `flutter run` on an iPhone. In 0.4.1 and 0.5.0, an app started on an iPhone could still make pubjail damage other programs on your Mac. Before 0.7.0, an app that `flutter run` started on an Android emulator could control `adb` on your Mac, and through it some of your Mac's programs.
+- Many rounds of attack tests were run, and most of them found something serious. Those problems are fixed, but other ways out may exist. The rounds were run by AI agents. No outside expert has reviewed the rules yet. Use the newest version: a bad package could get out of 0.1.0 and 0.2.0 completely, and out of 0.4.0 during `flutter run` on an iPhone. In 0.4.1 and 0.5.0, an app started on an iPhone could still make pubjail damage other programs on your Mac. Before 0.7.0, an app that `flutter run` started on an Android emulator could control `adb` on your Mac, and through it some of your Mac's programs.
 - Xcode 26 and older don't work for iPhone builds. They ask a simulator service that pubjail blocks.
 - A new Xcode version may use new temporary file names, which would make iPhone builds fail until the rules are updated.
+- On a Mac, apps with the `sqlite3` package from version 3 fail, because it downloads its library with a program that ignores pubjail's download settings. For iPhone apps, this in `pubspec.yaml` helps, and the app then uses the SQLite that comes with the iPhone: `hooks: {user_defines: {sqlite3: {source: system}}}`. With it, Android apps build too, but whether they run was not tested.
 - Signing for the App Store, a physical Android phone and Intel Macs are untested. On an iPhone, flavors and apps with extensions are untested, and so is the faster start with Xcode's saved system files.
 - Apple has deprecated `sandbox-exec`, which pubjail depends on.
 - Android builds are slower than normal ones.
@@ -382,6 +405,7 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 | [`lib/collect.py`](lib/collect.py) | checks the finished app and copies it back |
 | [`lib/changes.py`](lib/changes.py) | lists the files a build changed |
 | [`lib/notice.py`](lib/notice.py) | finds secret files and editor plugins, and reads `.pubjailhide` |
+| [`lib/folders.py`](lib/folders.py) | finds packages outside your project and keeps the list of folders you allowed |
 | [`lib/editor`](lib/editor) | the sandbox for VS Code's analysis server, and the filter for its messages |
 | [`lib/cutoff.py`](lib/cutoff.py), [`lib/services.py`](lib/services.py) | cut Android builds off from background services, and watch those services during iPhone builds |
 | [`lib/screen.py`](lib/screen.py) | keeps the build away from your terminal |

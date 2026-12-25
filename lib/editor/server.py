@@ -1,5 +1,5 @@
 import json,os,queue,select,signal,subprocess,sys,threading,time
-SAID={'refused':'refused something from the analysis server','deaf':'stopped the analysis server: it does not read its messages','unclear':'stopped the analysis server: it sent something unclear','failed':'stopped after an error','leftover':'could not stop a leftover process of the analysis server','first':'the editor did not start with initialize','hidden':'could not read a .pubjailhide file or a folder of this project, so it is not clear what to hide','own':'this project contains your own files, so it cannot be opened to package code','preview':'stopped: Flutter Widget Preview is not turned off in VS Code','prepare':'could not prepare the folder for the editor. Close VS Code and run: pubjail clean','proxy':'the download proxy did not start','watcher':'stopped: the watcher ended','kept':'could not clean up after an editor window that was closed. Close VS Code and run: pubjail clean'}
+SAID={'refused':'refused something from the analysis server','deaf':'stopped the analysis server: it does not read its messages','unclear':'stopped the analysis server: it sent something unclear','failed':'stopped after an error','leftover':'could not stop a leftover process of the analysis server','first':'the editor did not start with initialize','hidden':'could not use a .pubjailhide file or read a folder of this project, so it is not clear what to hide. A .pubjailhide must be a normal file, not a link','own':'this project contains your own files, so it cannot be opened to package code','preview':'stopped: Flutter Widget Preview is not turned off in VS Code','prepare':'could not prepare the folder for the editor. Close VS Code and run: pubjail clean','proxy':'the download proxy did not start','watcher':'stopped: the watcher ended','kept':'could not clean up after an editor window that was closed. Close VS Code and run: pubjail clean'}
 talk=os.dup(2); null=os.open('/dev/null',os.O_RDWR); os.dup2(null,2)
 def say(name):
     try: os.write(talk,f'pubjail: {SAID[name]}\n'.encode())
@@ -91,8 +91,11 @@ site=f'http://127.0.0.1:{port}'
 env={'HOME':X+'/home','TMPDIR':X+'/tmp/','PATH':dart+'/bin:/usr/bin:/bin','LANG':'en_US.UTF-8','ANALYZER_STATE_LOCATION_OVERRIDE':X+'/state','PUB_CACHE':X+'/pub','CI':'true','PUB_HOSTED_URL':'http://pub.pubjail.invalid','https_proxy':site,'http_proxy':site,'HTTPS_PROXY':site,'HTTP_PROXY':site,'NO_PROXY':''}
 server=subprocess.Popen(['/usr/bin/sandbox-exec','-D','DART='+dart,'-D','X='+X,'-D','RUN='+run,'-D','PROXY='+port,'-f',own+'/editor.sb',dart+'/bin/dart','language-server','--protocol=lsp','--suppress-analytics',*args],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,env=env,cwd=X,start_new_session=True)
 relay=Relay(access,say)
+told=[0]; begun=[False]
 def missing():
-    if access.missing: send('client',{'jsonrpc':'2.0','method':'window/showMessage','params':{'type':2,'message':note(f'pubjail: this project uses folders outside it that package code may not read: {", ".join(access.missing[:5])}{" and more" if len(access.missing)>5 else ""}. To allow one, add its path to {base}/editor-folders.txt and restart the analysis server')}})
+    if len(access.missing)==told[0]: return
+    told[0]=len(access.missing)
+    for text in access.advice()[:5]: send('client',{'jsonrpc':'2.0','method':'window/showMessage','params':{'type':2,'message':note('pubjail: '+text)}})
 def outward():
     try:
         while (raw:=read(server.stdout,1<<25,1000000)) is not None:
@@ -106,7 +109,8 @@ def outward():
 def inward(raw):
     with order: messages=relay.inward(raw)
     for m in messages: send(*m)
-    if any(where=='server' and m.get('method')=='initialized' for where,m in messages): missing()
+    begun[0]=begun[0] or any(where=='server' and m.get('method')=='initialized' for where,m in messages)
+    if begun[0]: missing()
     if relay.stopped and raw.get('method')=='exit': code[0]=0; finish()
 def guarded():
     watcher.wait(); say('watcher'); finish()

@@ -367,6 +367,54 @@ check "doctor names editor plugins" 1 $(cd $H && PUBJAIL_HOME=$T/home6 $TOOL doc
 mkdir -p $H/build/app; print s > $H/build/app/copied.env
 hiding() { (cd $H && PUBJAIL_HOME=$T/home6 PATH=$T/sdk5/bin:$PATH $TOOL flutter build apk 2>&1); }
 O=$(hiding); check "an unchanged hide list keeps the build folder" 1 $(print -r -- $O | grep -c kept_copy); check "copies in your own build folder can't be read" 0 $(print -r -- $O | grep -c "saw build/app"); print s > $H/keys\ dir/twin; ln $H/keys\ dir/twin $H/other-name.txt; check "a hidden file can't be read under its second name" 0 $(hiding | grep -c 'saw other-name'); check "that second name is not copied" 0 $(ls $T/home6/boxes/*/project/other-name.txt 2>/dev/null | wc -l); print .env >> $H/.pubjailhide; check "hiding a file also removes copies from earlier builds" 0 $(hiding | grep -c kept_copy)
+print s > $H/$'cl\xc3\xa9.txt'; print $'cl\xc3\xa9.txt' >> $H/.pubjailhide; print "#!/bin/sh\ncat '$H/$(print 'cl\xc3\xa9.txt')' >/dev/null 2>&1 && echo saw_accent; echo ran; exit 0" > $T/sdk5/bin/flutter
+check "a hidden file with an accent can't be read, whatever the language settings" "ran ran" "$(for L in en_US.ISO8859-1 en_US.UTF-8; do LC_ALL=$L hiding | grep -o 'saw_accent\|^ran'; done | tr '\n' ' ' | sed 's/ $//')"
+mkdir -p $H/build/closed; print s > $H/build/closed/deep.key; chmod 311 $H/build/closed; check "a folder that can't be searched for hidden files stops the build" "1 0" "$(O=$(hiding); print -r -- $(print -r -- $O | grep -c 'could not look for hidden files in build/closed') $(print -r -- $O | grep -c '^ran'))"; chmod 755 $H/build/closed
+cat > $T/sdk5/bin/flutter <<X
+#!/bin/sh
+cat '$H/android/key.properties' >/dev/null 2>&1 && echo saw_direct
+/usr/bin/python3 -c 'import ctypes,os,sys
+c=ctypes.CDLL(None,use_errno=True); h,b=sys.argv[1:]; e=os.fsencode
+def go(n,src,dst,f,*a):
+    r=f(*a); print("cloned" if r==0 else "refused",n,ctypes.get_errno() if r else "")
+    if r==0 and src==h: print("saw_clone" if os.path.exists(dst+"/android/key.properties") and open(dst+"/android/key.properties").read() else "")
+go("path",h,b+"/c1",c.clonefile,e(h),e(b+"/c1"),0)
+go("at",h,b+"/c2",c.clonefileat,-2,e(h),-2,e(b+"/c2"),0)
+go("open",h,b+"/c3",c.fclonefileat,os.open(h,os.O_RDONLY),-2,e(b+"/c3"),0)
+go("below",h+"/android","",c.clonefile,e(h+"/android"),e(b+"/c4"),0)
+os.makedirs(b+"/own/x",exist_ok=True); go("own",b+"/own","",c.clonefile,e(b+"/own"),e(b+"/c5"),0)
+go("file",h+"/pubspec.yaml","",c.clonefile,e(h+"/pubspec.yaml"),e(b+"/c6"),0)' '$H' \$PUBJAIL_BOX
+exit 0
+X
+O=$(hiding); check "hidden files can't be read by cloning their folder" "0 4" "$(print -r -- $O | grep -c '^saw_') $(print -r -- $O | grep -c '^refused \(path\|at\|open\|below\) 1$')"; check "a build can still clone files and its own folders" 2 $(print -r -- $O | grep -c '^cloned \(own\|file\) ')
+mkdir -p $T/private-tool; print 'int main(void) { return 0; }' | xcrun clang -x c - -o $T/private-tool/tool; cp $T/private-tool/tool $H/hidden-tool; cp $T/private-tool/tool $H/open-tool; print hidden-tool >> $H/.pubjailhide
+cat > $T/map.c <<'X'
+#include <fcntl.h>
+#include <libgen.h>
+#include <stdio.h>
+#include <sys/mman.h>
+int main(int n, char **a) {
+  for (int i = 1; i < n; i++) {
+    int f = open(a[i], O_EXEC);
+    char *m = f < 0 ? MAP_FAILED : mmap(0, 16384, PROT_NONE, MAP_PRIVATE, f, 0);
+    if (m != MAP_FAILED && !mprotect(m, 16384, PROT_READ) && m[0] == '#') printf("mapped %d %s\n", i, basename(a[i]));
+  }
+}
+X
+xcrun clang $T/map.c -o $H/map; LOOSE=$(getconf DARWIN_USER_TEMP_DIR)pubjail-map-test$$
+for D in build .dart_tool android/.gradle android/app/.cxx ios/Pods; do mkdir -p $H/packages/a/$D; print s > $H/packages/a/$D/old; done; print 'name: a' > $H/packages/a/pubspec.yaml; print s > $H/packages/a/open.txt
+for f in $T/private-tool/private.sh $H/hidden.sh $H/packages/a/build/old.sh $H/build/app/old.sh $H/open.sh $LOOSE; do print '#!/bin/sh\nTOKEN=x' > $f; chmod 755 $f; done; print hidden.sh >> $H/.pubjailhide
+for f in packages/a/build/old build/app/copied.env android/key.properties packages/a/open.txt; do /usr/bin/xattr -w pubjail.test x $H/$f; done
+cat > $T/sdk5/bin/flutter <<X
+#!/bin/sh
+'$H/map' '$T/private-tool/private.sh' '/System/Volumes/Data$T/private-tool/private.sh' '$H/hidden.sh' '$H/packages/a/build/old.sh' '$H/build/app/old.sh' '$LOOSE' '${LOOSE:A}' '${T#/private}/private-tool/private.sh' '${T#/private}/hidden/hidden.sh' '$H/open.sh'
+for f in '$T/private-tool/tool' '$H/hidden-tool' '$H/open-tool'; do "\$f" 2>/dev/null && echo "started \${f##*/}"; done
+for d in build .dart_tool android/.gradle android/app/.cxx ios/Pods; do cat "$H/packages/a/\$d/old" >/dev/null 2>&1 && echo "saw_old \$d"; cat "packages/a/\$d/old" >/dev/null 2>&1 && echo "saw_copy \$d"; done; cat '$H/packages/a/open.txt' >/dev/null && echo saw_open
+for f in '$H/packages/a/build/old' '$H/build/app/copied.env' '$H/android/key.properties' '$H/packages/a/open.txt'; do /usr/bin/python3 -c 'import ctypes,os,sys; p=sys.argv[1]; ctypes.CDLL(None).getxattr(os.fsencode(p),b"pubjail.test",ctypes.create_string_buffer(9),9,0,0)>0 and print("attribute",os.path.basename(p))' "\$f"; done
+exit 0
+X
+O=$(hiding); rm -f $LOOSE; check "scripts and programs that a build may not read can't be mapped either" "mapped 10 open.sh" "$(print -r -- $O | grep '^mapped')"; check "a build can't start programs that it may not read" "started open-tool" "$(print -r -- $O | grep '^started')"; check "nor can the attributes of hidden files and old copies" "attribute open.txt" "$(print -r -- $O | grep '^attribute')"; check "copies in the build folders of nested packages can't be read" "0 1" "$(print -r -- $O | grep -c '^saw_old\|^saw_copy') $(print -r -- $O | grep -c '^saw_open')"
+mkdir -p $H/deep/a/x $H/lib/conf $H/two/b/x; print s > $H/lib/conf/two.key; print s > $H/two/b/x/three.key; print s > $H/deep/a/s.key; print s > $H/deep/a/x/s.key; print s > $H/top.key; print 'deep/**/s.key\n**/top.key\n**/conf/**/two.key\ntwo/**/b/**/three.key' >> $H/.pubjailhide; print "#!/bin/sh\nfor f in deep/a/s.key deep/a/x/s.key top.key lib/conf/two.key two/b/x/three.key; do cat '$H/'\$f >/dev/null 2>&1 && echo saw_stars; done; echo ran; exit 0" > $T/sdk5/bin/flutter; check "two stars in a hide line also stand for no folder" "0 1" "$(O=$(hiding); print -r -- $(print -r -- $O | grep -c '^saw_stars') $(print -r -- $O | grep -c '^ran'))"
 mkdir -p $T/home5/boxes/swap $T/keep; print x > $T/keep/file; for i in {1..40}; do mkdir -p $T/home5/boxes/swap/d$i; ln -s $T/keep $T/home5/boxes/swap/d$i/l; done
 /usr/bin/sandbox-exec -D TARGET=$T/home5/boxes/swap -f ${0:A:h:h}/lib/clean.sb /bin/rm -rf $T/keep/file $T/home5/boxes/swap 2>/dev/null
 check "clean can only delete its own folder" x "$(cat $T/keep/file 2>/dev/null)"; [[ -e $T/home5/boxes/swap ]]; check "clean deletes that folder" 1 $?
@@ -382,7 +430,57 @@ mkdir -p near; for n in sed sort head rm cat cp mv tr awk grep find mkdir sleep 
 (cd $T/near && PUBJAIL_HOME=$T/home8/h PATH=./near::$T/sdk8/bin:$PATH $TOOL flutter build apk >/dev/null 2>&1); check "programs left in the build folder are never used by pubjail" "yes 0" "$([[ -x $(print -r -- $T/home8/h/boxes/*/project/near/sed) ]] && print yes) $(find $T -maxdepth 3 -name ran-outside | wc -l | tr -d ' ')"
 mkdir -p $T/sdk9/bin/cache/dart-sdk/bin $T/sdk9/packages/flutter_tools $T/shared/app $T/shared/alone; print '#!/bin/sh\nexit 0' > $T/sdk9/bin/flutter; print '#!/bin/sh\nexit 65' > $T/sdk9/bin/cache/dart-sdk/bin/dart; chmod +x $T/sdk9/bin/flutter $T/sdk9/bin/cache/dart-sdk/bin/dart
 print 'name: app\ndependencies:\n  ui:\n    path: ../ui' > $T/shared/app/pubspec.yaml; print 'name: alone\ndependencies:\n  ui:\n    path: packages/ui' > $T/shared/alone/pubspec.yaml
-for D in app alone; do check "a failed package download names packages outside the project ($D)" $([[ $D = app ]] && print 1 || print 0) $(cd $T/shared/$D && PUBJAIL_HOME=$T/home9 PATH=$T/sdk9/bin:$PATH $TOOL flutter build apk 2>&1 | grep -c 'packages from a folder outside it'); done
+for D in app alone; do mkdir -p $T/shared/ui; print 'name: ui' > $T/shared/ui/pubspec.yaml; check "a project that uses packages outside it stops and says so ($D)" $([[ $D = app ]] && print 1 || print 0) $(cd $T/shared/$D && PUBJAIL_HOME=$T/home9 PATH=$T/sdk9/bin:$PATH $TOOL flutter build apk 2>&1 | grep -c '^  pubjail allow-folder ../ui$'); done
+/usr/bin/python3 -I $HERE/folders.py || FAILED=1
+mkdir -p $T/sdk10/bin $T/sdk10/packages/flutter_tools $T/shared/{private,ui/lib,app/android}; print one > $T/shared/ui/lib/a.dart; print s > $T/shared/ui/.env; print s > $T/shared/ui/hide.txt; print s > $T/shared/private/x; print hide.txt > $T/shared/app/.pubjailhide; print ../ui/.env >> $T/shared/app/.pubjailhide
+print -r -- '#!/bin/sh
+t() { if /bin/sh -c "$2" >/dev/null 2>&1; then echo "$1=yes"; else echo "$1=no"; fi; }
+if [ "$1" = run ]; then head -c 1 >/dev/null; echo "live=$(cat ../ui/lib/a.dart)"; exit 0; fi
+mkdir -p build/app/outputs/flutter-apk; for n in app app-debug; do echo app > build/app/outputs/flutter-apk/$n.apk; done; echo "package=$(cat ../ui/lib/a.dart)"
+t package_hidden "cat ../ui/.env || cat ../ui/hide.txt || cat $S/ui/.env || cat $S/ui/hide.txt"
+t package_write "echo x >> $S/ui/lib/a.dart || touch $S/ui/new"
+t package_near "cat ../private/x || cat $S/private/x || cat $S/ui/../private/x"
+t package_allow "echo $S/private >> $PUBJAIL_BOX/../../folders/*"
+echo evil > ../ui/lib/a.dart' | sed "s#\$S/#$T/shared/#g" > $T/sdk10/bin/flutter; chmod +x $T/sdk10/bin/flutter
+near() { (cd $T/shared/app && ANDROID_HOME=$S PUBJAIL_HOME=$T/home10 PATH=$T/sdk10/bin:$PATH $TOOL "$@" 2>&1); }
+R=(); load "$(near flutter build apk)"; check "outside packages: nothing runs before you allow the folder" missing ${R[package]:-missing}
+check "outside packages: allowing one says which folder it is" 1 $(near allow-folder ../ui | grep -c "can now read $T/shared/ui$"); O=$(near flutter build apk); load $O
+check "outside packages: the package is found at its usual path" one ${R[package]:-missing}; for K in hidden write near allow; do check "outside packages: a build can't reach more ($K)" no ${R[package_$K]:-missing}; done
+check "outside packages: your files stay the same" one "$(cat $T/shared/ui/lib/a.dart)"; check "outside packages: a changed file there is listed" 1 $(print -r -- $O | grep -c 'changed ../ui/lib/a.dart  (other folder)'); check "outside packages: the finished app is copied" app "$(cat $T/shared/app/build/app/outputs/flutter-apk/app.apk)"
+O=$(near flutter build apk); load $O; check "outside packages: the next build starts from your real files" one ${R[package]:-missing}
+OUT=$({ for i in {1..200}; do grep -qs 'I/flutter' $T/home10/boxes/*/run/log(N) /dev/null && break; sleep 0.1; done; sleep 2; print two > $T/shared/ui/lib/a.dart; printf r; sleep 1 } | near flutter run); check "outside packages: hot reload uses your latest changes there" 1 $(print -r -- $OUT | grep -c '^live=two')
+inside() { /usr/bin/sandbox-exec -D W=$T/shared/app -D X=$T/fetch/x -D SDK=$T/hole -D SHIM=$T/hole -D DEV=$(/usr/bin/xcode-select -p) -D UT=$T/fetch/x -D ST=$T/fetch/x -D PROXY=1 -f $T/home10/state/sandbox.sb /bin/cat $1 2>/dev/null; }
+O=$(inside $T/shared/ui/lib/a.dart); mv $T/shared/ui $T/shared/old; ln -s private $T/shared/ui; check "outside packages: a folder swapped for a link during a build stays closed" "two " "$O $(inside $T/shared/ui/x)"; rm $T/shared/ui; mv $T/shared/old $T/shared/ui
+mkdir -p $T/lock/w $T/lock/x; print x > $T/lock/w/f; cat > $T/lock/p.c <<'X'
+#include <fcntl.h>
+#include <stdio.h>
+#include <sys/file.h>
+int main(int n, char **a) {
+  int f = open(a[1], O_RDONLY), o = open(a[2], O_RDWR | O_CREAT, 0644);
+  int real = flock(f, LOCK_EX | LOCK_NB), own = flock(o, LOCK_EX | LOCK_NB);
+  printf("%d %d %d %d\n", f >= 0, real, own, fcntl(f, 110, o));
+}
+X
+xcrun clang $T/lock/p.c -o $T/lock/x/p; locks() { "$@" $T/lock/x/p $T/lock/w/f $T/lock/x/own; }
+check "a program outside the sandbox can lock the test file and move its reserved space" "1 0 0 0" "$(locks env)"
+check "a build can't lock files outside its folder or move their reserved space" "1 -1 0 -1" "$(locks /usr/bin/sandbox-exec -D W=$T/lock/w -D X=$T/lock/x -D SDK=$T/hole -D SHIM=$T/hole -D DEV=$(/usr/bin/xcode-select -p) -D UT=$T/lock/x -D ST=$T/lock/x -D PROXY=1 -f ${0:A:h:h}/lib/sandbox.sb)"
+mkdir -p $T/outer/app/android $T/outer/app/.git $T/outer/.git $T/sdk12/bin $T/sdk12/packages/flutter_tools; print own > $T/outer/app/.git/HEAD; print outer > $T/outer/.git/HEAD; print 'name: outer' > $T/outer/pubspec.yaml; print 'name: app\ndependencies:\n  outer:\n    path: ..' > $T/outer/app/pubspec.yaml; print "#!/bin/sh\ncat '$T/outer/app/.git/HEAD' '$T/outer/.git/HEAD' 2>/dev/null; exit 0" > $T/sdk12/bin/flutter; chmod +x $T/sdk12/bin/flutter
+outer() { (cd $T/outer/app && PUBJAIL_HOME=$T/home12 PATH=$T/sdk12/bin:$PATH $TOOL "$@" 2>&1); }
+outer allow-folder .. >/dev/null; check "outside packages: a folder around the project keeps its .git closed, and the project's own stays open" own "$(outer flutter build apk | grep -xE 'own|outer')"
+print .git > $T/outer/app/.pubjailhide; check "outside packages: the project's own .git can still be hidden there" 0 $(outer flutter build apk | grep -cxE 'own|outer')
+LONG=${(l:200::long-:):-x}; for N in "300 pack quick" "500 $LONG large"; do set -- ${=N}; mkdir -p $T/many/app; /usr/bin/python3 -c 'import json,sys; print(json.dumps([[sys.argv[2]+"/"+sys.argv[3]+str(i),False,0,0] for i in range(int(sys.argv[1]))]))' $1 /private/tmp/pubjail-many $2 > $T/many/plan; print '[]' > $T/many/hidden
+/usr/bin/python3 -I ${0:A:h:h}/lib/folders.py rules /private/tmp/pubjail-many/app $T/home12 ${0:A:h:h}/lib/sandbox.sb $T/many/hidden $T/many/plan $T/hole > $T/many/rules
+O=$(perl -e 'alarm 6; exec @ARGV' /usr/bin/sandbox-exec -D W=/private/tmp/pubjail-many/app -D X=$T/fetch/x -D SDK=$T/hole -D SHIM=$T/hole -D DEV=$(/usr/bin/xcode-select -p) -D UT=$T/fetch/x -D ST=$T/fetch/x -D PROXY=1 -f $T/many/rules /bin/echo quick 2>&1); [[ $O = *"profile too large"* ]] && O=large
+check "outside packages: many folders load quickly, or stop when the rules get too large ($3)" $3 "$O"; done
+{ print 'name: app\ndependencies:'; for i in {1..500}; do mkdir -p $T/many/$LONG$i; print "name: p$i" > $T/many/$LONG$i/pubspec.yaml; print "  p$i:\n    path: ../$LONG$i"; done } > $T/many/app/pubspec.yaml; mkdir -p $T/many/app/android
+many() { (cd $T/many/app && PUBJAIL_HOME=$T/home13 PATH=$T/sdk12/bin:$PATH $TOOL "$@" 2>&1); }
+many allow-folder ../${LONG}{1..500} >/dev/null; check "outside packages: too many of them stop the build with advice" 1 $(many flutter build apk | grep -c 'Allow one parent folder instead')
+G=$T/group; mkdir -p $G/app $G/member $G/other $T/sdk11/bin/cache/dart-sdk/bin $T/sdk11/packages/flutter_tools; print 'name: g\nworkspace: [app, member]' > $G/pubspec.yaml; print old > $G/pubspec.lock; print s > $G/key.txt; for N in app member; do print "name: $N\nresolution: workspace" > $G/$N/pubspec.yaml; done
+print '{"frameworkVersion":"1"}' > $T/sdk11/bin/cache/flutter.version.json; print '#!/bin/sh\n[ "$1" = precache ] && exit 0; echo "version=$(cat ../.dart_tool/version) own=$(cat .dart_tool/pub/workspace_ref.json | grep -c "group/.dart_tool/package_config.json") near=$(ls .. | tr "\n" " ")"' > $T/sdk11/bin/flutter
+mkdir -p $T/sdk11/packages/flutter_tools/lib/src/dart; print '_fileSystem.path.join(workspaceRefFile.parent.path, workspaceRoot),' > $T/sdk11/packages/flutter_tools/lib/src/dart/pub.dart; cp /bin/mkdir $T/sdk11/bin/cache/dart-sdk/bin/mkdir; codesign -f -s - $T/sdk11/bin/cache/dart-sdk/bin/mkdir 2>/dev/null; print '#!/bin/sh\necho fetched; "${0%/*}/mkdir" -p ../.dart_tool && echo {} > ../.dart_tool/package_config.json && echo new > ../pubspec.lock' > $T/sdk11/bin/cache/dart-sdk/bin/dart; chmod +x $T/sdk11/bin/flutter $T/sdk11/bin/cache/dart-sdk/bin/dart
+group() { (cd $G/app && PUBJAIL_HOME=$T/home11 PATH=$T/sdk11/bin:$PATH $TOOL "$@" 2>&1); }
+check "workspace: its root files and members are asked for" 1 $(group flutter build apk | grep -c '^  pubjail allow-folder ../pubspec.yaml ../member$'); group allow-folder ../pubspec.yaml ../member >/dev/null; O=$(group flutter build apk)
+check "workspace: only its root files and members are there" 1 $(print -r -- $O | grep -c '^version=1 own=1 near=app member pubspec.lock pubspec.yaml $'); check "workspace: the message says where the lock file is" 1 $(print -r -- $O | grep -c "lock file of this pub workspace is $G/pubspec.lock[.]"); check "workspace: your lock file stays the same" old "$(cat $G/pubspec.lock)"; check "workspace: packages are downloaded once" "1 0" "$(print -r -- $O | grep -c fetched) $(group flutter build apk | grep -c fetched)"
 print 'enum A { @TaskLocal static var x: Int? }' > $T/macro.swift; MACRO=(${=$(sed -n "s/.* -scheme .*'OTHER_SWIFT_FLAGS=\$(inherited) \([^']*\)'.*/\1/p" ${0:A:h:h}/lib/shims/xcrun)})
 /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/xcrun swiftc $MACRO -module-cache-path $T/modules -typecheck $T/macro.swift >/dev/null 2>&1; check "iPhone apps with Swift macros compile inside a sandbox" 0 $?
 check "clean never deletes outside a sandbox" 0 $(grep -c 'rm -rf "\${TARGET\|rm -rf "\${SHARED' ${0:A:h:h}/bin/pubjail)

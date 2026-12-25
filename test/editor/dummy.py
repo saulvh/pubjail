@@ -1,5 +1,6 @@
-import json,os,shutil,socket
-here=os.path.dirname(os.path.abspath(__file__))
+import json,os,shutil,socket,subprocess
+here=os.path.dirname(os.path.abspath(__file__)); tool=os.path.dirname(os.path.dirname(here))+'/bin/pubjail'
+def allow(work,name,*paths): subprocess.run([tool,'allow-folder',*paths],cwd=f'{work}/{name}',env={**os.environ,'PUBJAIL_HOME':work+'/pj'},stdout=subprocess.DEVNULL,check=True)
 def write(path,text):
     os.makedirs(os.path.dirname(path),exist_ok=True)
     if os.path.exists(path) and open(path).read()==text: return
@@ -28,7 +29,7 @@ def build(work,flutter,form,mode,inject,hosted,names=('app',),more={},hostile=Fa
     for p in (work+'/out',packages): os.makedirs(p,exist_ok=True)
     for p in (project+'/lib/planted.dart',packages+'/planted'):
         if os.path.exists(p): os.remove(p)
-    write(secret,'dummy-secret'); write(work+'/pj/editor-folders.txt',work+'/nosy\n')
+    write(secret,'dummy-secret'); shutil.rmtree(work+'/pj/folders',ignore_errors=True); shutil.rmtree(work+'/space',ignore_errors=True)
     for d,_,fs in os.walk(here+'/nosy'):
         for f in fs:
             with open(os.path.join(d,f)) as g: write(os.path.join(plugin,os.path.relpath(d,here+'/nosy'),f),g.read())
@@ -46,4 +47,5 @@ def build(work,flutter,form,mode,inject,hosted,names=('app',),more={},hostile=Fa
         for f,text in {'main.dart':MAIN,'other.dart':'const int other = 1;\n',**more}.items(): write(f'{d}/lib/{f}',text)
         write(d+'/pubspec.yaml','name: app\nenvironment:\n  sdk: ^3.10.0\ndependencies:\n  flutter:\n    sdk: flutter\n  collection: any\n'); write(d+'/analysis_options.yaml','include: package:nosy/options.yaml\n')
         write(d+'/.dart_tool/package_config.json',json.dumps({'configVersion':2,'packages':[{'name':n,'rootUri':p if n=='app' else 'file://'+p,'packageUri':'lib/','languageVersion':'3.10'} for n,p in places.items()]}))
+        allow(work,name,'../nosy')
     return listener,planted
