@@ -33,6 +33,7 @@ AUTO=re.compile('('+URL+r'(?![^\s()\[\]"\'<>.,;:!?*`]))|(?:https?|ftp|mailto)(?=
 def calmed(text): return AUTO.sub(lambda m:m.group() if m.group(1) else '@ ' if m.group()=='@' else m.group()+' ',text)
 def simple(text,limit): return CONTROL.sub('',ENDS.sub('\n',text[:limit]))
 def safe(text): return calmed(OPENING.sub('< ',RISKY.sub(r'\1 :',LINK.sub('] (',POINTED.sub(r'\1',text)).replace('![','! [').replace(']:','] :'))))
+def plainly(text): return simple(text,SHORT).replace('](','] (')
 def note(v): return calmed(simple(v,SHORT)).replace('](','] (') if type(v) is str else NOTHING
 def web(v): return v if type(v) is str and WEB.fullmatch(v) else NOTHING
 def code(text,language=''): return '\n\n```'+language+'\n'+safe(simple(text,WORDS).replace('```','` ` `')).strip('\n')+'\n```\n\n'

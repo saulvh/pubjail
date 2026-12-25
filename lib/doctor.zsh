@@ -1,7 +1,7 @@
 BAD=0
-good() { print -r -- "  ok    $1"; }
-bad() { print -r -- "  FIX   $1"; print -r -- "        $2"; BAD=1; }
-note() { print -r -- "  note  $1"; }
+good() { print -r -- "  ok    ${(V)1}"; }
+bad() { print -r -- "  FIX   ${(V)1}"; print -r -- "        ${(V)2}"; BAD=1; }
+note() { print -r -- "  note  ${(V)1}"; }
 
 BASICS=0; ANDROID=0; IPHONE=0
 print "Basics"
@@ -48,12 +48,13 @@ if [[ $OSTYPE = darwin* ]]; then
   MORE=(${(0)"$(/usr/bin/python3 -I -c '
 import os,re,sys
 todo=sys.argv[1:]; tops=set(todo); seen=0; found=[]; copies=[]; above=set()
-NAMES=(b"dart.analyzerPath",b"editor.rename.enablePreview")
+START=("analyzerPath","analyzerVmAdditionalArgs","analyzerVmServicePort","env","sdkPath","flutterSdkPath","getDartSdkCommand","getFlutterSdkCommand")
 def named(path):
     try:
         if not os.path.isfile(path): return []
         with open(path,"rb") as f: text=f.read().replace(b"\0",b"")
-        text=re.sub(rb"\\u00([0-9A-Fa-f]{2})",lambda m:bytes([int(m[1],16)]),text); return [k for k,n in zip("sr",NAMES) if n in text]
+        text=re.sub(rb"\\u00([0-9A-Fa-f]{2})",lambda m:bytes([int(m[1],16)]),text)
+        names=["dart."+n for n in START if b"\"dart."+n.encode()+b"\"" in text]; return ["s"+", ".join(names)+"\t"]*bool(names)+["r"]*(b"editor.rename.enablePreview" in text)
     except OSError: return []
 def settings(d):
     path=os.path.join(d,".vscode/settings.json")
@@ -75,7 +76,7 @@ for d in todo:
 sys.stdout.write("\0".join(found))' ${(u)TOPS} 2>/dev/null)"})
   [[ ${MORE[-1]-} != more ]] || { MORE[-1]=(); note "only the first 20000 folders of this project were searched for files that change what VS Code starts"; }
   for D in ${(u)${(M)MORE:#f*}#f}; do note "unless dart.flutterSdkPath is in your VS Code settings, VS Code can use $D as Flutter, and then nothing in it runs in pubjail"; done
-  for D in ${(u)${(M)MORE:#s*}#s}; do note "$D names dart.analyzerPath. If you open its folder in VS Code and trust it, that setting is used instead of yours, and the analysis can run outside pubjail"; done
+  for D in ${(u)${(M)MORE:#s*}#s}; do note "${D#*$'\t'} names ${D%%$'\t'*}. If you open its folder in VS Code and trust it, that is used instead of your own setting, and the analysis can run outside pubjail"; done
   for D in ${(u)${(M)MORE:#r*}#r}; do note "$D names editor.rename.enablePreview. If it is off, a rename in VS Code changes other files without asking you"; done
   LISTS+=(${${(M)MORE:#l*}#l})
   for D in ${(u)LISTS}; do note "VS Code starts the programs listed in $D by itself once you trust its folder, and they run outside pubjail"; done

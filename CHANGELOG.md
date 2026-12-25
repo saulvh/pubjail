@@ -5,7 +5,7 @@
 **VS Code**
 
 - On a Mac, pubjail can run the Dart analysis server that VS Code starts, with its plugins, in a sandbox. Before, a bad package named in `analysis_options.yaml` could run code outside pubjail as soon as you opened the project. `pubjail editor` prints the settings to add. The README says what this doesn't protect.
-- `pubjail doctor` names files in a project, or in the folders above it, that can make VS Code use another Flutter or Dart, so that nothing runs in pubjail, or start programs by itself. It searches the folders of the project too. It also names each `.vscode/settings.json` that changes `dart.analyzerPath` or `editor.rename.enablePreview`.
+- `pubjail doctor` names files in a project, or in the folders above it, that can make VS Code use another Flutter or Dart, so that nothing runs in pubjail, or start programs by itself. It searches the folders of the project too. It also names each `.vscode/settings.json` that changes which Dart or analysis server starts, such as `dart.analyzerPath` or `dart.sdkPath`, or `editor.rename.enablePreview`.
 - Packages outside the project stay closed in VS Code until you allow them with `pubjail allow-folder`, the same list as for builds. VS Code shows the exact command.
 - `pubjail clean` also deletes the folders that this uses.
 

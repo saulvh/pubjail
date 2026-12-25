@@ -1,8 +1,8 @@
-import errno,fcntl,json,os,re,shlex,stat,subprocess,sys,unicodedata,urllib.parse
+import errno,fcntl,itertools,json,os,re,shlex,stat,subprocess,sys,unicodedata,urllib.parse
 sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import hiding
 from boxes import fold,gone,key
-PRIVATE=('.git','.ssh','.aws'); COPIES=('build','.dart_tool','android/.gradle','android/app/.cxx','ios/Pods'); KEPT=('package_config.json','package_graph.json','version'); SPECS=('pubspec.yaml','pubspec.lock','pubspec_overrides.yaml'); OUTPUT={'.git','.dart_tool','build','node_modules','Pods','.symlinks','ephemeral'}
+PRIVATE=('.git','.ssh','.aws'); COPIES=('.dart_tool','android/.gradle','android/app/.cxx','ios/Pods'); BUILDS={'pubspec.yaml','build.gradle','build.gradle.kts'}; KEPT=('package_config.json','package_graph.json','version'); SPECS=('pubspec.yaml','pubspec.lock','pubspec_overrides.yaml'); ANY='.*'; LONGEST=900; MOST=5000; OUTPUT={'.git','.dart_tool','build','node_modules','Pods','.symlinks','ephemeral'}
 ODD=re.compile('[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff\\\\]|//|/\\.\\.?(/|$)')
 CLOSED=('/.vol','/dev','/System/Volumes'); LOOK=0x40000000|os.O_DIRECTORY|os.O_CLOEXEC; LIST=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC
 def number_of(s): return s.st_dev,s.st_ino
@@ -37,31 +37,64 @@ def address(path): return 'file://'+urllib.parse.quote(path)
 class Found:
     def __init__(self,shown,path,rest,own,number,file): self.shown=shown; self.path=path; self.rest=rest; self.own=own; self.number=number; self.file=file
 def inside(path,places): return any(path==p or path.startswith(p.rstrip('/')+'/') for p in places)
-def letters(text,fold):
-    out=''
+def letters(text):
+    out=[]
     for c in text:
-        if c.isascii() and c.isalpha(): out+=f'[{c.lower()}{c.upper()}]' if fold else c
-        elif c.isascii() and c.isdigit() or c in '/_-': out+=c
-        elif ord(c)<128 and c.isprintable() and c!='"': out+='\\'+c
-        else: out+='.+'
+        if c.isascii() and c.isalpha(): out.append(f'[{c.lower()}{c.upper()}]')
+        elif c.isascii() and c.isdigit() or c in '/_-': out.append(c)
+        elif ord(c)<128 and c.isprintable() and c!='"': out.append('\\'+c)
+        else: out+=['.',ANY]
     return out
 def shape(pattern):
-    out=''; i=0
+    out=[]; i=0
     while i<len(pattern):
         c=pattern[i]; i+=1
-        if c=='*': out+='.*'
-        elif c=='?': out+='.+'
+        if c=='*': out.append(ANY)
+        elif c=='?': out+=['.',ANY]
         elif c=='[':
             j=i+(pattern[i:i+1]=='!'); j+=pattern[j:j+1]==']'; end=pattern.find(']',j)
-            if end<0: out+='\\['
-            else: out+='.+'; i=end+1
-        else: out+=letters(c,True)
+            if end<0: out.append('\\[')
+            else: out+=['.',ANY]; i=end+1
+        else: out+=letters(c)
     return out
-def rule(folder,pattern,fixed=False): return '^'+letters(folder.rstrip('/'),True)+('/' if fixed else '/(.*/)?')+shape(pattern)+'(/|$)'
+def merged(parts):
+    out=[]; many=False
+    for t in [*parts,'']:
+        if t==ANY: many=True; continue
+        if many and t!='.': out.append(ANY); many=False
+        out.append(t)
+    return out[:-1]
+def search(parts,count,end='(?:/|$)'):
+    pieces=[[]]
+    for t in merged(parts): pieces.append([]) if t==ANY else pieces[-1].append(t)
+    pieces=[''.join(x) for x in pieces]
+    if len(pieces)==1: return pieces[0]+end
+    out=pieces[0]; last=pieces.pop(); pieces.append(last+end)
+    if last=='': pieces.pop()
+    for x in pieces[1:]: n=f'n{next(count)}'; out+=f'(?=(?P<{n}>.*?{x}))(?P={n})'
+    return out
+class Rule:
+    def __init__(self,at,body,loose=True): self.at=tuple(merged(letters(at.rstrip('/')))); self.body=tuple(merged(body)); self.loose=loose
+    def same(self): return self.at,self.body,self.loose
+    def find(self,count):
+        whole=search([*self.at,'/',*self.body],count)
+        return '^'+whole if not self.loose or self.body[:1]==(ANY,) else f'^(?:{whole}|{search([*self.at,"/",ANY,"/",*self.body],count)})'
 def rules_for(folder,pattern):
     for p in hiding.ways(pattern):
-        if '/' not in p: yield rule(folder,p)
-        elif (at:=hiding.placed(folder,p))[1]: yield rule(*at,True)
+        if '/' not in p: yield Rule(folder,shape(p))
+        elif (at:=hiding.placed(folder,p))[1]: yield Rule(at[0],shape(at[1]),False)
+def finder(rules): count=itertools.count(); return re.compile('|'.join(r.find(count) for r in rules) or '(?!)',re.S)
+def written(rules,end='(/|$)'):
+    groups={}; wide=lambda parts:''.join('.' if t[0]=='[' else t for t in parts)
+    for r in rules:
+        for at,body in ((''.join(r.at),''.join(r.body)),(wide(r.at),''.join(r.body)),(wide(r.at),wide(r.body))):
+            start='^'+at+'/'+('(.*/)?' if r.loose else '')
+            if len((start+body+end).encode())<=LONGEST: break
+        else: raise hiding.Stop('too long','long')
+        rows=groups.setdefault(start,[[]])
+        if len((start+'|'.join([*rows[-1],body])+end).encode())>LONGEST-2: rows.append([])
+        rows[-1].append(body)
+    return [f'{start}({"|".join(row)}){end}' for start,rows in groups.items() for row in rows]
 def number(p):
     try: s=os.lstat(p)
     except FileNotFoundError: return None
@@ -75,7 +108,7 @@ def few(names):
     return out
 class Access:
     def __init__(self,names,dart,home,base,cache):
-        self.home=home; self.base=base; self.cache=cache; self.places={}; self.missing={}; self.allowed={}; self.singles=set(); self.askers={}; self.trouble=[]; self.rules=[]; self.links=set(); self.closed=set(); self.copies=[]; self.kept=[]; self.unclear=None; self.named={}; self.read={}
+        self.home=home; self.base=base; self.cache=cache; self.places={}; self.missing={}; self.allowed={}; self.singles=set(); self.askers={}; self.trouble=[]; self.rules=[]; self.links=set(); self.closed=set(); self.copies=[]; self.kept=[]; self.lines=[]; self.old=[],[]; self.unclear=None; self.named={}; self.read={}
         self.names=sorted(set(names)); self.bad=not all([self.settle(n,True) for n in self.names]); self.roots=sorted({p for p,_,_ in self.places.values()})
         if self.bad: return
         flutter=os.path.dirname(os.path.dirname(os.path.dirname(dart))); self.dart=dart
@@ -219,28 +252,31 @@ class Access:
     def hide(self):
         own=[]
         for folder in self.folders:
-            self.rules+=[rule(folder,p) for p in (*PRIVATE,*hiding.SECRET)]; d=os.path.dirname(folder); own.append(folder)
+            self.rules+=[Rule(folder,shape(p)) for p in (*PRIVATE,*hiding.SECRET)]; d=os.path.dirname(folder); own.append(folder)
             while d not in ('/',self.home): own.append(d); d=os.path.dirname(d)
-        for tool in self.tools: self.rules+=[rule(tool,p) for p in (*PRIVATE,*hiding.SECRET)]
-        if self.cache: self.rules.append('^'+letters(self.cache,True)+'/git/cache(/|$)')
-        found=[]; packs=set(self.folders)
+        for tool in self.tools: self.rules+=[Rule(tool,shape(p)) for p in (*PRIVATE,*hiding.SECRET)]
+        if self.cache: self.rules.append(Rule(self.cache,letters('git/cache'),False))
+        found=[]; packs={f:f for f in self.folders}; built={f:f for f in self.folders}
         for folder in self.folders:
             for d,ds,fs in self.tour(folder):
                 names=set(map(fold,fs))
                 if '.pubjailhide' in names: own.append(d)
-                if 'pubspec.yaml' in names: packs.add(d)
+                if 'pubspec.yaml' in names: packs[d]=folder
+                if BUILDS&names: built[d]=folder
                 ds[:]=[n for n in ds if n!='.git']
-        listed=[(d,p) for d in sorted(set(own)) for p in hiding.patterns(d)]+[(t,p) for d,tops in self.allowed.items() for p in hiding.patterns(d) for t,only in tops if not only]; exact=[(d,p,r) for d,p in listed for r in rules_for(d,p)]
-        if listed: self.copies=['^'+letters(d,True)+'/'+shape(n)+'(/|$)' for d in sorted(packs) for n in COPIES]; self.kept=[f'{d}/.dart_tool/{n}' for d in sorted(packs) for n in KEPT]
-        self.rules+=dict.fromkeys(r for _,_,r in exact)
-        names=re.compile('|'.join(f'(?:{shape(p)})' for p in (*PRIVATE,*hiding.SECRET,*(p for _,p in listed if '/' not in p))),re.S); deep=[r for _,p,r in exact if '/' in p]
-        paths=re.compile('|'.join(f'(?:{r})' for r in deep),re.S) if deep else None
-        self.test=re.compile('|'.join(f'(?:{r})' for r in self.rules),re.S); self.built=re.compile('|'.join(f'(?:{r})' for r in self.copies) or '(?!)',re.S)
+        listed=[(d,p) for d in sorted(set(own)) for p in hiding.patterns(d)]+[(t,p) for d,tops in self.allowed.items() for p in hiding.patterns(d) for t,only in tops if not only]; exact=[]
+        for d,p in dict.fromkeys(listed):
+            exact+=[(p,r) for r in rules_for(d,p)]
+            if len(exact)>MOST: raise hiding.Stop('too many','many')
+        if listed: self.copies=[Rule(f,letters(n)) for f in self.folders for n in COPIES]+[Rule(f,letters(os.path.relpath(d+'/build',f)),False) for d,f in sorted(built.items())]; self.kept=[f'{d}/.dart_tool/{n}' for d in sorted(packs) for n in KEPT]
+        self.rules=list({r.same():r for r in [*self.rules,*(r for _,r in exact)]}.values())
+        count=itertools.count(); names=re.compile('|'.join(f'(?:{search(shape(p),count,"$")})' for p in dict.fromkeys((*PRIVATE,*hiding.SECRET,*(p for _,p in listed if '/' not in p)))),re.S); deep=[r for p,r in exact if '/' in p]
+        paths=finder(deep); self.test=finder(self.rules); self.built=finder(self.copies)
         for folder in self.folders:
             for d,ds,fs in self.tour(folder):
                 for n in ds+fs:
                     p=os.path.join(d,n)
-                    if (names.fullmatch(n) or names.fullmatch(fold(n)) or paths and paths.search(fold(p))) and self.test.search(fold(p)):
+                    if (names.match(n) or names.match(fold(n)) or deep and paths.search(fold(p))) and self.test.search(fold(p)):
                         found.append(p)
                         if not self.test.search(p): self.links.add(p)
                         if os.path.islink(p): ends=self.ends(p); self.links|=ends; found+=ends
@@ -249,12 +285,14 @@ class Access:
         twice={n for p in found for f in hiding.files(p) if (n:=number(f)) and n!='unclear'}
         if twice: self.links|={f for folder in (*self.folders,*self.singles) for f in hiding.files(folder) if number(f) in {*twice,'unclear'}}
         self.links={p for p in self.links if (inside(p,self.folders) or p in self.singles) and p not in self.folders}
+        self.lines=written(self.rules); self.old=written(self.copies),written(self.copies,'/')
     def hides(self,path): return bool(self.test.search(fold(path))) or inside(path,self.links) or path not in self.kept and bool(self.built.search(fold(path)))
     def text(self):
-        quote=lambda p:'"'+p.replace('\\','\\\\').replace('"','\\"')+'"'; ends='(/|$)'
+        quote=lambda p:'"'+p.replace('\\','\\\\').replace('"','\\"')+'"'
         out=[f'(allow file-test-existence (path-ancestors {quote(p)}))\n(allow file-test-existence file-read* (subpath {quote(p)}))' for p in self.folders+self.tools]+[f'(allow file-test-existence (path-ancestors {quote(p)}))\n(allow file-test-existence file-read* (literal {quote(p)}))' for p in sorted(self.singles)]
-        out+=[f'(deny file-read-data file-read-xattr file-link (with no-report) (regex #"{p}"))\n(deny file-test-existence (with no-report) (regex #"{p[:-len(ends)]}/"))' for p in self.copies]+[f'(allow file-test-existence file-read-data file-read-xattr (literal {quote(p)}))' for p in self.kept]
-        out+=[f'(deny file-test-existence file-read-data file-read-xattr file-link (with no-report) (regex #"{r}"))' for r in self.rules]
+        any_of=lambda lines:' '.join(f'(regex #"{r}")' for r in lines)
+        if self.old[0]: out+=[f'(deny file-read-data file-read-xattr file-link (with no-report) {any_of(self.old[0])})\n(deny file-test-existence (with no-report) {any_of(self.old[1])})']+[f'(allow file-test-existence file-read-data file-read-xattr (literal {quote(p)}))' for p in self.kept]
+        out+=[f'(deny file-test-existence file-read-data file-read-xattr file-link (with no-report) {any_of(self.lines)})']
         out+=[f'(deny file-test-existence file-read-data file-read-xattr file-link (with no-report) (subpath {quote(p)}))' for p in sorted(self.links)]
         out+=[f'(allow file-test-existence (literal {quote(p)}))' for p in sorted(self.closed)]
         return '\n'.join(out)+'\n'

@@ -1,17 +1,20 @@
 import json,os,queue,select,signal,subprocess,sys,threading,time
-SAID={'refused':'refused something from the analysis server','deaf':'stopped the analysis server: it does not read its messages','unclear':'stopped the analysis server: it sent something unclear','failed':'stopped after an error','leftover':'could not stop a leftover process of the analysis server','first':'the editor did not start with initialize','hidden':'could not use a .pubjailhide file or read a folder of this project, so it is not clear what to hide. A .pubjailhide must be a normal file, not a link','own':'this project contains your own files, so it cannot be opened to package code','preview':'stopped: Flutter Widget Preview is not turned off in VS Code','prepare':'could not prepare the folder for the editor. Close VS Code and run: pubjail clean','proxy':'the download proxy did not start','watcher':'stopped: the watcher ended','kept':'could not clean up after an editor window that was closed. Close VS Code and run: pubjail clean'}
+SAID={'refused':'refused something from the analysis server','deaf':'stopped the analysis server: it does not read its messages','unclear':'stopped the analysis server: it sent something unclear','failed':'stopped after an error','leftover':'could not stop a leftover process of the analysis server','first':'the editor did not start with initialize','hidden':'could not use a .pubjailhide file or read a folder of this project, so it is not clear what to hide. A .pubjailhide must be a normal file, not a link','many':'there are too many lines in .pubjailhide files, or they have too many ** parts. Use fewer lines, such as one folder instead of each file in it','long':'the name of a folder of this project, or a line in a .pubjailhide file, is too long for the Mac sandbox','sandbox':'the Mac sandbox did not start, so no analysis runs','own':'this project contains your own files, so it cannot be opened to package code','preview':'stopped: Flutter Widget Preview is not turned off in VS Code','prepare':'could not prepare the folder for the editor. Close VS Code and run: pubjail clean','proxy':'the download proxy did not start','watcher':'stopped: the watcher ended','kept':'could not clean up after an editor window that was closed. Close VS Code and run: pubjail clean'}
 talk=os.dup(2); null=os.open('/dev/null',os.O_RDWR); os.dup2(null,2)
 def say(name):
     try: os.write(talk,f'pubjail: {SAID[name]}\n'.encode())
     except OSError: pass
-def leave(name): say(name); sys.exit(1)
+def leave(name): say(name); name=='first' or tell(name); sys.exit(1)
+def tell(name):
+    try: send('client',{'jsonrpc':'2.0','method':'window/showMessage','params':{'type':1,'message':'pubjail: '+SAID[name]}})
+    except (OSError,ValueError): pass
 def failed(*_): say('failed')
 sys.excepthook=failed
 sys.dont_write_bytecode=True; here=os.path.dirname(os.path.abspath(__file__)); lib=os.path.dirname(here); sys.path.insert(0,here)
 import boxes
 from access import Access,named,real
 from relay import Relay,strict
-from shape import note
+from shape import plainly
 dart=real(sys.argv[1]); args=[a for a in sys.argv[2:] if a not in ('--lsp','language-server') and not a.startswith('--protocol')]
 client_in=sys.stdin.buffer; client_out=sys.stdout.buffer; gate=threading.Lock(); inner=threading.Lock(); order=threading.Lock(); waiting=queue.Queue(); SLOW=60; FULL=1<<29; held=[0]
 def read(stream,most=1<<28,parts=None):
@@ -55,6 +58,8 @@ if not dart or not home or not base: leave('prepare')
 names=[named(f.rstrip('/')) for f in folders if type(f) is str and f[:5].lower()=='file:']
 if None in names: leave('own')
 access=Access(names,dart,home,base,cache)
+if access.unclear=='many': leave('many')
+if access.unclear=='long': leave('long')
 if access.unclear: leave('hidden')
 if access.bad: leave('own')
 box=base+'/editor/'+boxes.key(access.roots); X=box+'/box'; name=f'{os.getpid()}-{os.urandom(4).hex()}'; run=X+'/run/'+name; own=base+'/editor-state/'+name
@@ -95,16 +100,19 @@ told=[0]; begun=[False]
 def missing():
     if len(access.missing)==told[0]: return
     told[0]=len(access.missing)
-    for text in access.advice()[:5]: send('client',{'jsonrpc':'2.0','method':'window/showMessage','params':{'type':2,'message':note('pubjail: '+text)}})
+    for text in access.advice()[:5]: send('client',{'jsonrpc':'2.0','method':'window/showMessage','params':{'type':2,'message':plainly('pubjail: '+text)}})
 def outward():
+    heard=False
     try:
         while (raw:=read(server.stdout,1<<25,1000000)) is not None:
+            heard=True
             with order: messages=relay.outward(raw)
             for m in messages: send(*m)
     except Exception: relay.stopped or say('unclear')
     if relay.stopped: return
     try: code[0]=server.wait(5)
     except subprocess.TimeoutExpired: code[0]=1
+    if not heard and code[0]==65: say('sandbox'); tell('sandbox')
     finish()
 def inward(raw):
     with order: messages=relay.inward(raw)
