@@ -219,7 +219,7 @@ class Access:
     def text(self):
         quote=lambda p:'"'+p.replace('\\','\\\\').replace('"','\\"')+'"'
         out=[f'(allow file-read* (subpath {quote(p)}))' for p in self.folders+self.tools]
-        out+=[f'(deny file-read-data file-link (with no-report) (regex #"{p}"))' for p in self.copies]+[f'(allow file-read-data (literal {quote(p)}))' for p in self.kept]
-        out+=[f'(deny file-read-data file-link (with no-report) (regex #"{r}"))' for r in self.rules]
-        out+=[f'(deny file-read-data file-link (with no-report) (subpath {quote(p)}))' for p in sorted(self.links)]
+        out+=[f'(deny file-read-data file-read-xattr file-link (with no-report) (regex #"{p}"))' for p in self.copies]+[f'(allow file-read-data file-read-xattr (literal {quote(p)}))' for p in self.kept]
+        out+=[f'(deny file-read-data file-read-xattr file-link (with no-report) (regex #"{r}"))' for r in self.rules]
+        out+=[f'(deny file-read-data file-read-xattr file-link (with no-report) (subpath {quote(p)}))' for p in sorted(self.links)]
         return '\n'.join(out)+'\n'

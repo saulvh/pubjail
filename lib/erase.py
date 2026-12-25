@@ -50,7 +50,8 @@ def clear(path):
             except OSError: pass
 path=sys.argv[1]
 if not os.path.isabs(path) or os.path.normpath(path)!=path or path.count('/')<3: sys.exit('pubjail: refused to delete '+ascii(path))
-subprocess.run(['/bin/rm','-rf',path],stdin=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+try: subprocess.run(['/bin/rm','-rf',path],stdin=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5)
+except subprocess.TimeoutExpired: pass
 for i in range(3):
     if gone(path): sys.exit(0)
     clear(path)

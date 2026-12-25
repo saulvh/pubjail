@@ -42,23 +42,29 @@ class Lines:
     def at(self,position):
         line,column=position['line'],position['character']
         if num(line) is NOTHING or num(column) is NOTHING: raise Refused('an unclear position')
-        if line>=len(self.starts): return len(self.text)
+        if line>=len(self.starts):
+            if self.cut: return len(self.text)
+            raise Refused('a position outside the file')
         if line not in self.rows:
             end=self.starts[line+1] if line+1<len(self.starts) else len(self.text); row=self.text[self.starts[line]:end].rstrip('\r\n'); self.rows[line]=(len(row),None if self.cut or row.isascii() else row.encode('utf-16-le','surrogatepass'))
         size,wide=self.rows[line]
+        if not self.cut and column>(size if wide is None else len(wide)//2): raise Refused('a position outside the line')
         if wide is None: return self.starts[line]+min(column,size)
         units=wide[:2*column]
         if len(units)>1 and 0xd8<=units[-1]<=0xdb: raise Refused('a position inside a letter')
         return self.starts[line]+len(units.decode('utf-16-le','surrogatepass'))
 def formatted(text,edits):
     if text is None: raise Refused('formatting of an unknown file')
-    lines=Lines(text); spans=[(lines.at(e['range']['start']),lines.at(e['range']['end']),e['newText']) for e in edits]
+    lines=Lines(text); spans=[(lines.at(e['range']['start']),lines.at(e['range']['end']),e) for e in edits]
     if any(a>b for a,b,_ in spans): raise Refused('an unclear formatting answer')
-    out=[]; at=0
-    for a,b,new in sorted(spans,key=lambda s:s[:2]):
+    out=[]; at=0; made=[]; last=None
+    for a,b,e in sorted(spans,key=lambda s:s[:2]):
         if a<at: raise Refused('an unclear formatting answer')
-        out.append(text[at:a]+new); at=b
+        if a==last: made[-1][1]=e['range']['end']; made[-1][2].append(e['newText'])
+        else: made.append([e['range']['start'],e['range']['end'],[e['newText']]])
+        out.append(text[at:a]+e['newText']); at=last=b
     if not same(''.join(out)+text[at:],text): raise Refused('formatting that changes the code')
+    return [{'range':{'start':a,'end':b},'newText':''.join(parts)} for a,b,parts in made]
 FILES=('.dart','/pubspec.yaml','/analysis_options.yaml'); IDENTIFIER=re.compile(r'[A-Za-z_$][A-Za-z0-9_$]*'); WORDLY=re.compile(r'[\w$]'); IN_FILE={'dart.edit.organizeImports','dart.edit.fixAll','dart.edit.sortMembers'}
 ASK={'pubjail':{'label':'Changes from Dart or a plugin','needsConfirmation':True,'description':'Check each change before you apply it'}}; WAIT=30
 def spelled(uri):
@@ -80,7 +86,8 @@ class Spot:
     def beside(self,edit):
         if edit is None: return True
         for r in [edit['insert'],edit['replace']] if 'insert' in edit else [edit.get('range',edit)]:
-            a,b=self.lines.at(r['start']),self.lines.at(r['end'])
+            try: a,b=self.lines.at(r['start']),self.lines.at(r['end'])
+            except Refused: return False
             if not a<=self.at<=b or not (WORD if self.dart else KEY).fullmatch(self.text,a,b) and not any(x<=a and b<=y for x,y in self.strings): return False
         return True
 def bare(item):
@@ -182,7 +189,8 @@ class Relay:
             text=self.text(path)
             names={old,old.lstrip('$')}-{''}
             if text is None or not names or not IDENTIFIER.fullmatch(new): return False
-            lines=Lines(text); inner=[]
+            lines=Lines(text); inner=[]; spans=sorted((lines.at(e['range']['start']),lines.at(e['range']['end'])) for e in edits)
+            if any(x[1]>y[0] for x,y in zip(spans,spans[1:])): return False
             for e in edits:
                 a,b=lines.at(e['range']['start']),lines.at(e['range']['end']); before=text[a:b]; dot='.' if before.startswith('.') else ''
                 if a>=b or before[len(dot):] not in names or e['newText']!=dot+new or 'insertTextFormat' in e or WORDLY.match(text,b): return False
@@ -197,9 +205,9 @@ class Relay:
         if method in ALONE and not self.alone(path): raise Refused('a change to a file that is open twice')
         if method in FORMATTING:
             edits=pick(result,every(PLAIN))
-            if edits is NOTHING or not path or not path.endswith('.dart'): raise Refused('an unclear formatting answer')
+            if edits is NOTHING or not path or self.runs(path): raise Refused('an unclear formatting answer')
             if self.current(path)!=params: raise Refused('formatting of older text')
-            formatted(params,edits); return edits
+            return formatted(params,edits)
         if method=='textDocument/rename': return self.edit(result,None,True,self.renamed(*params))
         if method=='workspace/willRenameFiles': return self.edit(result,None,True)
         if method not in self.answers: raise Refused('an answer to an unknown question')
@@ -326,7 +334,7 @@ class Relay:
             if not held: return empty
         elif 'textDocument' in params:
             found=self.access.walk(where,True)
-            if not found or found.number and not found.file or self.access.hides(found.path) or not SHOWN.search(found.path) or method in FORMATTING and not found.path.endswith('.dart'): return empty
+            if not found or found.number and not found.file or self.access.hides(found.path) or not SHOWN.search(found.path) or method in FORMATTING and self.runs(found.shown): return empty
             path=found.shown
         if method=='completionItem/resolve':
             given=params; data=params.get('data'); n=data.get('pubjail') if isinstance(data,dict) else None; path=self.places[n] if type(n) is int and 0<=n<len(self.places) else None

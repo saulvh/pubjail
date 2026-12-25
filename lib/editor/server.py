@@ -1,5 +1,5 @@
 import json,os,queue,select,signal,subprocess,sys,threading,time
-SAID={'refused':'refused something from the analysis server','deaf':'stopped the analysis server: it does not read its messages','unclear':'stopped the analysis server: it sent something unclear','failed':'stopped after an error','leftover':'could not stop a leftover process of the analysis server','first':'the editor did not start with initialize','hidden':'could not read a .pubjailhide file or a folder of this project, so it is not clear what to hide','own':'this project contains your own files, so it cannot be opened to package code','preview':'stopped: Flutter Widget Preview is not turned off in VS Code','prepare':'could not prepare the folder for the editor. Close VS Code and run: pubjail clean','proxy':'the download proxy did not start','watcher':'stopped: the watcher ended'}
+SAID={'refused':'refused something from the analysis server','deaf':'stopped the analysis server: it does not read its messages','unclear':'stopped the analysis server: it sent something unclear','failed':'stopped after an error','leftover':'could not stop a leftover process of the analysis server','first':'the editor did not start with initialize','hidden':'could not read a .pubjailhide file or a folder of this project, so it is not clear what to hide','own':'this project contains your own files, so it cannot be opened to package code','preview':'stopped: Flutter Widget Preview is not turned off in VS Code','prepare':'could not prepare the folder for the editor. Close VS Code and run: pubjail clean','proxy':'the download proxy did not start','watcher':'stopped: the watcher ended','kept':'could not clean up after an editor window that was closed. Close VS Code and run: pubjail clean'}
 talk=os.dup(2); null=os.open('/dev/null',os.O_RDWR); os.dup2(null,2)
 def say(name):
     try: os.write(talk,f'pubjail: {SAID[name]}\n'.encode())
@@ -59,7 +59,8 @@ if access.unclear: leave('hidden')
 if access.bad: leave('own')
 box=base+'/editor/'+boxes.key(access.roots); X=box+'/box'; name=f'{os.getpid()}-{os.urandom(4).hex()}'; run=X+'/run/'+name; own=base+'/editor-state/'+name
 with boxes.Gate(base):
-    boxes.sweep(base); os.makedirs(own); lock=boxes.held(own+'/lock')
+    if boxes.sweep(base): say('kept')
+    os.makedirs(own); lock=boxes.held(own+'/lock')
     try: boxes.prepare(X); boxes.keep(own,{'box':box,'run':run}); os.makedirs(run)
     except OSError: leave('prepare')
     with open(box+'/roots.json','w') as f: json.dump(access.roots,f)

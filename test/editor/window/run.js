@@ -299,6 +299,29 @@ const steps = {
     await vs.workspace.saveAll();
     return out;
   },
+  async order() {
+    const out = {};
+    for (const name of ['lib/order.dart', 'hook/build.dart']) {
+      const place = path.join(root, name), plain = fs.readFileSync(place, 'utf8'), doc = await vs.workspace.openTextDocument(place);
+      await vs.window.showTextDocument(doc, { preview: false });
+      await change(doc, '// x', '// y');
+      await set({ 'editor.formatOnSave': true });
+      await doc.save();
+      out[name] = { save: fs.readFileSync(place, 'utf8') };
+      await set({ 'editor.formatOnSave': false, 'editor.formatOnType': true });
+      await change(doc, doc.getText(), plain);
+      const end = new vs.Position(2, 0);
+      vs.window.activeTextEditor.selection = new vs.Selection(end, end);
+      await call('workbench.action.focusActiveEditorGroup');
+      await call('type', { text: '}' });
+      await pause(3000);
+      out[name].type = doc.getText();
+      await set({ 'editor.formatOnType': undefined });
+      await change(doc, doc.getText(), plain);
+      await doc.save();
+    }
+    return out;
+  },
   async guard() {
     const out = [], name = file('guard.dart').fsPath, plain = fs.readFileSync(name, 'utf8');
     for (const second of [null, '/System/Volumes/Data' + name]) {

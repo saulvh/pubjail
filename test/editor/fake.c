@@ -76,11 +76,17 @@ static void answer(const char *id, const char *result) {
   char body[4096]; int size = snprintf(body, sizeof body, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":%s}", id, result);
   printf("Content-Length: %d\r\n\r\n%s", size, body); fflush(stdout);
 }
+static void deep(const char *box) {
+  char name[4096]; snprintf(name, sizeof name, "%s/run", box); DIR *d = opendir(name); struct dirent *e;
+  while (d && (e = readdir(d))) if (*e->d_name != '.') { snprintf(name, sizeof name, "%s/run/%s", box, e->d_name); if (chdir(name)) continue; for (int i = 0; i < 3000; i++) if (mkdir("a", 0700) || chdir("a")) break; }
+  chdir(box); snprintf(name, sizeof name, "%s/tmp/deep", box); mkdir(name, 0700);
+}
 int main(int count, char **given) {
   const char *mode = given[count - 1]; char line[4096], id[64];
   if (!strcmp(mode, "--mode=probe")) probe(given[count - 4], given[count - 3], given[count - 2]);
   if (!strcmp(mode, "--mode=mess")) mess(getenv("HOME") ? strndup(getenv("HOME"), strlen(getenv("HOME")) - 5) : "");
   if (!strcmp(mode, "--mode=lock")) lock(strndup(getenv("HOME"), strlen(getenv("HOME")) - 5));
+  if (!strcmp(mode, "--mode=deep")) deep(strndup(getenv("HOME"), strlen(getenv("HOME")) - 5));
   if (!strcmp(mode, "--mode=leave") && !fork()) { setsid(); for (int i = 0; i < 3; i++) close(i); sleep(600); _exit(0); }
   for (;;) {
     size_t size = 0;

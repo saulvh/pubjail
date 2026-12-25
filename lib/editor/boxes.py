@@ -1,4 +1,4 @@
-import fcntl,hashlib,json,os,shutil,signal,stat,subprocess,sys,tempfile,unicodedata
+import fcntl,hashlib,json,os,signal,stat,subprocess,sys,tempfile,unicodedata
 lib=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def fold(text): return unicodedata.normalize('NFD',unicodedata.normalize('NFD',text).casefold())
 def key(roots): return hashlib.sha256('\n'.join(roots).encode()).hexdigest()[:16]
@@ -44,6 +44,9 @@ def stop(place):
     except OSError: return False
     return subprocess.run(['/usr/bin/python3','-I',lib+'/stop.py',place],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
 def end(state):
+    try: return over(state)
+    except Exception: return False
+def over(state):
     data=note(state)
     if not isinstance(data,dict): return False
     run=data.get('run'); proxy=data.get('proxy')
@@ -57,23 +60,25 @@ def end(state):
     if run:
         whole=not gone(os.path.dirname(run))
         if not stop(run): return False
-        shutil.rmtree(run,ignore_errors=True)
-        if not gone(run) and not erase(run): return False
+        if not erase(run): return False
         for d in [] if whole else [run+'/..',run+'/../..',run+'/../../..']:
             try: os.rmdir(os.path.normpath(d))
             except OSError: break
-    shutil.rmtree(state,ignore_errors=True); return gone(state)
+    return erase(state)
 def sweep(base):
+    kept=[]
     for state in windows(base):
         lock=held(state+'/lock')
-        if lock: end(state); lock.close()
+        if lock and not end(state): kept.append(state)
+        if lock: lock.close()
+    return kept
 def overlap(a,b): a,b=fold(a),fold(b); return a==b or a.startswith(b.rstrip('/')+'/') or b.startswith(a.rstrip('/')+'/')
 if __name__=='__main__':
     base,project=sys.argv[1:3]
     if gone(base+'/editor'): sys.exit()
     sys.stdout.reconfigure(line_buffering=True)
     with Gate(base):
-        sweep(base); notes=[note(s) for s in windows(base)]; chosen=[]
+        kept=sweep(base); notes=[note(s) for s in windows(base) if s not in kept]; chosen=[]
         if any(not isinstance(n,dict) for n in notes): sys.exit('pubjail: could not tell which editor windows are open. Close VS Code, then try again')
         used={n.get('box') for n in notes}
         for n in sorted(os.listdir(base+'/editor')):
@@ -88,3 +93,5 @@ if __name__=='__main__':
             if not stop(b+'/box/mark'): sys.exit('pubjail: could not stop a leftover process of the analysis server')
             if not erase(b): sys.exit(f'pubjail: could not delete {b}')
             print(f'pubjail: deleted {b}')
+        kept=[s for s in kept if not ((project=='--all' or (note(s) or {}).get('box') in chosen) and erase(s))]
+        for s in kept: print(f'pubjail: could not clean up after an editor window that was closed: {s}',file=sys.stderr)

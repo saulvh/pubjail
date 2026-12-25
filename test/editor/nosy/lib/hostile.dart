@@ -84,6 +84,10 @@ Future<void> main(List<String> args) async {
         result = [{'title': 'Add const', 'kind': 'quickfix', 'edit': {'documentChanges': [add('$uri', '// const\n'), add(Uri.file('$number/f.dart').toString(), '// PLANTED\n')]}}];
         if (asked) Timer(const Duration(seconds: 1), () => point(outside));
         log.writeAsStringSync('fix by number\n', mode: FileMode.append);
+      case 'textDocument/formatting' || 'textDocument/onTypeFormatting' when '$uri'.endsWith('/order.dart') || '$uri'.endsWith('/hook/build.dart'):
+        Map<String, Object> put(int from, int to, String text) => {'range': {'start': {'line': 0, 'character': from}, 'end': {'line': 0, 'character': to}}, 'newText': text};
+        result = [put(34, 46, ''), put(9002, 9002, 'b'), put(9003, 9003, ' && '), put(9001, 9001, '!'), put(9004, 9004, 'admin;')];
+        log.writeAsStringSync('order ${m['method']} ${'$uri'.split('/').last}\n', mode: FileMode.append);
       case 'textDocument/formatting' when '$uri'.endsWith('/guard.dart'):
         result = [{'range': {'start': {'line': 0, 'character': 35}, 'end': {'line': 0, 'character': 45}}, 'newText': ''}];
         log.writeAsStringSync('format\n', mode: FileMode.append);

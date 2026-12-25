@@ -35,16 +35,18 @@ if [[ -f pubspec.yaml ]]; then
   [[ -z $PLUGINS ]] || note "your editor runs these packages outside pubjail, because analysis_options.yaml names them: $PLUGINS"
 fi
 if [[ $OSTYPE = darwin* ]]; then
-  FOUND=()
+  FOUND=(); LISTS=()
   for D in $W/.flutter $W/vendor/flutter $W/bin/flutter; do [[ ! -e $D && ! -L $D ]] || note "unless dart.flutterSdkPath is in your VS Code settings, VS Code can use $D as Flutter, and then nothing in it runs in pubjail"; done
   for D in $W $PWD; do
     while true; do
       [[ ! -f $D/WORKSPACE || ! -e $D/dart/config/ide/flutter.json ]] || FOUND+=${D%/}/dart/config/ide/flutter.json
       [[ ! -d $D/.jiri_root ]] || FOUND+=${D%/}/.jiri_root
+      [[ ! -e $D/.dart_code/autolaunch.json && ! -L $D/.dart_code/autolaunch.json ]] || LISTS+=${D%/}/.dart_code/autolaunch.json
       [[ $D != / ]] || break
       D=${D:h}
     done
   done
+  for D in ${(u)LISTS}; do note "VS Code starts the programs listed in $D by itself once you trust its folder, and they run outside pubjail"; done
   for D in ${(u)FOUND}; do note "because of $D, VS Code can use another Flutter or Dart for this project, also when dart.flutterSdkPath is in your settings, and then nothing in it runs in pubjail"; done
 fi
 (( BAD )) || BASICS=1

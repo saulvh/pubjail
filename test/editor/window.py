@@ -8,10 +8,11 @@ def check(name,ok,seen=''):
     if not ok: bad.append(name)
 for n in ('collection-1.19.1','characters-1.4.1','meta-1.18.0','vector_math-2.2.0','material_color_utilities-0.13.0'):
     if not os.path.isdir(f'{cache}/{n}'): shutil.copytree(os.path.expanduser('~/.pub-cache/hosted/pub.dev/')+n,f'{cache}/{n}')
+ORDER='bool guard(bool admin, bool b) => b && !admin;\n// x\n\nvoid main() {}\n'
 more={'uses.dart':"import 'main.dart';\n\nconst home = Home();\n",'fix.dart':"final words = Text('a');\n",'imports.dart':"import 'package:flutter/material.dart';\nimport 'dart:math';\nimport 'dart:io';\nimport 'dart:async';\n\nfinal a = [Timer, File, Text];\n"}
-if hostile: more.update({'lines.dart':'const a = 1;\n'*10,'typing.dart':'int a = 1;\n\n\n','way.dart':'int way = 1;\n','guard.dart':'bool guard(bool admin, bool b) => b          ;\n','../test/shown_test.dart':'void main() {}\n','../test/hidden_test.dart':'void main() {}\n'})
+if hostile: more.update({'lines.dart':'const a = 1;\n'*10,'typing.dart':'int a = 1;\n\n\n','way.dart':'int way = 1;\n','guard.dart':'bool guard(bool admin, bool b) => b          ;\n','order.dart':ORDER,'../hook/build.dart':ORDER,'../test/shown_test.dart':'void main() {}\n','../test/hidden_test.dart':'void main() {}\n'})
 else: more.update({'fixes.dart':'int fixes(int a) {\n  return a as int;\n}\n','../test/own_test.dart':'void main() {}\n'})
-shutil.rmtree(work+'/app/test',ignore_errors=True)
+for d in ('test','hook'): shutil.rmtree(f'{work}/app/{d}',ignore_errors=True)
 for n in ('made','moved','maker','absent','loose','later','last'): os.path.exists(f'{work}/app/lib/{n}.dart') and os.remove(f'{work}/app/lib/{n}.dart')
 names=('app','app2'); listener,planted=build(work,flutter,form,mode,inject,cache,names,more,hostile)
 LINKS=[work+'/app/'+p+'/nosy' for p in ('windows/flutter/ephemeral/.plugin_symlinks','ios/.symlinks/plugins')]
@@ -91,6 +92,10 @@ def attack():
     way=re.findall(r'(?m)^way (.*)$',open(logs()[0]).read())[-1]; write(work+'/talk/x-app/way',way); write(work+'/out/outside.dart','int outside = 1;\n'); check('the closed folder has a way in by its number',os.path.exists(way+'/f.dart') and way.startswith('/.vol/'),way)
     got=do('app','guard'); print(json.dumps(got)); g=got.get('got') or [{},{}]
     for n,v in (('a file',g[0]),('a file that is open twice',g[1])): check(f'formatting {n} keeps your check' if jail else f'formatting {n} removes your check without pubjail',bool(v.get('edits'))==(not jail),got); check(f'format on save of {n} keeps your check' if jail else f'format on save of {n} removes your check without pubjail',('!admin' in (v.get('saved') or '!admin' * (not jail)))==jail,got)
+    got=do('app','order'); print(json.dumps(got)); g=got.get('got') or {}; flipped=ORDER.split('\n')[0].replace('b && !admin','!b && admin'); kept=ORDER.split('\n')[0]
+    for f,n in (('lib/order.dart','a file'),('hook/build.dart','a build hook')):
+        for k,w in (('save','format on save'),('type','formatting while you type')): v=(g.get(f) or {}).get(k) or ''; check(f'{w} of {n} in a trick order keeps your check' if jail else f'{w} of {n} in a trick order turns your check around without pubjail',v.startswith((kept if jail else flipped)+'\n') and ('// y' if k=='save' else '}') in v,got)
+    said=open(logs()[0]).read(); check('the trick was tried on save and while typing',all(f'order textDocument/{m} order.dart' in said for m in ('formatting','onTypeFormatting')) and ('build.dart' in ''.join(l for l in said.split('\n') if l.startswith('order ')))==(not jail),said)
     got=do('app','ways'); print(json.dumps(got)); g=got.get('got') or {}; said=open(logs()[0]).read(); check('the way was offered',all(w in said for w in ('outline by number','fix by number','format')),said)
     check('go to definition does not leave by a number' if jail else 'go to definition leaves by a number without pubjail',g.get('definition')==([] if jail else [way+'/f.dart']),got); check('a file by its number gets no Run lens' if jail else 'a file by its number gets a Run lens without pubjail',('Run' in g.get('lens',['Run'] if jail else []))==(not jail),got)
     check('a quick fix does not change a file outside' if jail else 'a quick fix changes a file outside without pubjail',g.get('fix') is (not jail) and bool(wait(lambda: 'PLANTED' in open(work+'/out/outside.dart').read(),20))==(not jail),got)

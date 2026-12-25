@@ -14,7 +14,7 @@ def comment(text,at):
         at=m.end(); level+=1 if m.group()=='/*' else -1
         if not level: break
     return at
-def remark(text): return text.rstrip(' ') if text.startswith('//') and '@dart' in text else ' '.join(text.split())
+def remark(text): return text.rstrip(' ') if text.startswith('//') and '@dart' in text else SPACE.sub(' ',text).rstrip()
 def scan(text,at,out,nested):
     depth=0; noted=None; last=''; gap=False
     while at<len(text):
@@ -122,7 +122,8 @@ class Head:
             elif not opening and c in '{}@': raise Unclear
         raise Unclear
     def imports(self,edits):
-        places=[]
+        places=[]; spans=sorted((a,b) for a,b,_ in edits if a<b)
+        if any(x[1]>y[0] for x,y in zip(spans,spans[1:])): return None
         for a,b,new in edits:
             if len(new)>2000: return None
             if a==b:
