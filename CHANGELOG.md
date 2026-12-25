@@ -6,17 +6,18 @@
 
 - Projects that use packages next to them, such as `path: ../../packages/ui`, and pub workspaces now build, once you allow each folder with `pubjail allow-folder <path>`. The build stops and gives you the exact command. pubjail copies those folders like the project itself: hidden files stay hidden, hot reload picks up your edits, and your real files are never changed. On Linux this is new and untested.
 
-**Security fixes**
-
-- **Mac:** package code could start compiled programs that it wasn't allowed to read, such as a hidden one, and read their contents from memory. It can now only start programs that it may read, in the iPhone simulator too. Only programs were affected, not text files such as `.env`.
-- When you hide files, the build folders of packages inside your project are now blocked too. They can hold old copies.
-- `a/**/name` in `.pubjailhide` now also hides `a/name`.
-
 **Also**
 
 - A `.pubjailhide` in a folder of your project now counts for that folder. A `.pubjailhide` that is a link, or can't be read, now stops the build.
-- `**/name` in `.pubjailhide` now also hides `name` at the top of the project.
 - When pubjail is killed, its download proxy stops too.
+
+## 0.8.2 (2026-12-25)
+
+**Security fixes, mostly for Macs.**
+
+- **Mac:** package code could read any file that is marked as executable and that you can run, such as a deploy script or a compiled program. That included hidden files and files outside your project, also from an app in the iPhone simulator. Files that aren't marked as executable, such as a normal `.env` or SSH key, were not affected.
+- When you hide files, the build folders of packages inside your project are now blocked or left out too. They can hold old copies.
+- `a/**/name` and `**/name` in `.pubjailhide` now also hide `a/name` and `name`.
 
 ## 0.8.1 (2026-12-24)
 
