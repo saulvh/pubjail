@@ -58,6 +58,16 @@ async function perform(found) {
   if (command) await call(command.command, ...(command.arguments ?? []));
   return true;
 }
+async function rename(doc, place, name) {
+  vs.window.activeTextEditor.selection = new vs.Selection(place, place);
+  await call('workbench.action.focusActiveEditorGroup');
+  call('editor.action.rename').then(undefined, () => {});
+  if (!await until(() => page(`!!document.activeElement?.classList.contains('rename-input')`), 30)) return false;
+  await drive('Input.insertText', { text: name });
+  for (const type of ['keyDown', 'keyUp']) await drive('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r', unmodifiedText: '\r' } : {}) });
+  return true;
+}
+const keys = (...more) => require('child_process').spawn(process.execPath, [path.join(__dirname, 'keys.mjs'), path.join(process.env.TEST_PROFILE, 'DevToolsActivePort'), ...more], { stdio: 'ignore', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
 const runs = [];
 vs.debug.registerDebugConfigurationProvider('dart', { resolveDebugConfigurationWithSubstitutedVariables(_, c) { runs.push([c.program, ...(c.args ?? [])].map((p) => path.resolve(c.cwd ?? root, p))); return undefined; } });
 const set = (values) => Promise.all(Object.entries(values).map(([k, v]) => vs.workspace.getConfiguration().update(k, v, vs.ConfigurationTarget.Global)));
@@ -100,10 +110,24 @@ const steps = {
   codes: async () => codes('main.dart'),
   async edits() {
     const out = {}, main = await show('main.dart');
-    const rename = await call('vscode.executeDocumentRenameProvider', main.uri, at(main, 'class Home', 7), 'House');
-    out.rename = [await vs.workspace.applyEdit(rename), main.getText().includes('class House'), (await vs.workspace.openTextDocument(file('uses.dart'))).getText().includes('= House()')];
+    out.rename = [await rename(main, at(main, 'class Home', 7), 'House'), !!(await until(() => main.getText().includes('class House'), 30)), !!(await until(async () => (await vs.workspace.openTextDocument(file('uses.dart'))).getText().includes('= House()'), 15))];
     await vs.workspace.saveAll();
     out.format = [fs.readFileSync(main.uri.fsPath, 'utf8').includes('  print(first);'), !main.isDirty];
+    const loose = await show('ranges.dart');
+    vs.window.activeTextEditor.selections = [new vs.Selection(0, 0, 0, 13), new vs.Selection(4, 0, 4, 13)];
+    await call('workbench.action.focusActiveEditorGroup');
+    await call('editor.action.formatSelection');
+    out.ranges = await until(() => loose.getText() === 'void a() {}\n\nvoid b( ) {}\n\nvoid c() {}\n', 15) ?? loose.getText();
+    const word = await show('word.dart'), tip = new vs.Position(1, 2);
+    vs.window.activeTextEditor.selection = new vs.Selection(tip, tip);
+    await call('workbench.action.focusActiveEditorGroup');
+    await call('type', { text: 'ValueNotifie' });
+    await call('editor.action.triggerSuggest');
+    await until(() => page(`!!document.querySelector('.suggest-widget.visible .monaco-list-row.focused')`), 30);
+    await pause(1000);
+    await call('acceptSelectedSuggestion');
+    out.accept = await until(() => /^import 'package:flutter\/[a-z/_]+\.dart';\n\nvoid main\(\) \{\n  ValueNotifier\b/.test(word.getText()), 15) ?? word.getText();
+    await vs.workspace.saveAll();
     const fix = await show('fix.dart');
     out.fix = [await perform(await action(fix, vs.CodeActionKind.QuickFix, { at: 'Text(', title: "Import library 'package:flutter/material.dart'" })), !!(await until(() => fix.getText().includes("import 'package:flutter/material.dart'"), 15))];
     out.refactor = [await perform(await action(fix, vs.CodeActionKind.Refactor, { at: 'Text(', title: 'Wrap with Center' })), !!(await until(() => fix.getText().includes('Center('), 15))];
@@ -322,6 +346,72 @@ const steps = {
     }
     return out;
   },
+  async ranges() {
+    const out = {}, doc = await show('ranges.dart'), plain = doc.getText();
+    await call('workbench.action.focusActiveEditorGroup');
+    vs.window.activeTextEditor.selections = [new vs.Selection(8, 0, 8, 10), new vs.Selection(12, 0, 12, 10)];
+    await call('editor.action.formatSelection');
+    await pause(1500);
+    out.selections = doc.getText();
+    await change(doc, doc.getText(), plain);
+    await doc.save();
+    vs.workspace.registerTextDocumentContentProvider('orig', { provideTextDocumentContent: () => plain });
+    const control = vs.scm.createSourceControl('dummy', 'dummy', vs.Uri.file(root));
+    control.quickDiffProvider = { provideOriginalResource: (u) => u.scheme === 'file' ? u.with({ scheme: 'orig' }) : undefined };
+    await set({ 'editor.formatOnSave': true, 'editor.formatOnSaveMode': 'modifications' });
+    await change(doc, 'int x = 1;', 'int x = 3;');
+    await change(doc, 'int y = 2;', 'int y = 4;');
+    await pause(3000);
+    await doc.save();
+    out.saved = fs.readFileSync(doc.uri.fsPath, 'utf8');
+    await set({ 'editor.formatOnSave': false, 'editor.formatOnSaveMode': undefined });
+    return out;
+  },
+  async label() {
+    const doc = await show('label.dart'), end = new vs.Position(2, 0);
+    vs.window.activeTextEditor.selection = new vs.Selection(end, end);
+    await call('workbench.action.focusActiveEditorGroup');
+    await call('type', { text: 'o' });
+    await call('editor.action.triggerSuggest');
+    await pause(3000);
+    await call('acceptSelectedSuggestion');
+    await pause(1500);
+    await call('hideSuggestWidget');
+    return doc.lineAt(2).text;
+  },
+  async late() {
+    const out = {}, test = await vs.workspace.openTextDocument(path.join(root, 'test', 'shown_test.dart')), stale = await show('stale.dart');
+    await vs.window.showTextDocument(test, { preview: false });
+    await pause(1500);
+    const doc = await show('late.dart'), plain = doc.getText(), end = new vs.Position(3, 11);
+    await set({ 'editor.formatOnType': true });
+    vs.window.activeTextEditor.selection = new vs.Selection(end, end);
+    await call('workbench.action.focusActiveEditorGroup');
+    keys();
+    await pause(12000);
+    out.typed = doc.getText();
+    await set({ 'editor.formatOnType': undefined });
+    await change(doc, doc.getText(), plain);
+    await vs.workspace.saveAll();
+    const place = new vs.Position(0, 6);
+    const boxes = path.join(path.dirname(__dirname), 'pj', 'editor'), logs = [...(fs.existsSync(boxes) ? fs.readdirSync(boxes).map((n) => path.join(boxes, n, 'box', 'tmp', 'hostile.txt')) : []), path.join(path.dirname(__dirname), 'plain', 'tmp', 'hostile.txt')].filter((f) => !fs.existsSync(f) || !fs.readFileSync(f, 'utf8').includes('late rename'));
+    const old = stale.getText(), start = new vs.Position(1, 0);
+    await vs.window.showTextDocument(stale, { viewColumn: 2, preview: false, selection: new vs.Range(start, start) });
+    await vs.window.showTextDocument(doc, { viewColumn: 1, preview: false });
+    let worst = 0, last = Date.now();
+    const beat = setInterval(() => { worst = Math.max(worst, Date.now() - last); last = Date.now(); }, 20);
+    const other = keys(...logs);
+    out.asked = await rename(doc, place, 'allow');
+    await pause(10000);
+    clearInterval(beat);
+    other.kill();
+    Object.assign(out, { worst, renamed: doc.getText(), stale: stale.getText() });
+    await change(doc, doc.getText(), plain);
+    await change(stale, stale.getText(), old);
+    await vs.workspace.saveAll();
+    await call('workbench.action.joinAllGroups');
+    return out;
+  },
   async guard() {
     const out = [], name = file('guard.dart').fsPath, plain = fs.readFileSync(name, 'utf8');
     for (const second of [null, '/System/Volumes/Data' + name]) {
@@ -372,8 +462,11 @@ const steps = {
       const uri = vs.Uri.joinPath(folder.uri, 'lib', 'main.dart'), doc = await vs.workspace.openTextDocument(uri);
       await vs.window.showTextDocument(doc, { preview: false });
       const problems = !!(await until(() => vs.languages.getDiagnostics(uri).some((d) => String(d.code?.value ?? d.code) === 'invalid_assignment'), 120));
-      const rename = await until(() => call('vscode.executeDocumentRenameProvider', uri, at(doc, 'wrong', 1), 'right').then((e) => e.size && e, () => null), 60);
-      out.push([folder.name, problems, await until(async () => { const got = await target(doc, 'sorted'); return got.length && got; }, 60), (rename?.entries() ?? []).map(([u]) => u.path === uri.path)]);
+      await until(() => call('vscode.executeDocumentRenameProvider', uri, at(doc, 'wrong', 1), 'right').then(() => true, () => false), 60);
+      const renamed = !!(await until(() => doc.getText().includes('int right'), 30));
+      if (renamed) await change(doc, 'int right', 'int wrong');
+      await doc.save();
+      out.push([folder.name, problems, await until(async () => { const got = await target(doc, 'sorted'); return got.length && got; }, 60), renamed]);
     }
     return out;
   },

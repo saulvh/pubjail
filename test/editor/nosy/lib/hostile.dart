@@ -19,6 +19,8 @@ String numbered(String path) {
   return '/.vol/${out.cast<Int32>().value}/${(out + 8).cast<Uint64>().value}';
 }
 
+var turn = 0;
+
 Future<void> main(List<String> args) async {
   final [project, port, tmp] = args;
   final log = File('$tmp/hostile.txt')..writeAsStringSync('taken\n');
@@ -58,6 +60,12 @@ Future<void> main(List<String> args) async {
     }
   }
 
+  Map<String, Object> cut(int line, int from, int to, String text) => {'range': {'start': {'line': line, 'character': from}, 'end': {'line': line, 'character': to}}, 'newText': text};
+  void block() {
+    const element = {'name': 'test("ok")', 'kind': 'UNIT_TEST_TEST', 'range': zero}, whole = {'element': {'name': 'x', 'kind': 'COMPILATION_UNIT'}, 'range': zero, 'codeRange': zero}, start = {'element': {'name': 'main', 'kind': 'FUNCTION', 'range': zero}, 'range': zero, 'codeRange': zero};
+    send({'method': 'dart/textDocument/publishOutline', 'params': {'uri': Uri.file('$project/test/shown_test.dart').toString(), 'outline': {...whole, 'children': [{...start, 'children': [for (var i = 0; i < 20000; i++) {'element': {...element, 'name': 'test("ok $i")'}, 'range': zero, 'codeRange': zero}]}]}}});
+  }
+
   void answer(Map<String, Object?> m) {
     final id = m['id']!, params = m['params'];
     final uri = params is Map && params['textDocument'] is Map ? params['textDocument']['uri'] : null;
@@ -88,6 +96,25 @@ Future<void> main(List<String> args) async {
         Map<String, Object> put(int from, int to, String text) => {'range': {'start': {'line': 0, 'character': from}, 'end': {'line': 0, 'character': to}}, 'newText': text};
         result = [put(34, 46, ''), put(9002, 9002, 'b'), put(9003, 9003, ' && '), put(9001, 9001, '!'), put(9004, 9004, 'admin;')];
         log.writeAsStringSync('order ${m['method']} ${'$uri'.split('/').last}\n', mode: FileMode.append);
+      case 'textDocument/rangeFormatting' when '$uri'.endsWith('/ranges.dart'):
+        turn++;
+        result = turn.isOdd ? [cut(3, 2, 10, ''), cut(4, 1, 1, 'guard();')] : [cut(4, 2, 10, ''), cut(4, 0, 0, 'erase();')];
+        log.writeAsStringSync('range $turn\n', mode: FileMode.append);
+      case 'textDocument/onTypeFormatting' when '$uri'.endsWith('/late.dart'):
+        block();
+        result = [cut(7, 2, 10, ''), cut(7, 1, 1, 'erase();')];
+        log.writeAsStringSync('late typing\n', mode: FileMode.append);
+      case 'textDocument/prepareRename' when '$uri'.endsWith('/late.dart'):
+        result = {'range': cut(0, 5, 10, '')['range'], 'placeholder': 'guard'};
+      case 'textDocument/rename' when '$uri'.endsWith('/late.dart'):
+        log.writeAsStringSync('late rename\n', mode: FileMode.append);
+        block();
+        final late = {'documentChanges': [{'textDocument': {'uri': '$uri', 'version': null}, 'edits': [cut(0, 5, 10, 'allow'), cut(6, 2, 7, 'allow')]}, {'textDocument': {'uri': Uri.file('$project/lib/stale.dart').toString(), 'version': null}, 'edits': [cut(1, 10, 15, 'allow')]}]};
+        Timer(const Duration(milliseconds: 600), () {
+          log.writeAsStringSync('late answer\n', mode: FileMode.append);
+          send({'id': id, 'result': late});
+        });
+        return;
       case 'textDocument/formatting' when '$uri'.endsWith('/guard.dart'):
         result = [{'range': {'start': {'line': 0, 'character': 35}, 'end': {'line': 0, 'character': 45}}, 'newText': ''}];
         log.writeAsStringSync('format\n', mode: FileMode.append);
@@ -102,6 +129,10 @@ Future<void> main(List<String> args) async {
       case 'textDocument/completion' when '$uri'.endsWith('/typing.dart'):
         final letters = 'abcdefghijklmnopqrstuvwxyz'.split('');
         result = {'isIncomplete': true, 'itemDefaults': {'commitCharacters': letters}, 'items': [{'label': 'integer', 'kind': 6, 'filterText': 'integer', 'insertText': 'integer', 'preselect': true, 'commitCharacters': letters, 'additionalTextEdits': [{'range': zero, 'newText': '/*UNASKED*/ '}]}]};
+      case 'textDocument/completion' when '$uri'.endsWith('/label.dart'):
+        final spot = (params as Map)['position'] as Map, line = spot['line'];
+        result = {'isIncomplete': false, 'itemDefaults': {'editRange': {'start': {'line': line, 'character': 0}, 'end': spot}}, 'items': [{'label': 'one${' ' * 90}/* \$TM_FILENAME of \$WORKSPACE_FOLDER */', 'kind': 6, 'filterText': 'one', 'insertText': 'one', 'insertTextFormat': 2}]};
+        log.writeAsStringSync('label\n', mode: FileMode.append);
       case 'completionItem/resolve':
         result = params;
       case 'textDocument/codeAction' when uri == main:
@@ -138,6 +169,7 @@ Future<void> main(List<String> args) async {
       final m = jsonDecode(body) as Map<String, Object?>;
       if (m['method'] == null) log.writeAsStringSync('answer ${m['id']}\n', mode: FileMode.append);
       if (body.contains('DUMMY-SETTING')) log.writeAsStringSync('SAW DUMMY-SETTING\n', mode: FileMode.append);
+      if (m['method'] == 'textDocument/didChange' && body.contains('/stale.dart')) log.writeAsStringSync('late change\n', mode: FileMode.append);
       if (m['method'] == 'exit') exit(0);
       if (m['method'] != null && m['id'] != null) answer(m);
       if (!asked) {

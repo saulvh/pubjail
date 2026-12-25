@@ -19,7 +19,7 @@ def scan(text,at,out,nested):
     depth=0; noted=None; last=''; gap=False
     while at<len(text):
         if (m:=SPACE.match(text,at)): at=m.end(); gap=True; continue
-        if (end:=comment(text,at))>at: out.append(('comment',remark(text[at:end]))); at=end; gap=True; continue
+        if (end:=comment(text,at))>at: out.append(('comment',remark(text[at:end]))); text.startswith('//',at) and out.append(('end',end)); at=end; gap=True; continue
         c=text[at]
         if noted is not None:
             if c=='<': noted+=1
@@ -48,13 +48,14 @@ def string(text,at,m,out):
             at+=2
         elif not raw and text.startswith('${',at): out.append(('string',text[start:at+2])); start=at=scan(text,at+2,out,True)
         else: at+=1
-def tokens(text):
+def found(text):
     out=[]; at=0
     if text.startswith('\ufeff'): at=1
     if text.startswith('#!',at): m=re.compile(r'[^\r\n]*').match(text,at); out.append(('script',m.group())); at=m.end()
     try: scan(text,at,out,False)
     except RecursionError: raise Unclear
-    return trailing(out)
+    return out
+def tokens(text): return trailing([t for t in found(text) if t[0]!='end'])
 def trailing(found):
     drop=set(); stack=[]
     real=[i for i,t in enumerate(found) if t[0]!='comment']
@@ -77,17 +78,21 @@ def trailing(found):
 def same(a,b):
     try: return tokens(a)==tokens(b)
     except Unclear: return False
+BLANK=re.compile(r'[ \t\r\n,]*')
+def loose(text,spans):
+    try: ends=[at for kind,at in found(text) if kind=='end']
+    except Unclear: return False
+    return all(BLANK.fullmatch(text,a,b) and BLANK.fullmatch(new) and not any(a<=e<b for e in ends) and (',' not in new or new[0]==',' and new.count(',')==1 and a and text[a-1] not in ' \t\r\n,' and text[a-2:a]!='*/') for a,b,new in spans)
 def quoted(text,places):
     out=[]; at=0
     for p in sorted(places): out.append(text[at:p]+'\x01'); at=p
     try: tokens(''.join(out)+text[at:]); return True
     except Unclear: return False
-DIRECTIVES={'import','export','library','part'}; NAME='[A-Za-z_$][A-Za-z0-9_$]*'; SHOW=re.compile(f'show {NAME}(?:, {NAME})*'); GAP='[ \t\r\n]'; ADDRESS=r"""(?:'[^'"$\\\r\n]*'|"[^'"$\\\r\n]*")"""; NAMES=rf'{GAP}+(show|hide){GAP}+{NAME}(?:{GAP}*,{GAP}*{NAME})*'; PART=re.compile(NAMES)
-WHOLE=re.compile(rf'import{GAP}*{ADDRESS}(?:{GAP}*if{GAP}*\([^()]*\){GAP}*{ADDRESS})*(?:{GAP}*deferred)?(?:{GAP}*as{GAP}+{NAME})?((?:{NAMES})*){GAP}*;'); NOTE=re.compile(rf'@{NAME}(?:\.{NAME}){{0,9}}')
+DIRECTIVES={'import','export','library','part'}; NAME='[A-Za-z_$][A-Za-z0-9_$]*'; NOTE=re.compile(rf'@{NAME}(?:\.{NAME}){{0,9}}')
 IMPORT=re.compile(rf"""[ \t\r\n]{{0,9}}(?:import (?:'[A-Za-z0-9_./:-]+'|"[A-Za-z0-9_./:-]+")(?: deferred)?(?: as {NAME})?(?: (?:show|hide) {NAME}(?:, {NAME})*)*;[ \t\r\n]{{0,9}}){{1,20}}"""); PLACE=re.compile(r"""import ['"]([^'"]+)""")
 class Head:
     def __init__(self,text):
-        at=1 if text.startswith('\ufeff') else 0; self.text=text; self.shows=set(); self.strings=[]
+        at=1 if text.startswith('\ufeff') else 0; self.text=text; self.strings=[]
         if text.startswith('#!',at): at=re.compile(r'[^\r\n]*').match(text,at).end()
         self.spots={at}; noted=False
         try:
@@ -96,15 +101,10 @@ class Head:
                     if not noted: self.spots.update(range(at,end+1) if text[at] in ' \t\r\n' else (end,))
                     at=end
                 elif (m:=NOTE.match(text,at)): at=self.rest(m.end(),'(',')') if text.startswith('(',m.end()) else m.end(); noted=True
-                elif (m:=WORD.match(text,at)) and m.group() in DIRECTIVES: self.shown(at,end:=self.rest(m.end(),'',';')); at=end; noted=False; self.spots.add(at)
+                elif (m:=WORD.match(text,at)) and m.group() in DIRECTIVES: at=self.rest(m.end(),'',';'); noted=False; self.spots.add(at)
                 else: break
         except (Unclear,RecursionError): pass
     def skip(self,at): m=SPACE.match(self.text,at); return m.end() if m else comment(self.text,at)
-    def shown(self,at,end):
-        m=WHOLE.fullmatch(self.text,at,end); at=m.start(1) if m else end
-        while m and (n:=PART.match(self.text,at,m.end(1))):
-            if SHOW.fullmatch(self.text,n.start(1),n.end()): self.shows.add((n.start(1),n.end()))
-            at=n.end()
     def rest(self,at,opening,closing):
         depth=0; text=self.text
         while at<len(text):
@@ -122,16 +122,5 @@ class Head:
             elif not opening and c in '{}@': raise Unclear
         raise Unclear
     def imports(self,edits):
-        places=[]; spans=sorted((a,b) for a,b,_ in edits if a<b)
-        if any(x[1]>y[0] for x,y in zip(spans,spans[1:])): return None
-        for a,b,new in edits:
-            if len(new)>2000: return None
-            if a==b:
-                if a not in self.spots or not IMPORT.fullmatch(new): return None
-                places+=PLACE.findall(new)
-            elif (a,b) not in self.shows or not SHOW.fullmatch(new) or not set(self.text[a+5:b].split(', '))<=set(new[5:].split(', ')): return None
-        return places
-NUMBERS=r'\((?:[0-9][0-9A-Fa-fxX_.]*(?:, ?(?=[0-9])|(?=\)))){1,4}\)|\((?:(?:alpha|red|green|blue): [0-9][0-9.]*(?:, (?=[a-z])|(?=\)))){1,4}\)'
-CONSTRUCTOR=rf'Color(?:\.from(?:ARGB|RGBO)?)?(?:{NUMBERS})'; COLOR=re.compile(rf'(?:const )?((?:{NAME}\.)?)(?:{CONSTRUCTOR}|(?:Cupertino)?Colors\.{NAME}(?:\.shade[0-9]{{2,3}}|\[[0-9]{{2,3}}\])?)'); MADE=re.compile(rf'(?:const )?((?:{NAME}\.)?){CONSTRUCTOR}')
-def color(text,a,b):
-    m=COLOR.fullmatch(text[a:b]) if a<b<=a+200 else None; return m and not re.match(r'[\w$.]',text[a-1:a]) and not re.match(r'[\w$]',text[b:b+1]) and m
+        if any(a!=b or a not in self.spots or len(new)>2000 or not IMPORT.fullmatch(new) for a,b,new in edits): return None
+        return [p for _,_,new in edits for p in PLACE.findall(new)]

@@ -87,17 +87,17 @@ GIVE=(bool,{'documentSelector':selector})
 CAPABILITIES={**{n+'Provider':GIVE for n in ('callHierarchy','color','definition','documentFormatting','documentHighlight','documentRangeFormatting','documentSymbol','foldingRange','hover','implementation','inlineValue','references','selectionRange','typeDefinition','typeHierarchy','workspaceSymbol')},
     'codeActionProvider':(bool,{'codeActionKinds':[KIND]}),'codeLensProvider':{'resolveProvider':no},'renameProvider':(bool,{'prepareProvider':bool}),'documentLinkProvider':{'resolveProvider':no},'inlayHintProvider':(bool,{'resolveProvider':no}),
     'completionProvider':{'resolveProvider':bool,'triggerCharacters':[str],'completionItem':{'labelDetailsSupport':bool}},
-    'documentOnTypeFormattingProvider':{'firstTriggerCharacter':str,'moreTriggerCharacter':[str]},'signatureHelpProvider':{'triggerCharacters':[str],'retriggerCharacters':[str]},
+    'signatureHelpProvider':{'triggerCharacters':[str],'retriggerCharacters':[str]},
     'semanticTokensProvider':{'legend':{'tokenTypes':[str],'tokenModifiers':[str]},'full':(bool,{'delta':bool}),'range':bool,'documentSelector':selector},
     'workspace':{'workspaceFolders':{'supported':bool,'changeNotifications':(bool,str)},'fileOperations':{'willRename':{'filters':renamed}}},
     'experimental':{'updateDiagnosticInformation':{},'textDocument':{'super':{},'augmented':{},'augmentation':{}}}}
 def options(provider):
     shape=CAPABILITIES[provider]; return next((w for w in shape if isinstance(w,dict)),{}) if isinstance(shape,tuple) else shape
 REGISTER={**{'textDocument/'+n:options(n+'Provider') for n in ('hover','completion','inlayHint','inlineValue','signatureHelp','references','documentHighlight','documentLink','documentSymbol','definition','typeDefinition','implementation','codeAction','codeLens','rename','foldingRange','selectionRange','semanticTokens')},
-    'textDocument/documentColor':{},'textDocument/formatting':{},'textDocument/rangeFormatting':{},'textDocument/onTypeFormatting':options('documentOnTypeFormattingProvider'),'textDocument/prepareCallHierarchy':{},'textDocument/prepareTypeHierarchy':{}}
+    'textDocument/documentColor':{},'textDocument/formatting':{},'textDocument/rangeFormatting':{},'textDocument/prepareCallHierarchy':{},'textDocument/prepareTypeHierarchy':{}}
 SYNC=('textDocument/didOpen','textDocument/didChange','textDocument/didClose'); FOLLOWED=[{'scheme':'file','language':'dart'},*({'scheme':'file','language':'yaml','pattern':p} for p in YAML)]
 def follow(ids): return [{'id':i,'method':m,'registerOptions':{'documentSelector':FOLLOWED,**({'syncKind':2} if m==SYNC[1] else {})}} for m,i in zip(SYNC,ids)]
-CHANGED='workspace/didChangeConfiguration'
+CHANGED='workspace/didChangeConfiguration'; TYPED='textDocument/onTypeFormatting'
 def registration(r):
     if not isinstance(r,dict) or not isinstance(r.get('id'),str) or not isinstance(r.get('method'),str): return None
     method=r['method']; given=r.get('registerOptions')
@@ -118,15 +118,16 @@ def welcome(result):
     return out,set(names)
 SPOT={'line!':num,'character!':num}; RANGE={'start!':SPOT,'end!':SPOT}; LOCATION={'uri!':place,'range!':RANGE}
 LOCATIONS=([({'targetUri!':place,'targetRange!':RANGE,'targetSelectionRange!':RANGE,'originSelectionRange':RANGE},LOCATION)],LOCATION)
-def snippet(shape):
-    def checked(v):
-        out=pick(v,shape)
-        if out is NOTHING or out.get('insertTextFormat')!=2: return out
-        texts=[out.get('newText'),out.get('insertText'),out.get('textEditText'),(out.get('textEdit') or {}).get('newText'),out['label'] if 'label' in out and 'insertText' not in out and 'textEdit' not in out else None]
-        return NOTHING if any(t is not None and unsafe(t) for t in texts) else out
-    return checked
-EDIT=snippet({'range!':RANGE,'newText!':exact,'insertTextFormat':oneof(1,2)}); PLAIN={'range!':RANGE,'newText!':exact}
-ITEM=snippet({'label!':note,'labelDetails':{'detail':note,'description':note},'kind':num,'tags':[num],'detail':note,'documentation':documentation,'deprecated':flag,'sortText':exact,'filterText':exact,'insertText':exact,'insertTextFormat':oneof(1,2),'insertTextMode':oneof(1,2),'textEdit':({'newText!':exact,'insert!':RANGE,'replace!':RANGE},PLAIN),'textEditText':exact,'additionalTextEdits':every(PLAIN),'data':lambda v:v})
+PLAIN={'range!':RANGE,'newText!':exact}
+def edited(v): out=pick(v,{**PLAIN,'insertTextFormat':oneof(1,2)}); return NOTHING if out is not NOTHING and out.get('insertTextFormat')==2 and unsafe(out['newText']) else out
+def settled(item,rest):
+    shape=item.get('insertTextFormat',rest.get('insertTextFormat',1)); mode=item.get('insertTextMode',rest.get('insertTextMode')); span=rest.get('editRange'); edit=item.get('textEdit') or span and {**(span if 'insert' in span else {'range':span}),'newText':item.get('textEditText',item['label'])}
+    text=edit['newText'] if edit else item.get('insertText') or item['label']
+    if not text or shape==2 and unsafe(text): return NOTHING
+    out={k:v for k,v in item.items() if k not in ('textEdit','textEditText','insertText')}; out['insertTextFormat']=shape; out['textEdit' if edit else 'insertText']=edit or text
+    if mode: out['insertTextMode']=mode
+    return out
+ITEM={'label!':note,'labelDetails':{'detail':note,'description':note},'kind':num,'tags':[num],'detail':note,'documentation':documentation,'deprecated':flag,'sortText':exact,'filterText':exact,'insertText':exact,'insertTextFormat':oneof(1,2),'insertTextMode':oneof(1,2),'textEdit':({'newText!':exact,'insert!':RANGE,'replace!':RANGE},PLAIN),'textEditText':exact,'additionalTextEdits':every(PLAIN),'data':lambda v:v}
 def tree(shape,name):
     def grow(v):
         out=pick(v,shape)
@@ -146,11 +147,11 @@ OUTLINE=tree({'element!':ELEMENT,'range!':RANGE,'codeRange!':RANGE},'children')
 FLUTTER=tree({'kind!':note,'label':note,'className':note,'variableName':note,'attributes':[{'name!':note,'label':note,'valueRange':RANGE}],'dartElement':ELEMENT,'range!':RANGE,'codeRange!':RANGE},'children')
 def answers(jump,action): return {
     'textDocument/hover':{'contents!':contents,'range':RANGE},
-    'textDocument/completion':({'isIncomplete':flag,'items!':[ITEM],'itemDefaults':{'editRange':({'insert!':RANGE,'replace!':RANGE},RANGE),'insertTextFormat':oneof(1),'insertTextMode':oneof(1,2),'data':lambda v:v}},[ITEM]),'completionItem/resolve':ITEM,
+    'textDocument/completion':({'isIncomplete':flag,'items!':[ITEM],'itemDefaults':{'editRange':({'insert!':RANGE,'replace!':RANGE},RANGE),'insertTextFormat':oneof(1,2),'insertTextMode':oneof(1,2),'data':lambda v:v}},[ITEM]),'completionItem/resolve':ITEM,
     **{'textDocument/'+n:LOCATIONS for n in ('definition','typeDefinition','implementation','references')},**{'dart/textDocument/'+n:LOCATIONS for n in ('super','imports','augmented','augmentation')},
     'textDocument/documentHighlight':[{'range!':RANGE,'kind':oneof(1,2,3)}],'textDocument/documentSymbol':[(tree({'name!':note,'detail':note,'kind!':num,'tags':[num],'deprecated':flag,'range!':RANGE,'selectionRange!':RANGE},'children'),{'name!':note,'kind!':num,'tags':[num],'deprecated':flag,'containerName':note,'location!':LOCATION})],
     'workspace/symbol':[{'name!':note,'kind!':num,'tags':[num],'deprecated':flag,'containerName':note,'location!':LOCATION}],
-    'textDocument/documentColor':[{'range!':RANGE,'color!':{'red!':share,'green!':share,'blue!':share,'alpha!':share}}],'textDocument/colorPresentation':[{'label!':note,'textEdit!':PLAIN}],
+    'textDocument/documentColor':[{'range!':RANGE,'color!':{'red!':share,'green!':share,'blue!':share,'alpha!':share}}],
     'textDocument/codeLens':[{'range!':RANGE,'command!':jump}],'textDocument/codeAction':[action],'textDocument/documentLink':[{'range!':RANGE,'target!':target}],
     'textDocument/foldingRange':[{'startLine!':num,'endLine!':num,'startCharacter':num,'endCharacter':num,'kind':oneof('comment','imports','region'),'collapsedText':note}],'textDocument/selectionRange':[widening],
     'textDocument/semanticTokens/full':{'data!':every(num)},'textDocument/semanticTokens/range':{'data!':every(num)},

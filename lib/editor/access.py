@@ -65,7 +65,7 @@ def number(p):
     return (s.st_dev,s.st_ino) if stat.S_ISREG(s.st_mode) and s.st_nlink>1 else None
 class Access:
     def __init__(self,names,dart,home,base,cache):
-        self.home=home; self.base=base; self.cache=cache; self.places={}; self.missing=[]; self.rules=[]; self.links=set(); self.copies=[]; self.kept=[]; self.unclear=None; self.named={}; self.read={}
+        self.home=home; self.base=base; self.cache=cache; self.places={}; self.missing=[]; self.rules=[]; self.links=set(); self.closed=set(); self.copies=[]; self.kept=[]; self.unclear=None; self.named={}; self.read={}
         self.names=sorted(set(names)); self.bad=not all([self.settle(n,True) for n in self.names]); self.roots=sorted({p for p,_,_ in self.places.values()})
         if self.bad: return
         flutter=os.path.dirname(os.path.dirname(os.path.dirname(dart))); self.dart=dart
@@ -212,14 +212,16 @@ class Access:
                         if not self.test.search(p): self.links.add(p)
                         if os.path.islink(p): ends=self.ends(p); self.links|=ends; found+=ends
                 ds[:]=[n for n in ds if n not in PRIVATE]
+        self.closed={p for p in found if os.path.isdir(p)}
         twice={n for p in found for f in hiding.files(p) if (n:=number(f)) and n!='unclear'}
         if twice: self.links|={f for folder in self.folders for f in hiding.files(folder) if number(f) in {*twice,'unclear'}}
         self.links={p for p in self.links if inside(p,self.folders) and p not in self.folders}
     def hides(self,path): return bool(self.test.search(fold(path))) or inside(path,self.links) or path not in self.kept and bool(self.built.search(fold(path)))
     def text(self):
-        quote=lambda p:'"'+p.replace('\\','\\\\').replace('"','\\"')+'"'
-        out=[f'(allow file-read* (subpath {quote(p)}))' for p in self.folders+self.tools]
-        out+=[f'(deny file-read-data file-read-xattr file-link (with no-report) (regex #"{p}"))' for p in self.copies]+[f'(allow file-read-data file-read-xattr (literal {quote(p)}))' for p in self.kept]
-        out+=[f'(deny file-read-data file-read-xattr file-link (with no-report) (regex #"{r}"))' for r in self.rules]
-        out+=[f'(deny file-read-data file-read-xattr file-link (with no-report) (subpath {quote(p)}))' for p in sorted(self.links)]
+        quote=lambda p:'"'+p.replace('\\','\\\\').replace('"','\\"')+'"'; ends='(/|$)'
+        out=[f'(allow file-test-existence (path-ancestors {quote(p)}))\n(allow file-test-existence file-read* (subpath {quote(p)}))' for p in self.folders+self.tools]
+        out+=[f'(deny file-read-data file-read-xattr file-link (with no-report) (regex #"{p}"))\n(deny file-test-existence (with no-report) (regex #"{p[:-len(ends)]}/"))' for p in self.copies]+[f'(allow file-test-existence file-read-data file-read-xattr (literal {quote(p)}))' for p in self.kept]
+        out+=[f'(deny file-test-existence file-read-data file-read-xattr file-link (with no-report) (regex #"{r}"))' for r in self.rules]
+        out+=[f'(deny file-test-existence file-read-data file-read-xattr file-link (with no-report) (subpath {quote(p)}))' for p in sorted(self.links)]
+        out+=[f'(allow file-test-existence (literal {quote(p)}))' for p in sorted(self.closed)]
         return '\n'.join(out)+'\n'

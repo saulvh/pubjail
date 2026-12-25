@@ -85,7 +85,7 @@ if result:
         r,t=ask('textDocument/definition',{'textDocument':{'uri':main},'position':at(text,2)}); out['definition '+text]=[(x.get('uri') or x.get('targetUri')).split('/dev/')[-1] for x in r or [] if isinstance(x,dict)]
     r,t=ask('textDocument/hover',{'textDocument':{'uri':main},'position':at('Scaffold(',2)}); out['hover letters']=len(json.dumps(r))
     out['registered']=len(registered)
-    r,t=ask('textDocument/codeAction',{'textDocument':{'uri':main},'range':{'start':at('Text('),'end':at('Text(')},'context':{'diagnostics':[]}}); out['code actions']=len(r or []); r,t=ask('textDocument/rename',{'textDocument':{'uri':main},'position':at('class Home',7),'newName':'House'}); out['rename edits']=json.dumps(r).count('newText')
+    r,t=ask('textDocument/codeAction',{'textDocument':{'uri':main},'range':{'start':at('Text('),'end':at('Text(')},'context':{'diagnostics':[]}}); out['code actions']=len(r or []); before=len(edits); r,t=ask('textDocument/rename',{'textDocument':{'uri':main},'position':at('class Home',7),'newName':'House'}); wait(lambda: 'newText' in json.dumps([r,edits[before:]]),10); out['rename edits']=json.dumps([r,edits[before:]]).count('newText')
     r,t=ask('textDocument/formatting',{'textDocument':{'uri':main},'options':{'tabSize':2,'insertSpaces':True}}); out['formatting edits']=len(r) if isinstance(r,list) else r
     r,t=ask('workspace/executeCommand',{'command':'dart.edit.organizeImports','arguments':[{'path':project+'/lib/main.dart'}]}); out['organize imports']=str(r)[:80]
     other=uri(project+'/lib/other.dart'); write(project+'/lib/other.dart',"const int other = 'x';\n"); out['sees outside change']=wait(lambda: bool(codes(other)),30); write(project+'/lib/other.dart','const int other = 1;\n')

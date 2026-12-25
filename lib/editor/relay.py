@@ -1,12 +1,12 @@
 import hmac,json,math,os,re,time,urllib.parse
 from access import ODD,address,named,number_of
 from boxes import fold
-from dartcode import MADE,Head,color,quoted,same
-from shape import CHANGED,DIAGNOSTIC,EDIT,KIND,LOCATION,MESSAGES,NOTHING,PLAIN,REPLIES,SYNC,answers,every,flag,follow,gate,note,num,pick,registration,settings,welcome
-FORMATTING={'textDocument/formatting','textDocument/rangeFormatting','textDocument/rangesFormatting','textDocument/onTypeFormatting'}
+from dartcode import Head,loose,quoted,same
+from shape import CHANGED,DIAGNOSTIC,KIND,LOCATION,MESSAGES,NOTHING,PLAIN,REPLIES,SYNC,TYPED,answers,edited,every,flag,follow,gate,note,num,pick,registration,settings,settled,welcome
+FORMATTING={'textDocument/formatting','textDocument/rangeFormatting'}
 SHOWN=re.compile(r'\.dart$|/(pubspec|analysis_options)\.yaml$|/lib/fix_data(\.yaml|/.*\.yaml)$',re.S)
 class Refused(Exception): pass
-ALONE={*FORMATTING,'textDocument/completion','textDocument/colorPresentation'}; OUTLINES={'dart/textDocument/publishOutline','dart/textDocument/publishFlutterOutline'}; DEEP=300; WAITING=1000
+ALONE={*FORMATTING,'textDocument/completion'}; OUTLINES={'dart/textDocument/publishOutline','dart/textDocument/publishFlutterOutline'}; DEEP=300; WAITING=1000
 PREVIEW='pubjail stopped the Dart analysis of this window, because Flutter Widget Preview is not turned off. It runs analyzer plugins outside pubjail. Set "dart.flutterWidgetPreview" to "disabled" in your VS Code user settings, and remove it from the settings of this project. Then restart VS Code'
 def shallow(value):
     level=[value]
@@ -53,10 +53,13 @@ class Lines:
         units=wide[:2*column]
         if len(units)>1 and 0xd8<=units[-1]<=0xdb: raise Refused('a position inside a letter')
         return self.starts[line]+len(units.decode('utf-16-le','surrogatepass'))
-def formatted(text,edits):
+def formatted(text,edits,asked):
     if text is None: raise Refused('formatting of an unknown file')
     lines=Lines(text); spans=[(lines.at(e['range']['start']),lines.at(e['range']['end']),e) for e in edits]
     if any(a>b for a,b,_ in spans): raise Refused('an unclear formatting answer')
+    if asked:
+        first,last=lines.at(asked['start']),lines.at(asked['end']); spans=[s for s in spans if first<=s[0] and s[1]<=last]
+        if not loose(text,[(a,b,e['newText']) for a,b,e in spans]): raise Refused('formatting that is not safe next to another answer')
     out=[]; at=0; made=[]; last=None
     for a,b,e in sorted(spans,key=lambda s:s[:2]):
         if a<at: raise Refused('an unclear formatting answer')
@@ -93,13 +96,10 @@ class Spot:
 def bare(item):
     label=re.split(r'[({\n\u2026]',item['label'])[0]
     if not label.strip() or len(label)>100 or ODD.search(label): return NOTHING
-    out={k:v for k,v in item.items() if k not in ('additionalTextEdits','insertTextFormat','insertTextMode')}; out['insertText']=label
-    out['textEditText']=label
-    if 'textEdit' in out: out['textEdit']={**out['textEdit'],'newText':label}
-    return out
+    out={k:v for k,v in item.items() if k not in ('additionalTextEdits','insertTextMode')}; out['insertTextFormat']=1; out.update({'textEdit':{**out['textEdit'],'newText':label}} if 'textEdit' in out else {'insertText':label}); return out
 class Relay:
     def __init__(self,access,say,clock=time.monotonic):
-        self.access=access; self.say=say; self.clock=clock; self.commands=set(); self.asked={}; self.asks={}; self.docs={}; self.opened={}; self.marked=set(); self.places=[]; self.started=None; self.file=None; self.count=0; self.synced=False; self.top=(None,None); self.key=os.urandom(32); self.queue=None; self.begun=self.stopped=False; self.ran={}
+        self.access=access; self.say=say; self.clock=clock; self.commands=set(); self.asked={}; self.asks={}; self.docs={}; self.versions={}; self.opened={}; self.marked=set(); self.places=[]; self.started=None; self.file=None; self.count=0; self.synced=False; self.top=(None,None); self.key=os.urandom(32); self.queue=None; self.begun=self.stopped=False; self.ran={}
         self.answers=answers(self.jump,self.action)
     def mine(self,found): return found.own and bool(found.rest) and (found.file or found.number is None) and not any(p.startswith('.') for p in found.rest)
     def single(self,found):
@@ -164,7 +164,7 @@ class Relay:
             if 'kind' in c or not isinstance(c.get('textDocument'),dict): raise Refused('an unclear edit')
             found=self.editable(c['textDocument'].get('uri'),True); path=found.shown
             if found.number is None and path not in made: raise Refused('an edit to such a file')
-            edits=pick(c.get('edits'),every(EDIT)); version=num(c['textDocument'].get('version'))
+            edits=pick(c.get('edits'),every(edited)); version=self.versions.get(path,1) if known and found.number is not None else num(c['textDocument'].get('version'))
             if edits is NOTHING: raise Refused('an unclear edit')
             if self.runs(path) or not (path==file and path in self.docs or known and known(path,edits)): confirm=True
             out.append({'textDocument':{'uri':address(path),'version':None if version is NOTHING else version},'edits':edits})
@@ -206,8 +206,9 @@ class Relay:
         if method in FORMATTING:
             edits=pick(result,every(PLAIN))
             if edits is NOTHING or not path or self.runs(path): raise Refused('an unclear formatting answer')
-            if self.current(path)!=params: raise Refused('formatting of older text')
-            return formatted(params,edits)
+            text,asked=params
+            if self.current(path)!=text: raise Refused('formatting of older text')
+            return formatted(text,edits,asked)
         if method=='textDocument/rename': return self.edit(result,None,True,self.renamed(*params))
         if method=='workspace/willRenameFiles': return self.edit(result,None,True)
         if method not in self.answers: raise Refused('an answer to an unknown question')
@@ -215,36 +216,30 @@ class Relay:
         out=pick(result,self.answers[method])
         if out is NOTHING: raise Refused('an unclear answer')
         if method=='textDocument/completion': return self.completed(path,params,out)
-        if method=='completionItem/resolve': self.importing(path,out); return {**params,**{k:out[k] for k in ('detail','documentation','additionalTextEdits') if k in out}}
-        if method=='textDocument/documentColor': lines=Lines(params); return [c for c in out if not self.runs(path) and color(params,lines.at(c['range']['start']),lines.at(c['range']['end']))]
-        if method=='textDocument/colorPresentation':
-            text,place=params; lines=Lines(text); old=color(text,lines.at(place['start']),lines.at(place['end']))
-            if self.runs(path) or not old: return []
-            return [c for c in out if c['textEdit']['range']==place and (new:=MADE.fullmatch(c['textEdit']['newText'])) and new.group(1) in ('',old.group(1))]
+        if method=='completionItem/resolve': self.importing(path,out,params['data']['line'] if path else 0); return {**params,**{k:out[k] for k in ('detail','documentation','additionalTextEdits') if k in out}}
         return out
-    def importing(self,path,item):
+    def importing(self,path,item,line):
         edits=item.get('additionalTextEdits')
         if edits is None: return
         try:
             text=None if not self.alone(path) or self.runs(path) or not self.synced else self.current(path); places=None
-            if text is not None: lines,head=self.head(text); places=head.imports([(lines.at(e['range']['start']),lines.at(e['range']['end']),e['newText']) for e in edits])
+            if text is not None: lines,head=self.head(text); top=lines.at({'line':line,'character':0}); places=head.imports([(lines.at(e['range']['start']),lines.at(e['range']['end']),e['newText']) for e in edits]) if all(lines.at(e['range']['end'])<=top for e in edits) else None
         except Refused: places=None
         if places is None or not all(self.access.imports(path,p) for p in places): del item['additionalTextEdits']
     def head(self,text):
         if self.top[0]!=text: self.top=(text,(Lines(text),Head(text)))
         return self.top[1]
     def completed(self,path,asked,out):
-        whole=out if isinstance(out,dict) else {'items':out}; rest=whole.get('itemDefaults',{}).pop('data',None)
+        whole=out if isinstance(out,dict) else {'items':out}; rest=whole.pop('itemDefaults',{})
         if not path or asked[1] is None: raise Refused('a completion in an unknown file')
-        spot=Spot(path,asked[1],asked[0])
-        if not spot.beside(whole.get('itemDefaults',{}).get('editRange')): raise Refused('a completion elsewhere')
-        whole['items']=[i for i in (self.kept(path,i,rest) for i in whole['items'] if spot.beside(i.get('textEdit'))) if i is not NOTHING]; return whole if whole is out else whole['items']
-    def kept(self,path,item,rest):
-        if not path or self.runs(path): item=bare(item)
-        if item is NOTHING: return item
-        self.importing(path,item)
-        if path and path not in self.places: self.places.append(path)
-        return {**item,'data':{'pubjail':self.places.index(path) if path else -1,'data':item.get('data',rest)}}
+        spot=Spot(path,asked[1],asked[0]); line=asked[0]['line']
+        whole['items']=[i for i in (self.kept(path,settled(i,rest),spot,line,rest.get('data')) for i in whole['items']) if i is not NOTHING]; return whole if whole is out else whole['items']
+    def kept(self,path,item,spot,line,data):
+        if item is not NOTHING and self.runs(path): item=bare(item)
+        if item is NOTHING or not spot.beside(item.get('textEdit')): return NOTHING
+        self.importing(path,item,line)
+        if path not in self.places: self.places.append(path)
+        return {**item,'data':{'pubjail':self.places.index(path),'line':line,'data':item.get('data',data)}}
     def outward(self,raw):
         gate(self.access); self.ran={}
         if self.stopped: return []
@@ -261,6 +256,7 @@ class Relay:
                 if not shallow(m) or not sound(m): raise Refused('an answer nested too deeply or with half a letter')
                 m['result']=self.answer(method,given,m['result'])
             except (Refused,KeyError,TypeError,AttributeError,ValueError,RecursionError): self.say('refused'); m['result']=None
+            if method=='textDocument/rename' and m['result']: edit=m['result']; m['result']={'documentChanges':[]}; return [('client',m)]+self.question('rename',0,'workspace/applyEdit',{'edit':edit,'metadata':{'isRefactoring':True}})
             return [('client',m)]
         given=m.pop('params',None)
         try:
@@ -285,10 +281,10 @@ class Relay:
             kept=[]; followed={r['method']:r['id'] for r in params['registrations'] if isinstance(r,dict) and r.get('method') in SYNC and isinstance(r.get('id'),str)}
             if len(followed)==len(SYNC) and not self.synced: self.synced=True; kept=follow([followed[m] for m in SYNC])
             for r in params['registrations']:
-                if isinstance(r,dict) and r.get('method') in (*SYNC,CHANGED): continue
+                if isinstance(r,dict) and r.get('method') in (*SYNC,CHANGED,TYPED): continue
                 if (new:=registration(r)): kept.append(new)
                 else: self.say('refused')
-            if not kept and (followed and self.synced or any(isinstance(r,dict) and r.get('method')==CHANGED for r in params['registrations'])): return {}
+            if not kept and (followed and self.synced or any(isinstance(r,dict) and r.get('method') in (CHANGED,TYPED) for r in params['registrations'])): return {}
             if not kept: raise Refused('an empty registration')
             return {'registrations':kept}
         if method not in MESSAGES: raise Refused('an unknown message')
@@ -317,7 +313,7 @@ class Relay:
         method=m.get('method'); params=m.get('params'); params=params if isinstance(params,dict) else {}; empty=[('client',{'jsonrpc':'2.0','id':m['id'],'result':None})] if 'id' in m else []
         if method is None:
             kind,number=self.asks.pop(m['id'],(None,None)) if type(m.get('id')) is int else (None,None)
-            if not kind or kind=='register': return []
+            if not kind or kind in ('register','rename'): return []
             if kind=='preview':
                 told=m.get('result')
                 if not isinstance(told,list) or len(told)!=number or not all(isinstance(v,dict) and v.get('flutterWidgetPreview')=='disabled' for v in told): return self.stop()
@@ -349,22 +345,21 @@ class Relay:
         if method!='initialize' and not held and not all(self.access.walk(u,True) for u in files(params)): return empty
         if method=='workspace/didChangeConfiguration':
             told=params.get('settings'); m={**m,'params':{'settings':{'dart':settings(told['dart'])} if isinstance(told,dict) and 'dart' in told else None}}
-        if method in ('textDocument/willSaveWaitUntil','textDocument/willSave','dart/diagnosticServer'): return empty
+        if method in ('textDocument/willSaveWaitUntil','textDocument/willSave','textDocument/colorPresentation','dart/diagnosticServer'): return empty
         if method=='dart/connectToDtd' and 'id' in m: return [('client',{'jsonrpc':'2.0','id':m['id'],'error':{'code':-32601,'message':'pubjail does not connect package code to the Dart Tooling Daemon'}})]
+        if method in ('textDocument/didOpen','textDocument/didChange') and path and type(document.get('version')) is int: self.versions[path]=document['version']
         if method=='textDocument/didOpen' and self.synced: self.docs[path]=[params['textDocument']['text']]
         elif method=='textDocument/didChange' and path in self.docs:
             self.docs[path]+=params['contentChanges']
             if len(self.docs[path])>500: self.current(path)
-        elif method=='textDocument/didClose': self.docs.pop(path,None)
+        elif method=='textDocument/didClose': self.docs.pop(path,None); self.versions.pop(path,None)
         elif method=='workspace/executeCommand' and 'id' in m:
             name=params.get('command'); listed=params.get('arguments') or []
             if name not in self.commands: return empty
             file,listed=self.taken(name,listed); m={**m,'params':{**params,'arguments':listed}}
             if name not in ('dart.logAction','refactor.validate'): self.started=(json.dumps(m['id']),file,file is None or name not in IN_FILE,self.clock()+WAIT*(4 if 'InWorkspace' in name else 1))
-        elif method in FORMATTING: given=self.current(path)
+        elif method in FORMATTING: given=(self.current(path),params['range'] if method=='textDocument/rangeFormatting' else None)
         elif method=='textDocument/completion': given=(params.get('position'),self.current(path))
-        elif method=='textDocument/documentColor': given=self.current(path) or ''
-        elif method=='textDocument/colorPresentation': given=(self.current(path) or '',params.get('range'))
         elif method=='textDocument/rename': given=(self.word(path,params.get('position')),params.get('newName') or '')
         if 'id' in m: self.asked[json.dumps(m['id'])]=(method,(path,given))
         out=[('server',m)]
