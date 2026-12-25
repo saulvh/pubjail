@@ -10,7 +10,7 @@ def local(r):
         if r==t or r.startswith(t+'/'): return '?/'+r if only else os.path.relpath(r,t)
     return '?/'+r
 def skipped(rel,name,siblings):
-    return rel in SKIP or name=='.dart_tool' or name=='build' and bool(siblings&{'pubspec.yaml','build.gradle','build.gradle.kts'})
+    return rel in SKIP or any('/' in s and rel.endswith('/'+s) for s in SKIP) or name=='.dart_tool' or name=='build' and bool(siblings&{'pubspec.yaml','build.gradle','build.gradle.kts'})
 def remove(p):
     if os.path.isdir(p) and not os.path.islink(p): shutil.rmtree(p)
     elif os.path.lexists(p): os.remove(p)
@@ -64,7 +64,7 @@ def sync(reset):
             ds[:]=keep
             for n in fs:
                 l=os.path.normpath(os.path.join(rel,n)); r=base+l; a=os.path.join(d,n); b=os.path.join(copy,r)
-                if l=='.git' or away(a): continue
+                if l=='.git' or top!=source and n=='.git' or away(a): continue
                 m=mark(a)
                 if m is None or not (stat.S_ISREG(m[0]) or stat.S_ISLNK(m[0])): continue
                 o=old.get(r)

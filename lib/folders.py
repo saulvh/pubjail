@@ -254,6 +254,15 @@ def allow(place,paths):
     for p in new: print(f'pubjail: builds of this project can now read {p}'+(' and the other pubspec files next to it' if p.endswith('/pubspec.yaml') and plain(p) else ''))
     print(f'pubjail: to undo this, remove the line from {place} and run pubjail clean')
 def exact(p): return ''.join(c if c.isalnum() and c.isascii() or c in '/_-' or ord(c)>127 else '.' if c in '"\\^]' else f'[{c}]' for c in p)
+def kept(tops):
+    found={os.path.join(t,n):0 for t in tops for n in KEPT}
+    def fail(e): raise e
+    for t in tops:
+        for d,ds,fs in os.walk(t,onerror=fail):
+            if 'pubspec.yaml' in fs: found.update((os.path.join(d,n),0) for n in KEPT)
+            elif 'build.gradle' in fs or 'build.gradle.kts' in fs: found[os.path.join(d,'build')]=0
+            ds[:]=[n for n in ds if n!='.git' and os.path.join(d,n) not in found and not os.path.islink(os.path.join(d,n))]
+    return list(found)
 def rules(base,hidden,plan):
     q=lambda p:'"'+os.path.normpath(p).replace('\\','\\\\').replace('"','\\"')+'"'
     with open(base,encoding='utf-8') as f: out=[f.read()]
@@ -263,9 +272,9 @@ def rules(base,hidden,plan):
         with open(plan) as f: folders=json.load(f)
     for p,only,*_ in folders:
         if only: out+=[f'(allow file-read* (literal {q(p+"/"+n)}))\n' for n in FILES]
-        else: out.append(f'(allow file-read* (subpath {q(p)}))\n(deny file-write* file-link (with no-report) (subpath {q(p)}))\n(deny file-read* (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git/"))\n(deny file-read-data (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git$"))\n')
-    out+=[f'(deny file-read* (with no-report) (subpath {q(os.path.join(project,n))}))\n' for n in names]
-    if names: out+=[f'(deny file-read-data (with no-report) (subpath {q(os.path.join(p,n))}))\n' for p in [project]+[p for p,only,*_ in folders if not only] for n in KEPT]
+        else: out.append(f'(allow file-read* process-exec (subpath {q(p)}))\n(deny file-write* file-link (with no-report) (subpath {q(p)}))\n(deny file-read* process-exec* (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git/"))\n(deny file-read-data (with no-report) (regex #"^{exact(p)}/(.*/)?[.]git$"))\n')
+    out+=[f'(deny file-read* process-exec* (with no-report) (subpath {q(os.path.join(project,n))}))\n' for n in names]
+    if names: out+=[f'(deny file-read-data process-exec* (with no-report) (subpath {q(p)}))\n' for p in kept([project]+[p for p,only,*_ in folders if not only])]
     print(''.join(out))
 mode,project,base,*rest=sys.argv[1:]
 if mode=='check': check(*rest)

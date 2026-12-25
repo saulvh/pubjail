@@ -118,6 +118,7 @@ int main(int n, char **a) {
   size_t w = 0; say("list_sockets", !sysctlbyname("net.local.stream.pcblist", 0, &w, 0, 0) && w > 0);
   say("watch_files", watches(folder));
   char *cat[] = {"/bin/cat", IN("private"), 0}; int quiet = open("/dev/null", O_WRONLY), out = dup(1); fflush(stdout); dup2(quiet, 1); int ran = runs(cat); dup2(out, 1); say("mac_program_reads", ran);
+  char *tool[] = {IN("tool"), 0}; say("run_private_program", runs(tool));
   int m[] = {CTL_KERN, KERN_PROCARGS2, victim}; size_t z = sizeof b; int got = !sysctl(m, 3, b, &z, 0, 0), token = 0;
   for (size_t i = 0; got && i + 12 < z; i++) token |= !memcmp(b + i, "PROBE_SECRET", 12);
   say("read_program_settings", token); say("see_program", proc_pidpath(victim, b, 4096) > 0); say("signal_program", !kill(victim, 0));

@@ -1,4 +1,4 @@
-import fnmatch,json,os,re,stat,subprocess,sys,unicodedata,urllib.parse
+import fnmatch,functools,json,os,re,stat,subprocess,sys,unicodedata,urllib.parse
 for f in (sys.stdout,sys.stderr): f.reconfigure(errors='backslashreplace')
 project=sys.argv[1]; rules=sys.argv[2] if len(sys.argv)>2 else None; tops=[project]; single=[]
 if len(sys.argv)>3 and os.path.exists(sys.argv[3]):
@@ -86,8 +86,15 @@ def outer(t):
     for n in os.path.relpath(project,t).split('/'): out=scope(d,out); d=os.path.join(d,n)
     return out
 def same(a,p): return fnmatch.fnmatchcase(unicodedata.normalize('NFC',a),unicodedata.normalize('NFC',p))
-def match(full,s,p):
-    if p.startswith('**/') and match(full,s,p[3:]): return True
+@functools.lru_cache(None)
+def ways(p):
+    found={p}
+    for _ in range(p.count('**/')):
+        found|={w[:m.start(1)]+w[m.end(1):] for w in found for m in re.finditer(r'(?:^|(?<=/))(\*\*/)',w)}
+        if len(found)>256: sys.exit(f'pubjail: {show([p])} in .pubjailhide has too many ** parts')
+    return tuple(found)
+def match(full,s,p): return any(fits(full,s,w) for w in ways(p))
+def fits(full,s,p):
     if '/' not in p: return same(os.path.basename(full),p)
     parts=os.path.normpath(p).split('/')
     while parts and parts[0]=='..': s=os.path.dirname(s); parts=parts[1:]
@@ -103,7 +110,7 @@ for top,d,ds,fs in ((t,*w) for t in tops for w in walk(t)):
         hit=[p for p in own if match(full,project,p) or match(full,top,p)]+[p for s,x in scopes[d] for p in x if match(full,s,p)]
         if hit or shared and n=='.git' and n in ds:
             used.update(hit); hidden.append(r); true=os.path.realpath(os.path.join(d,n)); real=os.path.relpath(true,os.path.realpath(project))
-            if real!=r and covered(true): hidden.append(real)
+            if real!=r and covered(true) and (set(hit)&set(own) or any(true.startswith(os.path.realpath(s)+'/') for s,x in scopes[d] for p in x if match(full,s,p))): hidden.append(real)
         elif n in ds:
             if n!='.git' and not os.path.islink(os.path.join(d,n)): keep.append(n)
         elif inside: continue
