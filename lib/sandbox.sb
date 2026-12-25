@@ -51,3 +51,4 @@
 (allow file-write-data (require-all (subpath (param "X")) (regex #"/\.CFUserTextEncoding$")))
 (deny file-write-create (with no-report) (prefix "/cores/"))
 (if (not (param "TRUST")) (deny mach-lookup (with no-report) (global-name "com.apple.diagnosticd") (global-name "com.apple.logd.events") (global-name "com.apple.secinitd") (global-name "com.apple.runningboard") (global-name "com.apple.xpc.activity.unmanaged") (global-name "com.apple.dt.automationmode.reader") (global-name "com.apple.appsleep") (global-name "com.apple.analyticsd") (global-name "com.apple.analyticsd.messagetracer")))
+(deny file-clone (with no-report) (require-all (vnode-type DIRECTORY) (require-not (subpath (param "X"))) (require-not (subpath (param "UT")))))

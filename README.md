@@ -123,7 +123,7 @@ Package code can't read those files, and they aren't copied into the build. Fold
 - **Files the build needs can't be hidden**, such as an `.env` that your app loads or the key that signs a release.
 - **Old copies in your project:** when you hide anything, pubjail also blocks your real project's `build`, `.dart_tool`, `android/.gradle`, `android/app/.cxx` and `ios/Pods` folders, because they can hold copies.
 - **Old copies in the build folder:** when you hide another file, the next build starts from a new build folder. During an earlier iPhone build, a bad package could still have left a copy among Xcode's own temporary files, which pubjail doesn't delete.
-- **Copies in `.git` are not hidden.** pubjail warns you when there are any. A second name (a hard link) elsewhere in your project is hidden too.
+- **Copies in `.git` are not hidden.** pubjail warns you when there are any. To block that whole folder, add a line `.git`. A second name (a hard link) elsewhere in your project is hidden too.
 - **While a build or `flutter run` is open:** a file that appears then, for example after a `git checkout`, is only hidden from the next start.
 - **In folders too:** a `.pubjailhide` in a folder of your project hides files in that folder. It must be a normal file, not a link.
 
@@ -296,9 +296,9 @@ Real builds on one Apple silicon Mac with Xcode 27.3. The iPhone builds in this 
 - **`pubjail flutter run`** was tested on one Android emulator with new apps. On it, the app couldn't reach a dummy server on the Mac or `adb`; without the block, it could. Install, logs, hot reload, hot restart and quit worked, also with two flavors. A dummy build hook that ran during hot reload couldn't read or write outside the project.
 - **`pubjail flutter run` on an iPhone** was tested on one iPhone 15 Pro with iOS 27.2.1, over Wi-Fi, with one new app. Install, logs, an edit with hot reload, hot restart and quit worked. The start took about 80 s.
 - **GitHub Actions:** before every release, the action builds an app with planted code that looks for a dummy key, on Ubuntu (Android) and Mac (Android and iPhone). The signing example above is tested on Ubuntu.
-- **Linux:** GitHub's Ubuntu 24.04 machines run 169 checks and build a new Flutter 3.44.0 app before every release. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
+- **Linux:** GitHub's Ubuntu 24.04 machines run 170 checks and build a new Flutter 3.44.0 app before every release. They also start it on an Android emulator, with an edit, hot reload, hot restart and quit, and build it with a Rust package. No other Linux version was tested.
 - **The iPhone simulator** was tested with Xcode 27.3 and iOS 27.0: one new app with an edit, hot reload, hot restart and quit, and one app with seven common plugins. `make simulator` tries 38 ways out of the simulator with harmless files. It first checks that 34 of them work without the sandbox; the other four only exist inside a simulator.
-- **`make test`** on a Mac runs 532 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
+- **`make test`** on a Mac runs 537 checks of the rules and commands in one to two minutes, using a stand-in Flutter script.
 
 ## Known limits
 

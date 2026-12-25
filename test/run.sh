@@ -370,6 +370,23 @@ O=$(hiding); check "an unchanged hide list keeps the build folder" 1 $(print -r 
 print s > $H/$'cl\xc3\xa9.txt'; print $'cl\xc3\xa9.txt' >> $H/.pubjailhide; print "#!/bin/sh\ncat '$H/$(print 'cl\xc3\xa9.txt')' >/dev/null 2>&1 && echo saw_accent; echo ran; exit 0" > $T/sdk5/bin/flutter
 check "a hidden file with an accent can't be read, whatever the language settings" "ran ran" "$(for L in en_US.ISO8859-1 en_US.UTF-8; do LC_ALL=$L hiding | grep -o 'saw_accent\|^ran'; done | tr '\n' ' ' | sed 's/ $//')"
 mkdir -p $H/build/closed; print s > $H/build/closed/deep.key; chmod 311 $H/build/closed; check "a folder that can't be searched for hidden files stops the build" "1 0" "$(O=$(hiding); print -r -- $(print -r -- $O | grep -c 'could not look for hidden files in build/closed') $(print -r -- $O | grep -c '^ran'))"; chmod 755 $H/build/closed
+cat > $T/sdk5/bin/flutter <<X
+#!/bin/sh
+cat '$H/android/key.properties' >/dev/null 2>&1 && echo saw_direct
+/usr/bin/python3 -c 'import ctypes,os,sys
+c=ctypes.CDLL(None,use_errno=True); h,b=sys.argv[1:]; e=os.fsencode
+def go(n,src,dst,f,*a):
+    r=f(*a); print("cloned" if r==0 else "refused",n,ctypes.get_errno() if r else "")
+    if r==0 and src==h: print("saw_clone" if os.path.exists(dst+"/android/key.properties") and open(dst+"/android/key.properties").read() else "")
+go("path",h,b+"/c1",c.clonefile,e(h),e(b+"/c1"),0)
+go("at",h,b+"/c2",c.clonefileat,-2,e(h),-2,e(b+"/c2"),0)
+go("open",h,b+"/c3",c.fclonefileat,os.open(h,os.O_RDONLY),-2,e(b+"/c3"),0)
+go("below",h+"/android","",c.clonefile,e(h+"/android"),e(b+"/c4"),0)
+os.makedirs(b+"/own/x",exist_ok=True); go("own",b+"/own","",c.clonefile,e(b+"/own"),e(b+"/c5"),0)
+go("file",h+"/pubspec.yaml","",c.clonefile,e(h+"/pubspec.yaml"),e(b+"/c6"),0)' '$H' \$PUBJAIL_BOX
+exit 0
+X
+O=$(hiding); check "hidden files can't be read by cloning their folder" "0 4" "$(print -r -- $O | grep -c '^saw_') $(print -r -- $O | grep -c '^refused \(path\|at\|open\|below\) 1$')"; check "a build can still clone files and its own folders" 2 $(print -r -- $O | grep -c '^cloned \(own\|file\) ')
 mkdir -p $T/home5/boxes/swap $T/keep; print x > $T/keep/file; for i in {1..40}; do mkdir -p $T/home5/boxes/swap/d$i; ln -s $T/keep $T/home5/boxes/swap/d$i/l; done
 /usr/bin/sandbox-exec -D TARGET=$T/home5/boxes/swap -f ${0:A:h:h}/lib/clean.sb /bin/rm -rf $T/keep/file $T/home5/boxes/swap 2>/dev/null
 check "clean can only delete its own folder" x "$(cat $T/keep/file 2>/dev/null)"; [[ -e $T/home5/boxes/swap ]]; check "clean deletes that folder" 1 $?

@@ -87,6 +87,7 @@ def outer(t):
     return out
 def same(a,p): return fnmatch.fnmatchcase(unicodedata.normalize('NFC',a),unicodedata.normalize('NFC',p))
 def match(full,s,p):
+    if p.startswith('**/') and match(full,s,p[3:]): return True
     if '/' not in p: return same(os.path.basename(full),p)
     parts=os.path.normpath(p).split('/')
     while parts and parts[0]=='..': s=os.path.dirname(s); parts=parts[1:]
@@ -96,7 +97,7 @@ hidden=[]; secret=[]; plugins=set(); packages=installed()
 for top,d,ds,fs in ((t,*w) for t in tops for w in walk(t)):
     scopes[d]=(around if top==project else scope(d,[])) if d==top else scope(d,scopes[os.path.dirname(d)]); patterns=own+[p for _,x in scopes[d] for p in x]; shared=top!=project
     rel=os.path.relpath(d,top); keep=[]; inside=bool(SKIP&set(rel.split('/')))
-    if inside and not patterns and not shared: ds[:]=[]; continue
+    if inside and not patterns and not shared: ds[:]=[n for n in ds if n!='.git' and not os.path.islink(os.path.join(d,n))]; continue
     for n in ds+fs:
         full=os.path.join(d,n); r=os.path.relpath(full,project)
         hit=[p for p in own if match(full,project,p) or match(full,top,p)]+[p for s,x in scopes[d] for p in x if match(full,s,p)]
@@ -104,7 +105,7 @@ for top,d,ds,fs in ((t,*w) for t in tops for w in walk(t)):
             used.update(hit); hidden.append(r); true=os.path.realpath(os.path.join(d,n)); real=os.path.relpath(true,os.path.realpath(project))
             if real!=r and covered(true): hidden.append(real)
         elif n in ds:
-            if (patterns or shared or n not in SKIP) and n!='.git' and not os.path.islink(os.path.join(d,n)): keep.append(n)
+            if n!='.git' and not os.path.islink(os.path.join(d,n)): keep.append(n)
         elif inside: continue
         elif like(n,SECRET) and not like(n,SAMPLE): secret.append(r)
         elif n=='analysis_options.yaml' and top==project: plugins|=options(os.path.join(d,n),packages,set())
@@ -135,7 +136,7 @@ def saved_in(path):
         if key.startswith('http.') and key.endswith('extraheader') and value or key.startswith('credential.') and 'password=' in value.lower(): return True
     return False
 def tokens():
-    found=logins(os.path.join(project,'.git'))
+    found=[] if '.git' in hidden else logins(os.path.join(project,'.git'))
     for d,ds,_ in os.walk(project):
         r=os.path.relpath(d,project); ds[:]=[n for n in ds if os.path.normpath(os.path.join(r,n)) not in hidden]
         if '.git' in ds:
